@@ -272,6 +272,11 @@ describe("payout rails", () => {
     expect(extraFieldError("beneficiary_email", "anjoki@gmail.com")).toBeNull();
     expect(extraFieldError("beneficiary_postal_code", "04", "US")).toMatch(/ZIP/);
     expect(extraFieldError("beneficiary_postal_code", "73301", "US")).toBeNull();
+    expect(extraFieldError("beneficiary_address_line_1", "350 5th Ave, Suite 400")).toBeNull();
+    expect(extraFieldError("beneficiary_address_line_1", "x".repeat(50))).toBeNull();
+    expect(extraFieldError("beneficiary_address_line_1", "123 Main Street, Suite 400, New York, NY 10001, USA")).toMatch(
+      /50 characters or fewer \(now 51\)/,
+    );
     // Other countries have their own formats; not checked here.
     expect(extraFieldError("beneficiary_postal_code", "04", "DE")).toBeNull();
     const fields = recipientExtraFields(ach);

@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { extraFieldError } from "@/lib/services/unifiedSends";
 import SendFlow from "./SendFlow";
 import { baseProps, cryptoProps } from "./SendFlow.fixtures";
 import type { SavedRecipient } from "./types";
@@ -839,6 +840,39 @@ describe("payout rails", () => {
     fireEvent.change(routing, { target: { value: "021000021" } });
     expect(setExtra).toHaveBeenCalledWith("routing_number", "021000021");
     // An empty rail field keeps the step from continuing.
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("shows a too-long street address on the recipient step and holds it there", () => {
+    const longStreet = "123 Main Street, Suite 400, New York, NY 10001, USA";
+    render(
+      <SendFlow
+        {...baseProps({
+          sendProviderIsRail: true,
+          sendProviderOptions: ["ACH"],
+          sendRecipient: "1234567890",
+          sendRecipientName: "Elementpay LTD",
+          sendExtraFields: [
+            { key: "routing_number", label: "Routing number", value: "021000021" },
+            {
+              key: "beneficiary_address_line_1",
+              label: "Recipient street address",
+              value: longStreet,
+              error: extraFieldError("beneficiary_address_line_1", longStreet),
+            },
+          ],
+          setSendExtraField: vi.fn(),
+        })}
+      />,
+    );
+    click(/Bank account/);
+    choose(/^Country:/, /Kenya/);
+    click("Continue");
+    choose(/^Transfer type:/, "ACH");
+    click("Continue");
+
+    expect(heading("Who gets it?")).toBeInTheDocument();
+    expect(screen.getByText(/Use 50 characters or fewer \(now 51\)/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 });
