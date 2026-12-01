@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QK } from "@/lib/api/queryKeys";
+import type { PaymentRequest } from "@/lib/services/paymentRequests";
 import DepositFlow from "./DepositFlow";
 import { baseProps, reviewProps } from "./DepositFlow.fixtures";
 import type { DepositFlowProps } from "./types";
@@ -143,15 +145,50 @@ export const UsdcOnStellar: Story = {
   ),
 };
 
+/** Query client with the Interac history already loaded, so the story needs no API. */
+function interacClient(history: PaymentRequest[]) {
+  const c = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  c.setQueryData([QK.paymentRequests, "e1", "cad-1", 5], history);
+  return c;
+}
+
+const interacProps = () =>
+  baseProps({
+    interacAccounts: [cad],
+    interacLockedAccountId: "cad-1",
+    interacPayerName: "Acme Ltd",
+    interacDefaultEmail: "ops@acme.test",
+  });
+
 export const Interac: Story = {
   render: () => (
-    <Flow
-      {...baseProps({
-        interacAccounts: [cad],
-        interacLockedAccountId: "cad-1",
-        interacPayerName: "Acme Ltd",
-        interacDefaultEmail: "ops@acme.test",
-      })}
-    />
+    <QueryClientProvider client={interacClient([])}>
+      <DepositFlow {...interacProps()} />
+    </QueryClientProvider>
+  ),
+};
+
+const request = (id: string, status: string, amount: string, email: string): PaymentRequest => ({
+  id,
+  entity_id: "e1",
+  account_id: "cad-1",
+  method: "interac",
+  status,
+  amount,
+  currency: "CAD",
+  payer: { email },
+});
+
+export const InteracWithHistory: Story = {
+  render: () => (
+    <QueryClientProvider
+      client={interacClient([
+        request("3", "awaiting_payer", "1250.00", "ap@northwind.test"),
+        request("2", "settled", "400.00", "ops@acme.test"),
+        request("1", "expired", "75.50", "late@payer.test"),
+      ])}
+    >
+      <DepositFlow {...interacProps()} />
+    </QueryClientProvider>
   ),
 };

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { splitMoney } from "@/components/patterns/flow";
 
-export type DepositStatusKind = "waiting-phone" | "waiting-email" | "received" | "failed";
+export type DepositStatusKind = "waiting-phone" | "waiting-email" | "received" | "expired" | "failed";
 
 export type DepositStatusProps = {
   kind: DepositStatusKind;
@@ -24,6 +24,8 @@ export type DepositStatusProps = {
   reference?: string | null;
   referenceLabel?: string;
   failureMessage?: string | null;
+  /** Shown while waiting when the latest status check failed. */
+  staleNote?: string | null;
   /** EUR/USD/GBP account funded through a stablecoin. */
   convertNote?: { currency: string; status?: string; error?: string } | null;
   onDone: () => void;
@@ -31,14 +33,25 @@ export type DepositStatusProps = {
   onHelp?: () => void;
 };
 
-const COPY: Record<DepositStatusKind, { title: string; badge: string; tone: "warning" | "success" | "danger" }> = {
+const COPY: Record<DepositStatusKind, { title: string; badge: string; tone: "warning" | "success" | "danger" | "neutral" }> = {
   "waiting-phone": { title: "Check your phone", badge: "Pending", tone: "warning" },
   "waiting-email": { title: "Check your email", badge: "Pending", tone: "warning" },
   received: { title: "Money received", badge: "Settled", tone: "success" },
+  expired: { title: "Request expired", badge: "Expired", tone: "neutral" },
   failed: { title: "Not completed", badge: "Failed", tone: "danger" },
 };
 
 function Mark({ kind }: { kind: DepositStatusKind }) {
+  if (kind === "expired") {
+    return (
+      <span aria-hidden className="flex size-28 items-center justify-center rounded-pill bg-muted text-muted-foreground">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="size-11">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 8v4l2.5 2.5" />
+        </svg>
+      </span>
+    );
+  }
   if (kind === "failed") {
     return (
       <span aria-hidden className="flex size-28 items-center justify-center rounded-pill bg-destructive-tint text-destructive">
@@ -48,7 +61,7 @@ function Mark({ kind }: { kind: DepositStatusKind }) {
       </span>
     );
   }
-  const waiting = kind !== "received";
+  const waiting = kind === "waiting-phone" || kind === "waiting-email";
   return (
     <>
       <span aria-hidden className="flex size-28 items-center justify-center rounded-pill bg-accent">
@@ -79,8 +92,17 @@ function message(p: DepositStatusProps): React.ReactNode {
       return (
         <>
           We sent an Interac request for <span className="font-mono text-foreground">{p.paidText}</span> to{" "}
-          {p.payerLabel || "your email"}. Accept it from your bank to fund your account.
+          {p.payerLabel || "your email"}. Whoever gets it accepts it from their Canadian bank, and the money lands in
+          your {p.intoLabel}.
         </>
+      );
+    case "expired":
+      return (
+        p.failureMessage || (
+          <>
+            {p.payerLabel || "The payer"} didn’t accept the {p.providerLabel} request in time, so no money moved.
+          </>
+        )
       );
     case "received":
       return <>It’s in your {p.intoLabel} and ready to use.</>;
@@ -119,6 +141,12 @@ export default function DepositStatus(p: DepositStatusProps) {
           </Notice>
         ) : null}
 
+        {p.staleNote && (p.kind === "waiting-phone" || p.kind === "waiting-email") ? (
+          <Notice tone="warning" role="status">
+            {p.staleNote}
+          </Notice>
+        ) : null}
+
         {p.convertNote && (p.convertNote.status || p.convertNote.error) ? (
           <Notice tone={p.convertNote.error ? "danger" : "info"} role="status">
             <strong className="block font-semibold">Auto-convert to {p.convertNote.currency}</strong>
@@ -150,13 +178,13 @@ export default function DepositStatus(p: DepositStatusProps) {
       ) : null}
 
       <div className="flex flex-wrap justify-center gap-2.5">
-        {p.kind === "failed" && p.onRetry ? (
+        {(p.kind === "failed" || p.kind === "expired") && p.onRetry ? (
           <>
             <Button variant="secondary" className="rounded-pill px-5" onClick={p.onDone}>
               Close
             </Button>
             <Button className="rounded-pill px-7" onClick={p.onRetry}>
-              Try again
+              {p.kind === "expired" ? "Send a new request" : "Try again"}
             </Button>
           </>
         ) : (

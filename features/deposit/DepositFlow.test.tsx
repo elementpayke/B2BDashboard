@@ -36,13 +36,15 @@ vi.mock("@/lib/hooks/useStellarWalletDeposit", () => ({
 const pr = vi.hoisted(() => ({
   create: vi.fn(),
   get: vi.fn(),
+  recent: vi.fn(),
 }));
 vi.mock("@/lib/services/paymentRequests", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/services/paymentRequests")>();
-  return { ...actual, paymentRequestsApi: { ...actual.paymentRequestsApi, create: pr.create, get: pr.get } };
+  return { ...actual, paymentRequestsApi: { ...actual.paymentRequestsApi, create: pr.create, get: pr.get, recent: pr.recent } };
 });
 
 beforeEach(() => {
+  pr.recent.mockResolvedValue([]);
   wallet.state = { ...wallet.state, address: null, hash: null, busy: null, error: null, canSend: false };
 });
 
@@ -712,6 +714,79 @@ describe("DepositFlow — Interac", () => {
     fireEvent.change(screen.getByLabelText("Amount (CAD)"), { target: { value: "100" } });
     click("Send request");
     expect(await screen.findByText("Interac is unavailable for this account.")).toBeInTheDocument();
+  });
+
+  const sent = { id: "pr1", entity_id: "e1", account_id: "cad-1", method: "interac", status: "awaiting_payer", amount: "100.00", currency: "CAD", payer: { email: "ops@acme.test" } };
+
+  async function sendFor(status: string) {
+    pr.create.mockResolvedValue(sent);
+    pr.get.mockResolvedValue({ ...sent, status });
+    toRequest();
+    fireEvent.change(screen.getByLabelText("Amount (CAD)"), { target: { value: "100" } });
+    click("Send request");
+  }
+
+  it("says the request expired and offers a new one", async () => {
+    await sendFor("expired");
+    expect(await screen.findByRole("heading", { level: 1, name: "Request expired" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText("Expired")).toBeInTheDocument();
+    expect(screen.getByText(/didn’t accept the Interac request in time, so no money moved/)).toBeInTheDocument();
+    click("Send a new request");
+    expect(await screen.findByRole("heading", { level: 1, name: "Fund by Interac" })).toBeInTheDocument();
+  });
+
+  it("says a declined request wasn't paid", async () => {
+    await sendFor("failed");
+    expect(await screen.findByRole("heading", { level: 1, name: "Not completed" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText(/declined or not accepted in time\. No money moved\./)).toBeInTheDocument();
+  });
+
+  it("keeps waiting and says so when a status check fails", async () => {
+    pr.create.mockResolvedValue(sent);
+    pr.get.mockRejectedValue(new Error("offline"));
+    toRequest();
+    fireEvent.change(screen.getByLabelText("Amount (CAD)"), { target: { value: "100" } });
+    click("Send request");
+    expect(await screen.findByText("We couldn’t check the latest status. We’ll keep trying.", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Check your email" })).toBeInTheDocument();
+  });
+
+  it("holds Interac's amount limits and note length", () => {
+    toRequest();
+    fireEvent.change(screen.getByLabelText("Amount (CAD)"), { target: { value: "25001" } });
+    expect(screen.getByText("Interac requests are 1.00 to 25,000.00 CAD.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send request" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Amount (CAD)"), { target: { value: "250" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Hi" } });
+    expect(screen.getByText("Use at least 5 characters, or leave it empty.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send request" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Send request" })).toBeEnabled();
+  });
+
+  it("shows an empty history before the first request", async () => {
+    toRequest();
+    expect(await screen.findByText("No Interac requests yet")).toBeInTheDocument();
+    expect(pr.recent).toHaveBeenCalledWith("e1", "cad-1", 5);
+  });
+
+  it("lists recent requests with their status", async () => {
+    pr.recent.mockResolvedValue([
+      { ...sent, id: "a", status: "settled", amount: "40.00" },
+      { ...sent, id: "b", status: "expired", payer: { email: "late@payer.test" } },
+    ]);
+    toRequest();
+    const list = await screen.findByRole("region", { name: "Recent Interac requests" });
+    expect(await within(list).findByText("Paid")).toBeInTheDocument();
+    expect(within(list).getByText("Expired")).toBeInTheDocument();
+    expect(within(list).getByText("late@payer.test")).toBeInTheDocument();
+  });
+
+  it("fails closed when the history can't load", async () => {
+    pr.recent.mockRejectedValue(new Error("down"));
+    toRequest();
+    expect(await screen.findByText("Couldn’t load your requests", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
   it("moves to received once the request settles", async () => {
