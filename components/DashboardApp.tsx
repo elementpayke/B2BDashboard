@@ -560,17 +560,20 @@ export default function DashboardApp(props: Props = {}) {
    */
   const revealGuard = useRevealGuard();
 
+  // Quote countdown. Return the same state object when the number has not
+  // changed: a new object here re-renders the whole dashboard every second,
+  // which kept the tab busy (150–550 ms long tasks each tick) with nothing open.
   useEffect(() => {
     const timer = setInterval(() => {
-      setState((s: any) => {
-        if (s.convertQuote?.expires_at) {
-          return { quoteSeconds: secondsUntilExpiry(s.convertQuote.expires_at) };
-        }
-        return { quoteSeconds: Math.max(0, s.quoteSeconds - 1) };
+      setStateRaw((s: any) => {
+        const next = s.convertQuote?.expires_at
+          ? secondsUntilExpiry(s.convertQuote.expires_at)
+          : Math.max(0, s.quoteSeconds - 1);
+        return next === s.quoteSeconds ? s : { ...s, quoteSeconds: next };
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [setState]);
+  }, []);
 
   useEffect(() => {
     setState({ displayCurrency: readStoredDisplayCurrency() });
