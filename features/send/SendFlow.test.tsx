@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SendFlow from "./SendFlow";
@@ -16,6 +17,12 @@ vi.mock("@/lib/documents/receiptPdf", () => ({
 vi.mock("@/lib/documents/sendReceiptPdf", () => ({
   buildSendReceiptPdf: pdf.build,
 }));
+
+const sendsApi = vi.hoisted(() => ({ options: vi.fn() }));
+vi.mock("@/lib/services/unifiedSends", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/services/unifiedSends")>();
+  return { ...real, unifiedSendsApi: { ...real.unifiedSendsApi, ...sendsApi } };
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -910,3 +917,54 @@ describe("pay-from account list", () => {
   });
 });
 
+describe("Interac", () => {
+  const chooser = { sendMethodChosen: false, sendMethodKey: null };
+
+  it("is coming soon when the unified send flow is off", () => {
+    render(<SendFlow {...baseProps(chooser)} />);
+    expect(screen.getByRole("button", { name: /Interac.*Coming soon/ })).toBeDisabled();
+  });
+
+  it("is disabled with the reason when there is no CAD account", () => {
+    render(
+      <SendFlow
+        {...baseProps({
+          ...chooser,
+          interacSend: { status: "unavailable", reason: "Needs a CAD account. Open one under Accounts." },
+        })}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /Interac/ });
+    expect(row).toBeDisabled();
+    expect(row).toHaveAttribute("title", "Needs a CAD account. Open one under Accounts.");
+  });
+
+  it("opens the Interac screen when live, and comes back", async () => {
+    sendsApi.options.mockResolvedValue({
+      methods: [{ key: "interac", label: "Interac e-Transfer", status: "live" }],
+      destinations: [
+        {
+          id: "dst_ca_interac_email",
+          method: "interac",
+          currency: "CAD",
+          name: "Interac e-Transfer",
+          account_field: { type: "email", label: "Recipient's email" },
+          status: "live",
+          source_account_ids: ["acc_cad"],
+        },
+      ],
+      sources: [{ account_id: "acc_cad", label: "CAD account", currency: "CAD", available: "10.00" }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <SendFlow {...baseProps({ ...chooser, interacSend: { status: "live" } })} />
+      </QueryClientProvider>,
+    );
+    click(/Interac/);
+    expect(await screen.findByRole("heading", { name: "Who gets it?" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Security question/)).toBeInTheDocument();
+    click(/Back/);
+    expect(heading("Send money")).toBeInTheDocument();
+  });
+});

@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { mobileMoneyDisplayLabel } from "@/lib/services/mobileMoneyBrands";
 import { cn } from "@/lib/utils";
+import InteracSend from "./InteracSend";
 import SendReceipt from "./SendReceipt";
 import SendStatus, { type SendStatusKind } from "./SendStatus";
 import {
@@ -30,9 +31,12 @@ import {
 } from "@/components/patterns/flow";
 import type { SavedRecipient, SendFlowProps } from "./types";
 
-type Step = "who" | "saved" | "place" | "provider" | "account" | "amount";
+type Step = "who" | "saved" | "interac" | "place" | "provider" | "account" | "amount";
 
-/** The screens before Check and send, in order. "saved" is a side screen of "who". */
+/**
+ * The screens before Check and send, in order. "saved" is a side screen of
+ * "who"; "interac" runs its own steps in InteracSend.
+ */
 const STEPS: Step[] = ["who", "place", "provider", "account", "amount"];
 const TOTAL_STEPS = STEPS.length + 1;
 
@@ -197,7 +201,7 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     setUi(step);
   };
 
-  const step: Step = p.sendMethodChosen || ui === "saved" ? ui : "who";
+  const step: Step = p.sendMethodChosen || ui === "saved" || ui === "interac" ? ui : "who";
   const reviewing = p.sendNotDone && p.sendStepIs3;
   const submitted = p.sendDone || p.sendAccepting;
   const position = reviewing ? TOTAL_STEPS : Math.max(1, STEPS.indexOf(step) + 1);
@@ -493,6 +497,15 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
         </div>
       </>
     );
+  } else if (step === "interac") {
+    body = (
+      <InteracSend
+        onBack={() => go("who")}
+        onClose={close}
+        onViewTransactions={p.onViewTransactions}
+        onContactSupport={p.onContactSupport}
+      />
+    );
   } else if (step === "saved") {
     const rows = saved
       .filter((r) => savedFilter === "all" || r.railType === savedFilter)
@@ -616,13 +629,28 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
                 onClick={internalMethod.select}
               />
             ) : null}
-            <PickRow
-              leading={<MethodMark method="interac" />}
-              title="Interac"
-              meta="To a recipient in Canada, by email, in CAD"
-              soon
-              onClick={() => {}}
-            />
+            {p.interacSend ? (
+              <PickRow
+                leading={<MethodMark method="interac" />}
+                title="Interac"
+                meta="To a recipient in Canada, by email, in CAD"
+                trailing={<MethodAssets method="interac" />}
+                disabled={p.interacSend.status !== "live"}
+                hint={p.interacSend.status === "loading" ? "Checking your CAD accounts…" : p.interacSend.reason}
+                onClick={() => {
+                  setFromSavedId(null);
+                  go("interac");
+                }}
+              />
+            ) : (
+              <PickRow
+                leading={<MethodMark method="interac" />}
+                title="Interac"
+                meta="To a recipient in Canada, by email, in CAD"
+                soon
+                onClick={() => {}}
+              />
+            )}
           </PickList>
         </section>
       </>

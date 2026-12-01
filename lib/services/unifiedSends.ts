@@ -34,20 +34,32 @@ export function unifiedSendsEnabled(): boolean {
   return process.env.NEXT_PUBLIC_UNIFIED_SENDS === "true";
 }
 
+/** Fail closed: a success envelope with no `data` is an error, never a null price. */
+async function required<T>(call: Promise<T | null>): Promise<T> {
+  const data = await call;
+  if (data === null || data === undefined) {
+    throw new ApiRequestError("The payment service returned an empty response. Please try again.", 502);
+  }
+  return data;
+}
+
 export const unifiedSendsApi = {
-  options: (): Promise<SendOptions> => mboka.get("/v1/sends/options"),
+  options: (): Promise<SendOptions> => required(mboka.get("/v1/sends/options")),
   estimate: (body: SendEstimateRequest): Promise<SendEstimate> =>
-    mboka.post("/v1/sends/estimate", { body }),
-  quote: (body: SendQuoteRequest): Promise<SendQuote> => mboka.post("/v1/sends/quote", { body }),
+    required(mboka.post("/v1/sends/estimate", { body })),
+  quote: (body: SendQuoteRequest): Promise<SendQuote> =>
+    required(mboka.post("/v1/sends/quote", { body })),
   refresh: (quoteId: string) =>
-    mboka.post("/v1/sends/quote/{quote_id}/refresh", { path: { quote_id: quoteId } }),
+    required(mboka.post("/v1/sends/quote/{quote_id}/refresh", { path: { quote_id: quoteId } })),
   confirm: (quoteId: string, idempotencyKey: string): Promise<UnifiedSend> =>
-    mboka.post("/v1/sends", {
-      body: { quote_id: quoteId },
-      headers: { "Idempotency-Key": idempotencyKey },
-    }),
+    required(
+      mboka.post("/v1/sends", {
+        body: { quote_id: quoteId },
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+    ),
   get: (sendId: string): Promise<UnifiedSend> =>
-    mboka.get("/v1/sends/{send_id}", { path: { send_id: sendId } }),
+    required(mboka.get("/v1/sends/{send_id}", { path: { send_id: sendId } })),
 };
 
 // ---------------------------------------------------------------------------

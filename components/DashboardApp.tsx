@@ -181,6 +181,7 @@ import {
   unifiedSendsApi,
   unifiedSendsEnabled,
 } from "@/lib/services/unifiedSends";
+import { interacMethodStatus } from "@/lib/services/interacSend";
 import { useCardTransactionsLive } from "@/lib/hooks/useCardTransactionsLive";
 import { useSecretExpiry } from "@/lib/hooks/useSecretExpiry";
 import { useRevealGuard } from "@/lib/hooks/useRevealGuard";
@@ -6920,6 +6921,11 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 
 {isSendFlow ? (
 <SendFlow
+  interacSend={
+    unifiedSendsEnabled()
+      ? interacMethodStatus(sendOptionsQuery.data, sendOptionsQuery.isLoading)
+      : undefined
+  }
   sendNotDone={sendNotDone}
   sendDone={sendDone}
   sendMethodChosen={sendMethodChosen}

@@ -26,7 +26,16 @@ export type SendAssetChip = { key: string; label: string; selected: boolean; sel
 /** Where a submitted payment stands. "sending" is derived from `sendAccepting`. */
 export type SendOutcome = "processing" | "delivered" | "failed" | "refunded";
 
+/** The Interac row on the method list. Omitted → shown as coming soon. */
+export type InteracSendStatus = {
+  status: "live" | "unavailable" | "loading";
+  /** Why it can't be used (no CAD account …), shown under the row. */
+  reason?: string;
+};
+
 export type SendFlowProps = {
+  /** Interac e-Transfer from a CAD account, run by features/send/InteracSend. */
+  interacSend?: InteracSendStatus;
   sendNotDone: boolean;
   sendDone: boolean;
   /** False until a send method is picked — the flow opens on the chooser. */

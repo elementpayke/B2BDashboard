@@ -213,6 +213,21 @@ Mapping rules:
 - **Failure copy** is `failure.message` from the backend. A confirmed refund shows `refund.amount`, which after a converted send is in the stablecoin it was converted into, not the original currency.
 - **Errors**: every 4xx carries `data.error = {code, message, field, limit}`; `message` is shown as-is. `quote_expired` sends the user back to Review for a fresh price.
 - **Request budget**: Mboka limits requests per peer per minute (`AUTH_FLOOD_GENERAL_PER_MINUTE`, default 60) and the BFF is one peer, so polling and the estimate debounce are deliberately no faster than the existing order tracker.
+- **Empty responses fail closed**: every `unifiedSendsApi` call throws `ApiRequestError` (502) when the envelope has no `data`, so a missing quote is never treated as a price.
+
+### Interac e-Transfer send (`features/send/InteracSend.tsx`, `lib/services/interacSend.ts`)
+
+Source: Mboka-Backend PR `feat/interac-send` (`app/services/send_routing/catalog.py`, `legs.py`), Aggregator `app/services/psp/nuvion/transfers/bank_payout.py`, Nuvion https://docs.nuvion.co/api-reference/transfers.
+
+- **When it shows**: the "Interac" row on *Where is the money going?* is live only when `options.destinations` has `dst_ca_interac_email` with `status: "live"`. Mboka adds that destination only when the business has a ready CAD account, and `methods[interac]` is `unavailable` otherwise. With the flag off, the row stays *Coming soon*. With no CAD account it is disabled: "Needs a CAD account".
+- **Steps** run inside the Send flow, with their own TanStack queries: recipient → amount → check and send → status. Loading uses `Skeleton`. A missing CAD account shows `EmptyState`. An options error shows `EmptyState` (`tone="error"`) with *Try again*. A status-read error shows `EmptyState` too, because the send was already submitted.
+- **Recipient** (`POST /v1/sends/quote`): `recipient.name`, `recipient.account` = the payee's email, and `recipient.details = {security_question, security_answer, beneficiary_address_line_1, beneficiary_city, beneficiary_postal_code}`. The address is required because the Aggregator creates the Nuvion counterparty from it. Limits: question ≤ 256 and answer ≤ 128 characters, as the Aggregator enforces them (Nuvion documents none). The answer may not appear in the question.
+- **Answer is write-only**: it is sent once in the quote request and never shown again. Mboka stores it encrypted with the account blob, never returns or logs it, and does not resend it on confirm, because the Aggregator's preview token seals it. The recipient shows as a masked email (`j•••@example.ca`).
+- **Amount**: CAD only, from a CAD account (`source_account_ids`). The maximum is `limits.max` (CAD 25,000 per transfer per Nuvion; that is also the client fallback). The amount must not exceed the available balance. No minimum is documented. Every figure on review and status uses `<Amount>`.
+- **Send**: `POST /v1/sends` with one `Idempotency-Key` per quote. It invalidates transactions, summary, bootstrap and send options. `quote_expired` returns to the amount step with a fresh-price note.
+- **Status** `<Badge>`: `sending` → *Sending*, `processing` → *Processing*, `delivered` → *Sent*, `failed` → *Not sent*, `refunded` → *Refunded*. Failure copy is `failure.message`. Mboka emails the business `account.send.completed` or `account.send.failed` once per send.
+- **Errors** with `field` go back to that input: `recipient.account` → email, `recipient.details.security_answer` → answer, `amount` → amount. Other errors show as a notice on the amount step.
+- Not yet: saving Interac recipients. A saved route would hold only the email, and Q&A re-entry is not built.
 
 Not wired yet: saved recipients still use the local store (`/v1/recipients` exists on the backend), the SSE stream (`/v1/sends/{id}/events`) is not proxied by the BFF, and `POST /v1/sends` returns 503 `sends_unavailable` wherever `UNIFIED_SENDS_EXECUTION_ENABLED` is off on the backend.
 
