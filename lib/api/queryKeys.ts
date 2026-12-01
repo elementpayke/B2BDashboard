@@ -27,6 +27,7 @@ export const QK = {
   landingExchangeRates: "landing-exchange-rates",
   orderStatus: "order-status",
   paymentRequest: "payment-request",
+  paymentRequests: "payment-requests",
   savedRecipients: "saved-recipients",
   sendEstimate: "send-estimate",
   sendOptions: "send-options",

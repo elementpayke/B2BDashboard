@@ -13,10 +13,15 @@ describe("paymentRequestStage", () => {
     }
   });
 
-  it("treats every other final status as not completed", () => {
-    for (const status of ["failed", "expired", "cancelled", "FAILED"]) {
+  it("treats declined and cancelled as not completed", () => {
+    for (const status of ["failed", "cancelled", "FAILED"]) {
       expect(paymentRequestStage(status)).toBe("failed");
     }
+  });
+
+  it("keeps expired apart so the user is told it timed out", () => {
+    expect(paymentRequestStage("expired")).toBe("expired");
+    expect(paymentRequestStage("EXPIRED")).toBe("expired");
   });
 });
 
