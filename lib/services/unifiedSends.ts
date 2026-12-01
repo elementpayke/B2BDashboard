@@ -315,7 +315,7 @@ const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string }
   bank_institution_number: { label: "Institution number", placeholder: "3 digits" },
   transit_number: { label: "Transit number", placeholder: "5 digits" },
   beneficiary_email: { label: "Recipient email", placeholder: "name@example.com" },
-  beneficiary_address_line_1: { label: "Recipient street address" },
+  beneficiary_address_line_1: { label: "Recipient street address", placeholder: "e.g. 350 5th Ave, Suite 400" },
   beneficiary_city: { label: "Recipient city" },
   beneficiary_postal_code: { label: "Recipient postal code" },
 };
@@ -375,6 +375,13 @@ export function recipientDetails(
  * Why a typed bank identifier cannot be right, or null. Empty values are not
  * errors here: `missingExtraField` covers "not filled in yet".
  */
+/**
+ * Longest street line the bank rails accept. The Aggregator rejects a longer
+ * recipient `address.line1` before it reaches the bank (Nuvion's limit), so
+ * stop it at the field instead of after the quote.
+ */
+export const RECIPIENT_STREET_MAX = 50;
+
 export function extraFieldError(
   key: string,
   value: string | null | undefined,
@@ -391,6 +398,9 @@ export function extraFieldError(
     !/^[0-9]{5}(-?[0-9]{4})?$/.test(text)
   ) {
     return "Enter a 5-digit US ZIP code.";
+  }
+  if (key === "beneficiary_address_line_1" && text.length > RECIPIENT_STREET_MAX) {
+    return `Use ${RECIPIENT_STREET_MAX} characters or fewer (now ${text.length}). Put the city and ZIP in their own fields.`;
   }
   if (key === "routing_number" && !isValidRoutingNumber(text)) {
     return "That routing number is not valid. Check the nine digits.";
