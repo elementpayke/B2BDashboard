@@ -445,8 +445,8 @@ export default function LoginForm() {
 
         <p style={{ ...authFooterStyle, margin: 0 }}>
           Don&apos;t have an account?{" "}
-          <a href="https://tally.so/r/e5Ze9e" target="_blank" rel="noopener noreferrer" style={authLinkStyle}>
-            Request live access
+          <a href="/signup" style={authLinkStyle}>
+            Sign up
           </a>
         </p>
       </form>
