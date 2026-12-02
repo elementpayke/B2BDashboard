@@ -128,7 +128,12 @@ export const authApi = {
     country?: string,
     turnstileToken?: string,
   ) =>
-    authEnvelope<{ business_id: number; owner_user_id: number; verification_required: boolean }>(
+    // Ids are null: Mboka creates the business when the email code is entered.
+    authEnvelope<{
+      business_id: number | null;
+      owner_user_id: number | null;
+      verification_required: boolean;
+    }>(
       "POST",
       "/api/auth/nipishe/mpya",
       { business_name, email, password, country, turnstileToken },

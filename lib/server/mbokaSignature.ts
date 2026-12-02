@@ -16,6 +16,8 @@ import { createHash, createHmac } from "node:crypto";
 
 export const MBOKA_SIGNATURE_TIMESTAMP_HEADER = "x-mboka-proxy-timestamp";
 export const MBOKA_SIGNATURE_HEADER = "x-mboka-proxy-signature";
+export const MBOKA_CLIENT_IP_HEADER = "x-mboka-client-ip";
+export const MBOKA_CLIENT_IP_SIGNATURE_HEADER = "x-mboka-client-ip-signature";
 
 function getProxySharedSecret(): string | null {
   return process.env.MBOKA_PROXY_SHARED_SECRET || null;
@@ -59,13 +61,38 @@ export function signMbokaRequest(
 }
 
 /**
+ * HMAC proving this server saw `clientIp` on this exact request. Mboka rate
+ * limits by it; without it every dashboard user shares this server's address.
+ */
+export function signMbokaClientIp(
+  secret: string,
+  method: string,
+  pathWithQuery: string,
+  clientIp: string,
+  timestamp: string,
+): string {
+  const payload = `client-ip.${timestamp}.${method.toUpperCase()}.${pathWithQuery}.${clientIp}`;
+  return createHmac("sha256", secret).update(payload).digest("hex");
+}
+
+/**
+ * The browser's address. Vercel overwrites `x-forwarded-for`, so its first
+ * entry cannot be set by the client there.
+ */
+export function clientIpFrom(headers: Headers): string | null {
+  return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+}
+
+/**
  * Headers to attach to an outbound Mboka request, or `null` when no shared
- * secret is configured.
+ * secret is configured. Pass `clientIp` only from public auth routes; on
+ * signup and forgot-password it also tells Mboka that Turnstile passed here.
  */
 export function buildMbokaSignatureHeaders(
   method: string,
   pathWithQuery: string,
   body: ArrayBuffer | Uint8Array | string | null | undefined,
+  clientIp?: string | null,
 ): Record<string, string> | null {
   const secret = getProxySharedSecret();
   if (!secret) return null;
@@ -75,5 +102,17 @@ export function buildMbokaSignatureHeaders(
   return {
     [MBOKA_SIGNATURE_TIMESTAMP_HEADER]: timestamp,
     [MBOKA_SIGNATURE_HEADER]: signature,
+    ...(clientIp
+      ? {
+          [MBOKA_CLIENT_IP_HEADER]: clientIp,
+          [MBOKA_CLIENT_IP_SIGNATURE_HEADER]: signMbokaClientIp(
+            secret,
+            method,
+            pathWithQuery,
+            clientIp,
+            timestamp,
+          ),
+        }
+      : {}),
   };
 }

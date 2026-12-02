@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callMboka, passthroughJson } from "@/lib/server/mbokaCall";
+import { clientIpFrom } from "@/lib/server/mbokaSignature";
 import { rejectCrossOrigin } from "@/lib/server/sameOrigin";
 import { verifyTurnstileToken } from "@/lib/server/turnstile";
 
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     [key: string]: unknown;
   };
 
-  const remoteip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const remoteip = clientIpFrom(request.headers);
   const turnstileOk = await verifyTurnstileToken(turnstileToken, remoteip);
   if (!turnstileOk) {
     return NextResponse.json(
@@ -30,6 +31,6 @@ export async function POST(request: NextRequest): Promise<Response> {
   const upstream = await callMboka("/api/auth/nipishe/mpya", {
     method: "POST",
     body: JSON.stringify(credentials),
-  });
+  }, remoteip);
   return passthroughJson(upstream);
 }

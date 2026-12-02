@@ -85,6 +85,28 @@ The default is false, so current deploys keep working.
    Mboka only after both sides have the same secret. Reads are not covered
    by this first set.
 
+## 3. Client IP and business signup
+
+Public auth routes (signup, login, verify, resend, forgot, reset) also send:
+
+```
+x-mboka-client-ip: <browser IP>
+x-mboka-client-ip-signature: hex(HMAC_SHA256(secret, "client-ip.{timestamp}.{METHOD}.{path_with_query}.{ip}"))
+```
+
+`timestamp` is the one in `x-mboka-proxy-timestamp`. Mboka uses a valid pair
+as the caller's address for rate limits; otherwise every dashboard user shares
+this server's address. On signup and forgot-password it also means Turnstile
+already passed here, so Mboka does not ask for the spent token again.
+
+With `MBOKA_SIGNUP_SIGNATURE_REQUIRED=true`, Mboka refuses
+`POST /api/auth/nipishe/mpya` (403 `Proxy signature rejected.`) unless the
+request carries both signatures. This flag is separate from
+`MBOKA_PROXY_SIGNATURE_REQUIRED`.
+
+Rollout: set the same 32+ byte `MBOKA_PROXY_SHARED_SECRET` on both apps,
+deploy this app, deploy Mboka, confirm signup works, then turn the flag on.
+
 ## Open questions for backend team
 
 1. **Secret provisioning and rotation.** Who owns minting/rotating
