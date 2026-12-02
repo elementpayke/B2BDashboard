@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MBOKA_CLIENT_IP_HEADER,
+  MBOKA_CLIENT_IP_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_TIMESTAMP_HEADER,
   buildMbokaSignatureHeaders,
+  clientIpFrom,
   hashRequestBody,
+  signMbokaClientIp,
   signMbokaRequest,
 } from "./mbokaSignature";
 
@@ -106,5 +110,38 @@ describe("buildMbokaSignatureHeaders", () => {
         ),
       );
     }
+  });
+});
+
+describe("client IP signature", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("matches the backend's canonical string", () => {
+    // Same vector as Mboka tests/unit/security/test_signup_proxy_signature.py.
+    expect(
+      signMbokaClientIp(
+        "0123456789abcdef0123456789abcdef",
+        "post",
+        "/api/auth/nipishe/mpya",
+        "203.0.113.9",
+        "1700000000000",
+      ),
+    ).toBe("b63490b9a3b44e3ec62aa523d6f17e4236ea39f4b3c61e5e91a815d4434a3ad8");
+  });
+
+  it("is sent only when an IP is given and a secret is set", () => {
+    expect(buildMbokaSignatureHeaders("POST", "/x", "{}", "203.0.113.9")).toBeNull();
+    vi.stubEnv("MBOKA_PROXY_SHARED_SECRET", "s".repeat(32));
+    const signed = buildMbokaSignatureHeaders("POST", "/x", "{}", "203.0.113.9")!;
+    expect(signed[MBOKA_CLIENT_IP_HEADER]).toBe("203.0.113.9");
+    expect(signed[MBOKA_CLIENT_IP_SIGNATURE_HEADER]).toBe(
+      signMbokaClientIp("s".repeat(32), "POST", "/x", "203.0.113.9", signed[MBOKA_SIGNATURE_TIMESTAMP_HEADER]),
+    );
+    expect(buildMbokaSignatureHeaders("POST", "/x", "{}", null)).not.toHaveProperty(MBOKA_CLIENT_IP_HEADER);
+  });
+
+  it("reads the first forwarded address", () => {
+    expect(clientIpFrom(new Headers({ "x-forwarded-for": " 203.0.113.9, 10.0.0.1" }))).toBe("203.0.113.9");
+    expect(clientIpFrom(new Headers())).toBeNull();
   });
 });
