@@ -20,6 +20,8 @@
     "components/ui/EmptyState.tsx",
     "components/ui/Field.tsx",
     "components/ui/Input.tsx",
+    "components/ui/CodeInput.tsx",
+    "components/ui/CodeInput.test.tsx",
     "components/ui/Skeleton.tsx",
     "components/ui/primitives.test.tsx",
     "components/patterns/**/*.ts",
