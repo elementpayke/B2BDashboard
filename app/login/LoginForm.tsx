@@ -2,6 +2,7 @@
 
 import { QK } from "@/lib/api/queryKeys";
 import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { authApi, authMePlaceholderFromLogin, loginNeedsMfa } from "@/lib/services/auth";
@@ -322,7 +323,7 @@ export default function LoginForm() {
             {error}
             {isUnverifiedEmailError(error) ? (
               <div style={{ marginTop: 10 }}>
-                <a
+                <Link
                   href="/verify-email"
                   style={authLinkStyle}
                   onClick={() => {
@@ -330,7 +331,7 @@ export default function LoginForm() {
                   }}
                 >
                   Verify your email
-                </a>
+                </Link>
               </div>
             ) : null}
           </div>
@@ -375,9 +376,9 @@ export default function LoginForm() {
             <label htmlFor="login-password" style={{ ...authLabelStyle, margin: 0 }}>
               Password
             </label>
-            <a href="/forgot-password" style={{ ...authTextButtonStyle, fontSize: "12.5px" }}>
+            <Link href="/forgot-password" style={{ ...authTextButtonStyle, fontSize: "12.5px" }}>
               Forgot password?
-            </a>
+            </Link>
           </div>
           <div style={{ position: "relative", marginTop: "6px" }}>
             <input
@@ -445,9 +446,9 @@ export default function LoginForm() {
 
         <p style={{ ...authFooterStyle, margin: 0 }}>
           Don&apos;t have an account?{" "}
-          <a href="/signup" style={authLinkStyle}>
+          <Link href="/signup" style={authLinkStyle}>
             Sign up
-          </a>
+          </Link>
         </p>
       </form>
     </div>

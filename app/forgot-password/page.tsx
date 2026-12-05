@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi } from "@/lib/services/auth";
 import { ApiRequestError } from "@/lib/apiClient";
@@ -94,9 +95,9 @@ export default function ForgotPasswordPage() {
           </button>
 
           <p style={{ ...authFooterStyle, margin: 0 }}>
-            <a href="/login" style={authLinkStyle}>
+            <Link href="/login" style={authLinkStyle}>
               Back to sign in
-            </a>
+            </Link>
           </p>
         </div>
       </div>
@@ -168,9 +169,9 @@ export default function ForgotPasswordPage() {
 
         <p style={{ ...authFooterStyle, margin: 0 }}>
           Remember your password?{" "}
-          <a href="/login" style={authLinkStyle}>
+          <Link href="/login" style={authLinkStyle}>
             Sign in
-          </a>
+          </Link>
         </p>
       </form>
     </div>
