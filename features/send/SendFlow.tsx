@@ -1114,7 +1114,9 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
           ) : !p.sendBreakdown && p.sendAmountEquivalent ? (
             <p className="inline-flex flex-wrap items-center justify-center gap-x-2 rounded-pill border border-border bg-card px-3.5 py-2 text-body-lg">
               <span className="text-muted-foreground">
-                {p.sendAmountCurrency.toUpperCase() === "USD" ? `${recipientShort || "Recipient"} gets` : "You send"}
+                {p.sendAmountCurrency.toUpperCase() === "USD"
+                  ? `${recipientShort || "Recipient"} gets`
+                  : "You send (FX and fee on you)"}
               </span>
               <strong className="font-mono font-medium">{p.sendAmountEquivalent}</strong>
               {p.sendIndicativeRateLine ? (
