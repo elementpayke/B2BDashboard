@@ -1,0 +1,333 @@
+/*
+ * Site header, matched value-for-value to the Mboka site design
+ * (mboka-site/preview/index.html: .hd, .menu, .mm, .mob …). Colours, fonts,
+ * radii and the dropdown shadow all come from design tokens
+ * (app/tokens.generated.css), which use the same values as the design in
+ * both themes; the remaining px sizes are the design's own.
+ */
+
+.hd {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+  font-family: var(--font-body);
+}
+
+.w {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 clamp(16px, 4vw, 24px);
+  height: 66px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--color-foreground);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.brand svg {
+  flex-shrink: 0;
+}
+
+.nav {
+  flex: 1;
+  margin-left: 4px;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.mi {
+  position: relative;
+}
+
+.mt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-foreground);
+  text-decoration: none;
+}
+
+.mt:focus-visible,
+.mg a:focus-visible,
+.login:focus-visible,
+.btnInk:focus-visible,
+.brand:focus-visible,
+.iconBtn:focus-visible,
+.mobP a:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.car {
+  opacity: 0.75;
+  transition: transform 0.2s;
+}
+
+.mi:hover .car,
+.mi:focus-within .car {
+  transform: rotate(180deg);
+}
+
+.mm {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -8px;
+  z-index: 40;
+  gap: 8px 28px;
+  grid-auto-flow: column;
+  min-width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 22px 24px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-mega-menu);
+  white-space: normal;
+}
+
+/* Hover bridge across the 6px gap so the panel doesn't close mid-move. */
+.mm::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+}
+
+.mi:hover .mm,
+.mi:focus-within .mm {
+  display: grid;
+}
+
+.mi:last-child .mm {
+  left: auto;
+  right: -8px;
+}
+
+.mg {
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mh {
+  font-family: var(--font-body);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-subtle-foreground);
+}
+
+.mg ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mg a {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 10px;
+  color: var(--color-foreground);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.mg a b {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.mg a span {
+  font-size: 12.5px;
+  color: var(--color-muted-foreground);
+}
+
+.mg a:hover {
+  background: var(--color-secondary);
+}
+
+.hdR {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.login {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--color-foreground);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.login:hover {
+  color: var(--color-link);
+}
+
+.btnInk {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  background: var(--color-foreground);
+  color: var(--color-background);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btnInk:hover {
+  color: var(--color-background);
+  opacity: 0.88;
+}
+
+/* Mobile menu */
+.mob {
+  position: relative;
+}
+
+.mob summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mob summary::-webkit-details-marker {
+  display: none;
+}
+
+.iconBtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-secondary);
+  color: var(--color-foreground);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.mobP {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 66px;
+  bottom: 0;
+  overflow: auto;
+  background: var(--color-background);
+  padding: 12px 16px 40px;
+  border-top: 1px solid var(--color-border);
+  z-index: 50;
+}
+
+.mobG {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.mobT {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--color-foreground);
+  text-decoration: none;
+}
+
+.mobG ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+
+.mobG li a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-muted-foreground);
+  text-decoration: none;
+  font-size: 15px;
+}
+
+@media (max-width: 1023px) {
+  .mt {
+    padding: 0 7px;
+    font-size: 13.5px;
+  }
+}
+
+@media (max-width: 899px) {
+  .dOnly {
+    display: none !important;
+  }
+  .btnInk {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+}
+
+@media (min-width: 900px) {
+  .mOnly {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .car {
+    transition: none;
+  }
+}
