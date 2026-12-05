@@ -8,13 +8,17 @@ import { ACCOUNT_CURRENCIES, accountBySlug } from "@/features/marketing/content/
 import { USE_CASES } from "@/features/marketing/content/useCases";
 import { breadcrumbJsonLd, serviceJsonLd } from "@/features/marketing/jsonLd";
 
+// Explicit instead of Next's generated global `PageProps`, which only exists
+// after `next dev`/`next build`/`next typegen` (CI typechecks without it).
+type Props = { params: Promise<{ currency: string }> };
+
 export const dynamicParams = false;
 
 export function generateStaticParams() {
   return ACCOUNT_CURRENCIES.map((a) => ({ currency: a.slug }));
 }
 
-export async function generateMetadata({ params }: PageProps<"/accounts/[currency]">): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { currency } = await params;
   const account = accountBySlug(currency);
   if (!account) return {};
@@ -27,7 +31,7 @@ export async function generateMetadata({ params }: PageProps<"/accounts/[currenc
   };
 }
 
-export default async function AccountCurrencyPage({ params }: PageProps<"/accounts/[currency]">) {
+export default async function AccountCurrencyPage({ params }: Props) {
   const { currency } = await params;
   const account = accountBySlug(currency);
   if (!account) notFound();

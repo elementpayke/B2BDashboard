@@ -7,13 +7,17 @@ import { LinkGrid, PageIntro, Section } from "@/features/marketing/PageParts";
 import { USE_CASES, findUseCase } from "@/features/marketing/content/useCases";
 import { breadcrumbJsonLd } from "@/features/marketing/jsonLd";
 
+// Explicit instead of Next's generated global `PageProps`, which only exists
+// after `next dev`/`next build`/`next typegen` (CI typechecks without it).
+type Props = { params: Promise<{ slug: string }> };
+
 export const dynamicParams = false;
 
 export function generateStaticParams() {
   return USE_CASES.map((u) => ({ slug: u.slug }));
 }
 
-export async function generateMetadata({ params }: PageProps<"/use-cases/[slug]">): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const useCase = findUseCase(slug);
   if (!useCase) return {};
@@ -26,7 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/use-cases/[slug]"
   };
 }
 
-export default async function UseCasePage({ params }: PageProps<"/use-cases/[slug]">) {
+export default async function UseCasePage({ params }: Props) {
   const { slug } = await params;
   const useCase = findUseCase(slug);
   if (!useCase) notFound();
