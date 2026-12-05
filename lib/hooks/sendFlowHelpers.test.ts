@@ -197,6 +197,27 @@ describe("friendlySendQuoteError", () => {
     expect(out).toMatch(/minimum of 50 KES/i);
   });
 
+  it("surfaces CM XAF min without inventing a max when max_amount is 0", () => {
+    const out = friendlySendQuoteError("Amount outside allowed range for this payment method", {
+      field: "local_amount",
+      min_amount: 1001,
+      max_amount: 0,
+      currency: "XAF",
+    }, 422);
+    expect(out).toMatch(/minimum of 1,001 XAF/i);
+    expect(out).not.toMatch(/99,?999,?999|0 XAF/i);
+  });
+
+  it("surfaces corridor max from thin partner payload on oversize quote", () => {
+    const out = friendlySendQuoteError("Amount outside allowed range for this payment method", {
+      field: "local_amount",
+      max_amount: 999999,
+      currency: "XAF",
+    }, 422);
+    expect(out).toMatch(/maximum of 999,999 XAF/i);
+    expect(out).not.toMatch(/couldn't lock a rate/i);
+  });
+
   it("keeps a concrete partner message instead of the generic 422 banner", () => {
     const out = friendlySendQuoteError(
       "No active payment channel matched this corridor and amount",
