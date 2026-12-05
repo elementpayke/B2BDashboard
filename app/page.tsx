@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Landing from "@/components/Landing";
+import { SiteLanding } from "@/features/marketing/landing/SiteLanding";
 import { JsonLd } from "@/features/marketing/JsonLd";
 import { organizationJsonLd, websiteJsonLd } from "@/features/marketing/jsonLd";
 
@@ -28,14 +28,14 @@ export const metadata: Metadata = {
 };
 
 // `sameAs` is left out until real social profile URLs are confirmed.
-// The landing FAQ renders its own FAQPage data (features/marketing/FaqSection).
+// The homepage FAQ renders its own FAQPage data (features/marketing/landing/faqJsonLd).
 const STRUCTURED_DATA = [organizationJsonLd(DESCRIPTION), websiteJsonLd()];
 
 export default function Home() {
   return (
     <>
       <JsonLd data={STRUCTURED_DATA} />
-      <Landing />
+      <SiteLanding />
     </>
   );
 }

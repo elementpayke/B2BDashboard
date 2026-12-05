@@ -88,6 +88,26 @@
   --ease-move: cubic-bezier(0.4, 0.2, 0.2, 1);
   --ease-linear: cubic-bezier(0, 0, 1, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'DM Mono', ui-monospace, SFMono-Regular, monospace;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-3xl: 28px;
+  --radius-pill: 999px;
+  --shadow-hairline: 0px 0px 0px 1px rgba(0,0,0,0.08);
+  --shadow-float: 0px 14px 30px -16px rgba(19,17,38,0.4);
+  --shadow-mega-menu: 0px 24px 48px -20px rgba(19,17,38,0.35);
+  --shadow-card: 0px 26px 46px -24px rgba(10,8,40,0.55);
+  --shadow-modal: 0px 34px 90px -22px rgba(19,17,38,0.5);
+  --shadow-selection: 0px 0px 0px 3px var(--panel), 0px 0px 0px 5px var(--indigo-tint);
+  --shadow-focus: 0px 0px 0px 2px var(--bg), 0px 0px 0px 4px var(--focus-ring);
+  --shadow-nav-active: 0px 8px 18px -8px rgba(59,46,211,0.5);
+  --shadow-auth: 0 12px 40px rgba(19,17,38,0.06);
 }
 
 /* Lets Storybook / static pages switch theme with data-theme alone. */
