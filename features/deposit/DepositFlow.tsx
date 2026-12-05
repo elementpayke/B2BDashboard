@@ -394,9 +394,37 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
           </Field>
           <div className="flex flex-col items-center gap-2 border-t border-border pt-5">
             <span className="rounded-pill bg-accent px-2.5 py-1 font-display text-caption font-bold uppercase tracking-overline text-accent-foreground">
-              You pay <span aria-hidden>↗</span>
+              {p.amountLock === "crypto" ? (
+                <>
+                  You receive <span aria-hidden>↘</span>
+                </>
+              ) : (
+                <>
+                  You pay <span aria-hidden>↗</span>
+                </>
+              )}
             </span>
-            <Field label={`Amount (${p.currency})`} className="w-full items-center" error={p.limitError || undefined}>
+            <div role="group" aria-label="Amount lock" className="flex gap-1.5">
+              {([
+                { lock: "local" as const, code: p.currency },
+                { lock: "crypto" as const, code: p.receiveAssetCode },
+              ]).map(({ lock, code }) => (
+                <Button
+                  key={lock}
+                  size="sm"
+                  variant={p.amountLock === lock ? "primary" : "secondary"}
+                  aria-pressed={p.amountLock === lock}
+                  onClick={() => p.setAmountLock(lock)}
+                >
+                  {code}
+                </Button>
+              ))}
+            </div>
+            <Field
+              label={`Amount (${p.amountLock === "crypto" ? p.receiveAssetCode : p.currency})`}
+              className="w-full items-center"
+              error={p.limitError || undefined}
+            >
               <Input
                 className={cn(
                   "h-16 border-0 bg-transparent text-center font-display text-hero font-bold tracking-display desktop:text-hero",
@@ -409,7 +437,14 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
                 autoComplete="off"
               />
             </Field>
-            {p.limitsText ? <p className="text-body text-muted-foreground">{p.limitsText}</p> : null}
+            {p.amountLock === "local" && p.limitsText ? (
+              <p className="text-body text-muted-foreground">{p.limitsText}</p>
+            ) : null}
+            {p.amountLock === "crypto" ? (
+              <p className="text-center text-dense text-muted-foreground">
+                Local currency charged adjusts with the rate and fee so you land this amount.
+              </p>
+            ) : null}
           </div>
         </section>
 

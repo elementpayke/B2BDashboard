@@ -20,7 +20,10 @@ export type OffRampQuoteIn = {
   order_type: "OffRamp";
   currency: string;
   country: string;
-  crypto_amount: string;
+  /** You-send lock. XOR with ``local_amount``. */
+  crypto_amount?: string;
+  /** They-get lock (exact fiat to recipient). XOR with ``crypto_amount``. */
+  local_amount?: string;
   refund_address: string;
   destination: AccountBlock;
   asset?: RampAsset;
@@ -39,7 +42,10 @@ export type OnRampQuoteIn = {
   order_type: "OnRamp";
   currency: string;
   country: string;
-  local_amount: string;
+  /** You-pay lock (fiat collected). XOR with ``crypto_amount``. */
+  local_amount?: string;
+  /** You-receive lock (crypto landed). XOR with ``local_amount``. */
+  crypto_amount?: string;
   wallet_address: string;
   source: AccountBlock;
   asset?: RampAsset;
@@ -294,6 +300,11 @@ export function buildSendQuotePayload(params: {
    */
   networkName?: string;
   asset?: RampAsset;
+  /**
+   * ``crypto`` (default) = debit this much from the wallet.
+   * ``local`` = recipient gets this much fiat; sender absorbs FX/fee.
+   */
+  amountLock?: "crypto" | "local";
 }): OffRampQuoteIn {
   const accountType = RAIL_TYPE_TO_ACCOUNT_TYPE[params.railType];
   if (!accountType) {
@@ -304,11 +315,14 @@ export function buildSendQuotePayload(params: {
       ? toE164(params.recipientAccountNumber, params.dialCode)
       : params.recipientAccountNumber;
   const networkName = params.networkName?.trim() || undefined;
+  const lock = params.amountLock === "local" ? "local" : "crypto";
   return {
     order_type: "OffRamp",
     currency: params.currency.toUpperCase(),
     country: params.countryIso.toUpperCase(),
-    crypto_amount: params.amount,
+    ...(lock === "local"
+      ? { local_amount: params.amount }
+      : { crypto_amount: params.amount }),
     refund_address: params.refundAddress,
     ...(params.asset ? { asset: params.asset } : {}),
     destination: {
@@ -346,6 +360,11 @@ export function buildDepositQuotePayload(params: {
   /** Human institution label for payment snapshots. */
   networkName?: string;
   asset?: RampAsset;
+  /**
+   * ``local`` (default) = fiat you pay.
+   * ``crypto`` = stablecoin you want to receive after rate/fee.
+   */
+  amountLock?: "local" | "crypto";
 }): OnRampQuoteIn {
   const accountType = RAIL_TYPE_TO_ACCOUNT_TYPE[params.railType];
   if (!accountType) {
@@ -356,11 +375,14 @@ export function buildDepositQuotePayload(params: {
       ? toE164(params.payerAccountNumber, params.dialCode)
       : params.payerAccountNumber;
   const networkName = params.networkName?.trim() || undefined;
+  const lock = params.amountLock === "crypto" ? "crypto" : "local";
   return {
     order_type: "OnRamp",
     currency: params.currency.toUpperCase(),
     country: params.countryIso.toUpperCase(),
-    local_amount: params.amount,
+    ...(lock === "crypto"
+      ? { crypto_amount: params.amount }
+      : { local_amount: params.amount }),
     wallet_address: params.walletAddress,
     ...(params.asset ? { asset: params.asset } : {}),
     source: {

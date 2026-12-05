@@ -27,10 +27,12 @@ describe("indicativeRate", () => {
 });
 
 describe("canEnterInLocalCurrency", () => {
-  it("only offers the toggle for currencies we can actually convert", () => {
+  it("offers local lock for any non-USD corridor currency", () => {
     expect(canEnterInLocalCurrency(RATES, "KES")).toBe(true);
-    // Corridors the summary carries no rate for — UGX, TZS, ZAR, EGP…
-    expect(canEnterInLocalCurrency(RATES, "UGX")).toBe(false);
+    // Binding local_amount no longer needs an indicative rate for the toggle.
+    expect(canEnterInLocalCurrency(RATES, "UGX")).toBe(true);
+    expect(canEnterInLocalCurrency(null, "USD")).toBe(false);
+    expect(canEnterInLocalCurrency(null, "")).toBe(false);
   });
 });
 
