@@ -1,24 +1,13 @@
 /**
  * Dual-currency amount entry and display for the payout flow.
  *
- * The transparency goal is that a user always sees what leaves in USD *and*
- * what lands in the destination currency. The commercial constraint is that
- * we must never appear to promise a local figure we haven't been quoted.
+ * Amount lock:
+ *   - Typed in USD → payload ``crypto_amount`` (you send; recipient local varies).
+ *   - Typed in local fiat → payload ``local_amount`` (they get exactly; you absorb FX/fee).
  *
- * So there are deliberately two classes of number here, and they must not be
- * confused:
- *
- *   INDICATIVE — derived from `/v1/dashboard/summary`'s `fx_rates` before a
- *     quote exists. Used only to help someone size an amount. Always rendered
- *     with a "≈" and paired with a line saying the real figure is confirmed
- *     at review. Never sent anywhere.
- *
- *   QUOTED — `quote.amounts.rate` / `user_receives`, returned by the
- *     aggregator and binding until `expires_at`. Used for every number on the
- *     review step and the receipt. Exact, no "≈".
- *
- * `crypto_amount` on the payload is always the USD figure regardless of which
- * currency the user typed in, because that is what the backend prices from.
+ * INDICATIVE ≈ figures (from dashboard fx_rates) only help size the other side
+ * before a quote. Never sent on the wire. QUOTED figures from the quote are
+ * binding until expires_at.
  */
 
 import { feeOnTopUsd, totalWithFee } from "@/lib/services/transferTerms";
@@ -44,15 +33,16 @@ export function indicativeRate(
 }
 
 /**
- * Whether the destination currency can be offered as an entry option.
- * Without a rate we cannot turn local input into the USD the payload needs,
- * so the toggle is hidden rather than shown broken.
+ * Whether the destination currency can be offered as a binding “they get” lock.
+ * Local entry quotes ``local_amount`` directly — an indicative rate is only
+ * used for the ≈ USD hint while typing, not for the payload.
  */
 export function canEnterInLocalCurrency(
-  rates: Record<string, number> | null | undefined,
+  _rates: Record<string, number> | null | undefined,
   currency: string,
 ): boolean {
-  return indicativeRate(rates, currency) !== null;
+  const c = (currency || "").trim().toUpperCase();
+  return Boolean(c) && c !== PAYLOAD_CURRENCY;
 }
 
 function parseAmount(raw: string): number | null {
@@ -63,13 +53,11 @@ function parseAmount(raw: string): number | null {
 }
 
 /**
- * The USD figure to put on the quote payload.
+ * USD/crypto figure for a you-send (``crypto_amount``) quote, or an
+ * approximate USD for balance checks when the box is in local currency.
  *
- * Entered in USD → passed through untouched (no rounding drift on the common
- * path). Entered in local → divided by the indicative rate and fixed to
- * cents. The resulting quote may land a little either side of the local
- * amount the user typed; that is why the local figure is only ever shown as
- * an estimate until the quote comes back.
+ * Local-lock quotes should send ``local_amount`` instead — do not use this
+ * conversion as the partner amount.
  */
 export function toPayloadUsdAmount(raw: string, mode: AmountEntryMode): string | null {
   const amount = parseAmount(raw);

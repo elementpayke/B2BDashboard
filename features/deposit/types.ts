@@ -146,6 +146,14 @@ export type DepositFlowProps = {
   setPhone: (e: React.ChangeEvent<HTMLInputElement>) => void;
   amount: string;
   setAmount: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  /**
+   * ``local`` = lock fiat you pay; ``crypto`` = lock stablecoin you receive.
+   * Toggle codes are corridor currency vs wallet asset (e.g. XAF / USDT).
+   */
+  amountLock: "local" | "crypto";
+  setAmountLock: (lock: "local" | "crypto") => void;
+  /** Wallet asset code when locking receive side, e.g. "USDT". */
+  receiveAssetCode: string;
   limitsText?: string | null;
   limitError?: string | null;
   quoteLoading: boolean;

@@ -465,7 +465,7 @@ export default function DashboardApp(props: Props = {}) {
     sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendDone: false, sendAsset: "usdc", sendChain: "stellar",
     sendQuote: null as any, sendUnifiedQuote: null as any, sendUnified: null as any, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null as any, sendAccepting: false, sendAcceptError: "",
     sendPreview: null as any, sendConfirm: null as any, sendAccountId: "",
-    depositStep: 1, depositGroup: "country", depositSub: "country", depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositPhone: "", depositAmount: "", depositPromptSent: false, depositAsset: "usdc", depositNetwork: "stellar",
+    depositStep: 1, depositGroup: "country", depositSub: "country", depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositPhone: "", depositAmount: "", depositAmountLock: "local", depositPromptSent: false, depositAsset: "usdc", depositNetwork: "stellar",
     depositQuote: null as any, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null as any, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
     bulkSelected: [0,3,6], bulkLoaded: false, bulkDone: false,
@@ -1456,7 +1456,7 @@ export default function DashboardApp(props: Props = {}) {
     sendQuote: null, sendUnifiedQuote: null, sendUnified: null, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null, sendAccepting: false, sendAcceptError: "",
     sendPreview: null, sendConfirm: null, sendAccountId: "", sendAsset: "usdc", sendChain: "stellar",
     bulkLoaded: false, bulkDone: false, depositStep: 1, depositPromptSent: false, depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositGroup: "country", depositSub: "country",
-    depositAmount: "", depositQuote: null, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
+    depositAmount: "", depositAmountLock: "local", depositQuote: null, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
     swapAccepted: false, onrampDir: "onramp", quoteSeconds: 87,
     convertSourceAccountId: "",
@@ -1705,11 +1705,28 @@ export default function DashboardApp(props: Props = {}) {
         amountRates?.rates,
         sendCountries[state.sendCountryIdx]?.code,
       );
+      const typedAmountCcy = (
+        amountRate || canEnterInLocalCurrency(amountRates?.rates, sendCountries[state.sendCountryIdx]?.code || "")
+          ? state.sendAmountCurrency
+          : "USD"
+      ).toUpperCase();
+      const corridorCode = (sendCountries[state.sendCountryIdx]?.code || "").toUpperCase();
+      const sendLocksLocal =
+        state.sendGroup === "country" &&
+        typedAmountCcy !== "USD" &&
+        typedAmountCcy === corridorCode;
       const usdAmount = toPayloadUsdAmount(state.sendAmount, {
-        currency: amountRate ? state.sendAmountCurrency : "USD",
+        currency: typedAmountCcy,
         rate: amountRate,
       });
-      if (!usdAmount) {
+      if (sendLocksLocal) {
+        const localOk = /^\d*\.?\d+$/.test(state.sendAmount.trim().replace(/,/g, "")) &&
+          Number(state.sendAmount.replace(/,/g, "")) > 0;
+        if (!localOk) {
+          setState({ sendQuoteError: "Enter an amount greater than zero." });
+          return;
+        }
+      } else if (!usdAmount) {
         setState({
           sendQuoteError: "Enter an amount greater than zero.",
         });
@@ -1876,7 +1893,9 @@ export default function DashboardApp(props: Props = {}) {
         const refundWallet =
           fundableRefundWallets.find((a) => a.id === state.sendAccountId) ||
           preferCountryOfframpWallet(fundableRefundWallets, state.sendAccountId);
-        if (refundWallet) {
+        // Soft balance gate for you-send (USD) or local-lock when we have an ≈ USD.
+        // Exact debit comes from the quote when locking recipient fiat.
+        if (refundWallet && usdAmount) {
           const settleCcy = (
             refundWallet.currency ||
             rampDest.asset?.currency ||
@@ -1891,9 +1910,7 @@ export default function DashboardApp(props: Props = {}) {
           } catch (balanceErr) {
             if (!(balanceErr instanceof Error)) throw balanceErr;
             const typed = state.sendAmount.trim();
-            const typedCcy = amountRate ? state.sendAmountCurrency : "USD";
-            // When the box is in local fiat, usdAmount is converted — don't
-            // say "you entered 10" if they typed 1,300 KES.
+            const typedCcy = typedAmountCcy;
             if (typedCcy !== "USD" && typed && typed !== usdAmount) {
               throw new Error(
                 `Insufficient ${settleCcy} balance. Available ${formatAccountBalance(refundWallet.balance)}; ${typed} ${typedCcy} needs about ${usdAmount} ${settleCcy}.`,
@@ -1934,13 +1951,18 @@ export default function DashboardApp(props: Props = {}) {
         if (rail.type === "mobile" && recipientAccountNumber !== recipientRaw) {
           setState({ sendRecipient: recipientAccountNumber });
         }
+        const sendQuoteAmount = sendLocksLocal ? state.sendAmount.trim() : usdAmount;
+        if (!sendQuoteAmount) {
+          throw new Error("Enter an amount greater than zero.");
+        }
         const payload = buildSendQuotePayload({
           currency: country.code,
           countryIso: country.iso,
           railType: rail.type,
           recipientAccountNumber,
           recipientName: state.sendRecipientName.trim(),
-          amount: usdAmount,
+          amount: sendQuoteAmount,
+          amountLock: sendLocksLocal ? "local" : "crypto",
           refundAddress,
           asset: rampDest.asset,
           // Mobile rails need E.164; the field's placeholder is local format.
@@ -1972,8 +1994,10 @@ export default function DashboardApp(props: Props = {}) {
           const unifiedQuote = await unifiedSendsApi.quote({
             destination_id: destination.id,
             source_account_id: refundWallet.id,
-            amount: usdAmount,
-            amount_currency: (refundWallet.currency || "USDT").toUpperCase(),
+            amount: sendQuoteAmount,
+            amount_currency: sendLocksLocal
+              ? country.code.toUpperCase()
+              : (refundWallet.currency || "USDT").toUpperCase(),
             recipient: {
               name: state.sendRecipientName.trim(),
               account: recipientAccountNumber,
@@ -2262,6 +2286,7 @@ export default function DashboardApp(props: Props = {}) {
           dialCode: country.dialCode,
           networkId,
           networkName: providerName?.trim() || undefined,
+          amountLock: state.depositAmountLock === "crypto" ? "crypto" : "local",
         });
         const quote = await ordersApi.quote(payload, idempotencyKey);
         setState({
@@ -2957,6 +2982,8 @@ export default function DashboardApp(props: Props = {}) {
     setState({ depositRailIdx: railIdx, depositProviderIdx: providerIdx, depositProviderName: providerName, depositQuote: null, depositQuoteError: "" });
   const setDepositPhone = (e) => setState({ depositPhone: e.target.value });
   const setDepositAmount = (e) => setState({ depositAmount: e.target.value });
+  const setDepositAmountLock = (lock: "local" | "crypto") =>
+    setState({ depositAmountLock: lock, depositQuoteError: "", depositQuote: null });
   const submitDeposit = async () => {
     if (state.depositGroup !== "country") return;
     if (!state.depositQuote) return;
@@ -5605,7 +5632,23 @@ export default function DashboardApp(props: Props = {}) {
   const depositBankLines =
     s.depositAccept?.payment_instructions?.type === "bank"
       ? [
-          ...(s.depositAmount ? [{ k: "Amount", v: `${s.depositAmount} ${depositCountry.code}` }] : []),
+          ...(s.depositAmount
+            ? [
+                {
+                  k: "Amount",
+                  v: `${s.depositAmount} ${
+                    s.depositAmountLock === "crypto"
+                      ? (
+                          resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)
+                            ?.currency ||
+                          s.depositAsset ||
+                          "USDC"
+                        ).toUpperCase()
+                      : depositCountry.code
+                  }`,
+                },
+              ]
+            : []),
           ...depositPaymentInstructionRows,
         ]
       : depositRail.type === "bank" && !s.depositAccept
@@ -6004,11 +6047,18 @@ export default function DashboardApp(props: Props = {}) {
     ? providerLimits(depositCatalogProviders, depositProvider, depositCountry.code)
     : null;
   const depositLimitsText = formatLimitsLine(depositLimits);
-  // Limits must be in the corridor currency the amount is typed in.
+  // Catalog limits are fiat — only gate when locking the local (you-pay) side.
   const depositLimitError =
-    depositLimits && depositLimits.currency === depositCountry.code.toUpperCase()
+    s.depositAmountLock !== "crypto" &&
+    depositLimits &&
+    depositLimits.currency === depositCountry.code.toUpperCase()
       ? limitViolation(s.depositAmount, depositLimits)
       : null;
+  const depositReceiveAssetCode = (
+    resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency ||
+    s.depositAsset ||
+    "USDC"
+  ).toUpperCase();
   const depositRateLine = depositQuote
     ? formatRateLine(
         depositQuote.amounts.rate,
@@ -7344,6 +7394,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setPhone={setDepositPhone}
   amount={s.depositAmount}
   setAmount={setDepositAmount}
+  amountLock={s.depositAmountLock === "crypto" ? "crypto" : "local"}
+  setAmountLock={setDepositAmountLock}
+  receiveAssetCode={depositReceiveAssetCode}
   limitsText={depositLimitsText}
   limitError={depositLimitError}
   quoteLoading={depositQuoteLoading}
