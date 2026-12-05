@@ -114,11 +114,20 @@ function extractErrorField(data: SendQuoteErrorData | null | undefined): string 
 function formatLimitAmount(value: string | number | undefined, currency?: string): string | null {
   if (value === undefined || value === null || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
+  // ``0`` means no published bound (aggregator unbounded max) — never show it.
+  if (Number.isFinite(n) && n <= 0) return null;
   const amount = Number.isFinite(n)
     ? n.toLocaleString("en-US", { maximumFractionDigits: 2 })
     : String(value);
   const ccy = typeof currency === "string" && currency.trim() ? currency.trim().toUpperCase() : "";
   return ccy ? `${amount} ${ccy}` : amount;
+}
+
+function hasPublishedAmountBound(value: string | number | null | undefined): boolean {
+  if (value === undefined || value === null || value === "") return false;
+  const n = typeof value === "number" ? value : Number(value);
+  if (Number.isFinite(n)) return n > 0;
+  return String(value).trim().length > 0;
 }
 
 function humanizeQuoteField(
@@ -253,8 +262,9 @@ export function friendlySendQuoteError(
   if (fieldCopy) return fieldCopy;
 
   // Amount limits may arrive without a recognizable message (thin partner payload).
-  if (data?.min_amount != null || data?.max_amount != null) {
-    const amountCopy = humanizeQuoteField("amount", data);
+  // Treat max_amount/min_amount ``0`` as unpublished (do not invent a ceiling).
+  if (hasPublishedAmountBound(data?.min_amount) || hasPublishedAmountBound(data?.max_amount)) {
+    const amountCopy = humanizeQuoteField("local_amount", data);
     if (amountCopy) return amountCopy;
   }
 
