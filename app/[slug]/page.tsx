@@ -8,6 +8,10 @@ import { Breadcrumbs } from "@/features/marketing/PageParts";
 import { DESIGN_PAGES, designFaq, findDesignPage, isKnownPath } from "@/features/marketing/designPages";
 import { breadcrumbJsonLd, faqPageJsonLd } from "@/features/marketing/jsonLd";
 
+// Explicit instead of Next's generated global `PageProps`, which only exists
+// after `next dev`/`next build`/`next typegen` (CI typechecks without it).
+type Props = { params: Promise<{ slug: string }> };
+
 /**
  * The Mboka site design's top-level pages (solutions, products, resources,
  * contact): /for-ecommerce, /pricing, /blog, /contact … Static routes such
@@ -25,7 +29,7 @@ export function generateStaticParams() {
   return DESIGN_PAGES.map((p) => ({ slug: p.slug }));
 }
 
-export async function generateMetadata({ params }: PageProps<"/[slug]">): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const page = findDesignPage(slug);
   if (!page) return {};
@@ -38,7 +42,7 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
   };
 }
 
-export default async function DesignPageRoute({ params }: PageProps<"/[slug]">) {
+export default async function DesignPageRoute({ params }: Props) {
   const { slug } = await params;
   const page = findDesignPage(slug);
   if (!page) notFound();

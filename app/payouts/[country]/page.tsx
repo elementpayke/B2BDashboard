@@ -14,6 +14,10 @@ import {
   payoutTitle,
 } from "@/features/marketing/payoutContent";
 
+// Explicit instead of Next's generated global `PageProps`, which only exists
+// after `next dev`/`next build`/`next typegen` (CI typechecks without it).
+type Props = { params: Promise<{ country: string }> };
+
 // Live coverage: re-read daily. Countries added to the catalog after a build
 // render on first request; ones it drops 404 on the next revalidation.
 export const revalidate = 86400;
@@ -29,7 +33,7 @@ async function findCountry(slug: string) {
   return { country: countries.find((c) => c.slug === slug), countries };
 }
 
-export async function generateMetadata({ params }: PageProps<"/payouts/[country]">): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { country: slug } = await params;
   const { country } = await findCountry(slug);
   if (!country) return {};
@@ -44,7 +48,7 @@ export async function generateMetadata({ params }: PageProps<"/payouts/[country]
   };
 }
 
-export default async function PayoutCountryPage({ params }: PageProps<"/payouts/[country]">) {
+export default async function PayoutCountryPage({ params }: Props) {
   const { country: slug } = await params;
   const { country, countries } = await findCountry(slug);
   if (!country) notFound();
