@@ -116,6 +116,7 @@ export const RADIUS = {
 export const SHADOW = {
   "hairline": "0px 0px 0px 1px rgba(0,0,0,0.08)",
   "float": "0px 14px 30px -16px rgba(19,17,38,0.4)",
+  "mega-menu": "0px 24px 48px -20px rgba(19,17,38,0.35)",
   "card": "0px 26px 46px -24px rgba(10,8,40,0.55)",
   "modal": "0px 34px 90px -22px rgba(19,17,38,0.5)",
   "selection": "0px 0px 0px 3px var(--panel), 0px 0px 0px 5px var(--indigo-tint)",

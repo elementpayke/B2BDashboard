@@ -1,10 +1,14 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import MbokaGlyph, { MbokaGlyphPaths } from "@/components/landing/MbokaGlyph";
+import { MbokaGlyphPaths } from "@/components/landing/MbokaGlyph";
 import HeroGlobe from "@/components/landing/HeroGlobe";
 import LandingCapabilities from "@/components/landing/LandingCapabilities";
 import LandingTalkToUs from "@/components/landing/LandingTalkToUs";
+import { FaqSection } from "@/features/marketing/FaqSection";
+import { LANDING_FAQ } from "@/features/marketing/content/faq";
+import { LandingFooterLinks } from "@/features/marketing/LandingFooterLinks";
+import { SiteHeader } from "@/features/marketing/SiteHeader";
 import { FlagImg, PillChip, USDC_COIN, USDT_COIN, useReducedMotion } from "@/components/landing/landingPrimitives";
 import {
   HERO_SCENES,
@@ -314,11 +318,11 @@ function HeroSceneCoins() {
 
 export default function Landing() {
   const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  // The site design has no theme toggle; the landing renders light.
+  const theme = "light" as "light" | "dark";
   const [scene, setScene] = useState(0);
   const reducedMotion = useReducedMotion();
 
-  const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
   const openSignup = () => router.push("/signup");
 
   useEffect(() => {
@@ -328,7 +332,6 @@ export default function Landing() {
   }, [reducedMotion]);
 
   const vars = theme === "dark" ? LANDING_DARK : LANDING_LIGHT;
-  const themeIcon = theme === "dark" ? "☀" : "☾";
 
   // Native chrome (scrollbar, form controls) and anything portaled to
   // document.body only see :root's light defaults otherwise — keep <html> in
@@ -365,9 +368,6 @@ export default function Landing() {
         @keyframes lp-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
         @keyframes lp-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .lp-talk-tile:hover { transform: translateX(6px); }
-        @media (max-width: 899px) {
-          .lp-nav-desktop, .lp-talk-desktop { display: none !important; }
-        }
         @media (prefers-reduced-motion: reduce) {
           .mboka-landing * { animation: none !important; transition: none !important; }
         }
@@ -375,75 +375,7 @@ export default function Landing() {
 
       <div className="mboka-landing">
         {/* ---------------- Header ---------------- */}
-        <header
-          style={{
-            position: "sticky",
-            top: 0,
-            zIndex: 20,
-            background: "var(--landing-bg)",
-            backdropFilter: "blur(10px)",
-            WebkitBackdropFilter: "blur(10px)",
-            borderBottom: "1px solid var(--glass-border)",
-          }}
-        >
-          <div
-            style={{
-              maxWidth: 1200,
-              margin: "0 auto",
-              padding: "0 clamp(16px,4vw,24px)",
-              height: 66,
-              display: "flex",
-              alignItems: "center",
-              gap: "clamp(12px,3vw,26px)",
-            }}
-          >
-            <a
-              href="#top"
-              aria-label="Mboka home"
-              style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, fontSize: 16, color: "inherit", textDecoration: "none" }}
-            >
-              <MbokaGlyph size={32} plate="var(--indigo)" color="var(--indigo-on)" />
-              <span style={{ letterSpacing: "0.05em", fontWeight: 600 }}>MBOKA</span>
-            </a>
-
-            <nav
-              className="lp-nav-desktop"
-              aria-label="Primary"
-              style={{ display: "flex", gap: 20, fontSize: 13, fontWeight: 600, color: "var(--muted)", marginLeft: 8, flexWrap: "nowrap", overflow: "hidden", minWidth: 0, flex: "1 1 auto" }}
-            >
-              <a href="#cap-banking" onClick={scrollTo("cap-banking")} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap" }}>Global banking</a>
-              <a href="#cap-cards" onClick={scrollTo("cap-cards")} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap" }}>Virtual cards</a>
-              <a href="#cap-payments" onClick={scrollTo("cap-payments")} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap" }}>Payments</a>
-              <a href="#cap-stable" onClick={scrollTo("cap-stable")} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap" }}>Stablecoins</a>
-            </nav>
-
-            <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
-              <a
-                href="#talk"
-                onClick={scrollTo("talk")}
-                className="lp-talk-desktop"
-                style={{ display: "inline-flex", padding: "10px 16px", borderRadius: 999, color: "var(--ink)", fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, fontSize: 13, textDecoration: "none", whiteSpace: "nowrap" }}
-              >
-                Talk to us
-              </a>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-                style={{ width: 36, height: 36, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--ink)", cursor: "pointer", fontSize: 14 }}
-              >
-                {themeIcon}
-              </button>
-              <button
-                type="button"
-                onClick={openSignup}
-                style={{ padding: "11px 22px", borderRadius: 999, border: "none", background: "var(--indigo)", color: "var(--indigo-on)", fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}
-              >
-                Create account
-              </button>
-            </div>
-          </div>
-        </header>
+        <SiteHeader />
 
         <main id="top">
           {/* ---------------- Hero ---------------- */}
@@ -462,7 +394,7 @@ export default function Landing() {
               <h1
                 style={{ margin: 0, fontFamily: "'Space Grotesk',sans-serif", fontSize: "clamp(42px,5.6vw,76px)", fontWeight: 700, letterSpacing: "-0.045em", lineHeight: 1 }}
               >
-                <span style={{ display: "block" }}>Your business,</span>
+                <span style={{ display: "block" }}>Your business,</span>{" "}
                 <span style={{ display: "block", minHeight: "2em" }}>
                   <span key={scene} style={{ display: "inline-block", color: "var(--indigo-text)", animation: "lp-hs-in .55s cubic-bezier(.2,.8,.2,1) both" }}>
                     {HERO_SCENES[scene].word}
@@ -525,6 +457,7 @@ export default function Landing() {
 
           {/* Capability cards + talk-to-us + footer continue below */}
           <LandingCapabilities />
+          <FaqSection entries={LANDING_FAQ} />
           <LandingTalkToUs />
         </main>
 
@@ -549,6 +482,7 @@ export default function Landing() {
             </svg>
             © 2026 Mboka
           </span>
+          <LandingFooterLinks />
           <a
             href="https://elementpay.net"
             target="_blank"

@@ -9,6 +9,14 @@ export const metadata: Metadata = {
     template: "%s · Mboka",
   },
   description: "Move business money at internet speed",
+  // Search Console / Bing Webmaster ownership tokens (public values). Set the
+  // env vars in the deployment; unset → no tag is rendered.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.BING_SITE_VERIFICATION
+      ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
+      : undefined,
+  },
 };
 
 export const viewport: Viewport = {

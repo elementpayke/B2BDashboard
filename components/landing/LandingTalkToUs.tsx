@@ -122,7 +122,7 @@ export default function LandingTalkToUs() {
             id="talk"
             style={{ margin: 0, fontFamily: "'Space Grotesk',sans-serif", fontSize: "clamp(44px,6.4vw,84px)", fontWeight: 700, letterSpacing: "-0.05em", lineHeight: 0.92 }}
           >
-            Talk
+            Talk{" "}
             <br />
             to us.
           </h2>
