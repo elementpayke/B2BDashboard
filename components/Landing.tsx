@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import MbokaGlyph, { MbokaGlyphPaths } from "@/components/landing/MbokaGlyph";
 import HeroGlobe from "@/components/landing/HeroGlobe";
 import LandingCapabilities from "@/components/landing/LandingCapabilities";
@@ -312,12 +313,13 @@ function HeroSceneCoins() {
 // ---------------------------------------------------------------------------
 
 export default function Landing() {
+  const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [scene, setScene] = useState(0);
   const reducedMotion = useReducedMotion();
 
   const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
-  const requestLiveAccess = () => window.open("https://tally.so/r/e5Ze9e", "_blank", "noopener,noreferrer");
+  const openSignup = () => router.push("/signup");
 
   useEffect(() => {
     if (reducedMotion) return;
@@ -434,10 +436,10 @@ export default function Landing() {
               </button>
               <button
                 type="button"
-                onClick={requestLiveAccess}
+                onClick={openSignup}
                 style={{ padding: "11px 22px", borderRadius: 999, border: "none", background: "var(--indigo)", color: "var(--indigo-on)", fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}
               >
-                Request live access
+                Create account
               </button>
             </div>
           </div>
@@ -474,10 +476,10 @@ export default function Landing() {
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                 <button
                   type="button"
-                  onClick={requestLiveAccess}
+                  onClick={openSignup}
                   style={{ padding: "15px 28px", borderRadius: 999, border: "none", background: "var(--indigo)", color: "var(--indigo-on)", fontFamily: "'Space Grotesk',sans-serif", fontWeight: 700, fontSize: 14.5, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}
                 >
-                  Request live access
+                  Create account
                 </button>
                 <a
                   href="#cap-banking"

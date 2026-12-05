@@ -119,8 +119,6 @@ export const authApi = {
   login: (email: string, password: string, turnstileToken?: string) =>
     authEnvelope<LoginResult>("POST", "/api/auth/login", { email, password, turnstileToken }),
 
-  // Unlisted route — public signup is still launch-gated at /api/auth/signup
-  // (403). Paired with app/nipishe/mpya/page.tsx; keep names in sync.
   signup: (
     business_name: string,
     email: string,
@@ -128,9 +126,14 @@ export const authApi = {
     country?: string,
     turnstileToken?: string,
   ) =>
-    authEnvelope<{ business_id: number; owner_user_id: number; verification_required: boolean }>(
+    // Ids are null: Mboka creates the business when the email code is entered.
+    authEnvelope<{
+      business_id: number | null;
+      owner_user_id: number | null;
+      verification_required: boolean;
+    }>(
       "POST",
-      "/api/auth/nipishe/mpya",
+      "/api/auth/signup",
       { business_name, email, password, country, turnstileToken },
     ),
 

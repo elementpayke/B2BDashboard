@@ -1,6 +1,12 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import SignupClient from "./SignupClient";
 
-/** Public signup is closed for launch — route straight to the waitlist. */
+export const metadata: Metadata = {
+  title: "Open a business account",
+  description: "Open a Mboka business account for your limited company, sole trader or partnership.",
+};
+
+/** Public business signup. The form posts to app/api/auth/signup. */
 export default function SignupPage() {
-  redirect("https://tally.so/r/e5Ze9e");
+  return <SignupClient />;
 }

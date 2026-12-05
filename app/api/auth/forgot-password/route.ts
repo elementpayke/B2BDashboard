@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callMboka, passthroughJson } from "@/lib/server/mbokaCall";
+import { clientIpFrom } from "@/lib/server/mbokaSignature";
 import { verifyTurnstileToken } from "@/lib/server/turnstile";
 
 function isTimeoutError(err: unknown): boolean {
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   }
 
-  const remoteip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const remoteip = clientIpFrom(request.headers);
   const turnstileOk = await verifyTurnstileToken(parsed.turnstileToken, remoteip);
   if (!turnstileOk) {
     return NextResponse.json(
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const body = JSON.stringify({ email: parsed.email });
   try {
-    const upstream = await callMboka("/api/auth/password/forgot", { method: "POST", body });
+    const upstream = await callMboka("/api/auth/password/forgot", { method: "POST", body }, remoteip);
     return passthroughJson(upstream);
   } catch (err) {
     const timedOut = isTimeoutError(err);

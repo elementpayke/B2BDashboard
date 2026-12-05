@@ -8,6 +8,8 @@ import {
 } from "./cookies";
 import { MBOKA_FETCH_TIMEOUT_MS } from "./mbokaCall";
 import {
+  MBOKA_CLIENT_IP_HEADER,
+  MBOKA_CLIENT_IP_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_TIMESTAMP_HEADER,
   buildMbokaSignatureHeaders,
@@ -16,7 +18,7 @@ import {
 // Headers a client could use to try to impersonate a different session or
 // bypass our cookie-derived auth. Stripped from every proxied request —
 // the only source of truth for "who is calling" is the httpOnly cookie.
-// The two signature headers are stripped for the same reason: only this
+// The signature headers are stripped for the same reason: only this
 // server's own `buildMbokaSignatureHeaders` call may set them.
 const STRIPPED_REQUEST_HEADERS = new Set([
   "authorization",
@@ -27,6 +29,8 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "connection",
   MBOKA_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_TIMESTAMP_HEADER,
+  MBOKA_CLIENT_IP_HEADER,
+  MBOKA_CLIENT_IP_SIGNATURE_HEADER,
 ]);
 
 // Never forward these from upstream: fetch may decompress the body while
