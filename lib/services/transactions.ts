@@ -1,7 +1,8 @@
 import { QK } from "@/lib/api/queryKeys";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiEnvelope } from "@/lib/apiClient";
-import { ordersApi, type Order, type OrderStatus } from "./orders";
+import { sanitizeMerchantOrderId } from "@/lib/orders/watchedOrderIds";
+import { ordersApi, type Order, type OrderAccept, type OrderStatus } from "./orders";
 
 // Mboka-normalized status values — all 6 canonical order statuses, since a
 // transaction is a read-view over merchant_orders (app/services/orders/status.py
@@ -199,6 +200,93 @@ export function patchTransactionCachesFromOrder(queryClient: QueryClient, order:
     const items = prev.items.slice();
     items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...tx });
     return { ...prev, items };
+  });
+}
+
+/**
+ * Build a Home/activity row from an accept response so the feed updates before
+ * the next list poll. Returns null when the merchant order id is unusable
+ * (never invents an id from quote text).
+ */
+export function transactionFromOrderAccept(accepted: OrderAccept): Transaction | null {
+  const id = sanitizeMerchantOrderId(accepted.merchant_order_id);
+  if (id == null) return null;
+  const order = accepted.order;
+  if (!order || typeof order !== "object") return null;
+  const now = new Date().toISOString();
+  return {
+    id,
+    direction: order.order_type === "OnRamp" ? "in" : order.order_type === "OffRamp" ? "out" : "unknown",
+    // Accept responses are always mid-flight; never mark completed from quote JSON.
+    status: "processing",
+    amount_fiat: String(order.amount_fiat ?? ""),
+    currency: String(order.currency ?? ""),
+    aggregator_order_id: typeof order.order_id === "string" ? order.order_id : null,
+    external_order_id: null,
+    wallet_address: order.wallet_address ?? null,
+    provider: accepted.provider || null,
+    order_type: order.order_type ?? null,
+    crypto_currency: order.crypto_currency ?? null,
+    crypto_network: order.crypto_network ?? null,
+    exchange_rate: order.exchange_rate ?? null,
+    psp_transaction_id: order.psp_transaction_id ?? null,
+    payment: null,
+    tx_hash: null,
+    memo: null,
+    financial_account_id: null,
+    source: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+/**
+ * Insert-or-update a transaction in list/detail caches (optimistic accept).
+ * Unlike {@link patchTransactionCachesFromOrder}, missing rows are prepended
+ * so Home shows the new txn immediately after Done.
+ */
+export function upsertTransactionInCaches(
+  queryClient: QueryClient,
+  tx: Transaction,
+): void {
+  const id = sanitizeMerchantOrderId(tx.id);
+  if (id == null) return;
+  const safeTx: Transaction = { ...tx, id };
+
+  queryClient.setQueryData<Transaction | null>([QK.transaction, id], (prev) =>
+    prev ? mergeTransactionPreferPayment(prev, { ...prev, ...safeTx }) : safeTx,
+  );
+
+  queryClient.setQueryData<TransactionList>([QK.transactions], (prev) => {
+    if (!prev) return { items: [safeTx], total: 1 };
+    const idx = prev.items.findIndex((row) => row.id === id);
+    if (idx >= 0) {
+      const items = prev.items.slice();
+      items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...safeTx });
+      return { ...prev, items };
+    }
+    return {
+      ...prev,
+      items: [safeTx, ...prev.items],
+      total: (prev.total ?? prev.items.length) + 1,
+    };
+  });
+
+  queryClient.setQueriesData<TransactionPage>({ queryKey: [QK.transactionsPage] }, (prev) => {
+    if (!prev) return prev;
+    const idx = prev.items.findIndex((row) => row.id === id);
+    if (idx >= 0) {
+      const items = prev.items.slice();
+      items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...safeTx });
+      return { ...prev, items };
+    }
+    // Only prepend onto the first page (offset 0); other pages stay untouched.
+    if ((prev.offset ?? 0) !== 0) return prev;
+    return {
+      ...prev,
+      items: [safeTx, ...prev.items],
+      total: (prev.total ?? prev.items.length) + 1,
+    };
   });
 }
 
