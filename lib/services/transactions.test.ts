@@ -6,7 +6,17 @@ vi.mock("@/lib/apiClient", () => ({
 }));
 
 import { apiEnvelope } from "@/lib/apiClient";
-import { mapOrderToTransaction, paymentFromOrderMetadata, transactionsApi } from "./transactions";
+import { QueryClient } from "@tanstack/react-query";
+import { QK } from "@/lib/api/queryKeys";
+import type { OrderAccept } from "./orders";
+import {
+  mapOrderToTransaction,
+  paymentFromOrderMetadata,
+  transactionFromOrderAccept,
+  transactionsApi,
+  upsertTransactionInCaches,
+  type TransactionList,
+} from "./transactions";
 
 const mockedApiEnvelope = vi.mocked(apiEnvelope);
 
@@ -245,5 +255,70 @@ describe("transactionsApi.listPage", () => {
     expect(mockedApiEnvelope).not.toHaveBeenCalledWith("GET", "/v1/account-credits");
     expect(page.items).toHaveLength(1);
     expect(page.total).toBe(1);
+  });
+});
+
+describe("transactionFromOrderAccept / upsertTransactionInCaches", () => {
+  function accept(overrides: Partial<OrderAccept> = {}): OrderAccept {
+    return {
+      merchant_order_id: 113,
+      quote_id: "ep_bank_5127",
+      provider: "ops_assisted_bank",
+      status: "processing",
+      order: {
+        order_id: "EP-BANK-5127b856-99b6-4893-b57d-c58c7aa392a5",
+        order_type: "OffRamp",
+        amount_fiat: "20000.50",
+        currency: "KES",
+        amount_crypto: "153.85",
+        crypto_currency: "USDC",
+        crypto_network: "STELLAR",
+        wallet_address: "GCP6…",
+        exchange_rate: "130.00",
+        psp_transaction_id: null,
+      },
+      payment_instructions: { type: "auto_funded" },
+      ...overrides,
+    };
+  }
+
+  it("maps accept into a processing activity row (UX: visible before list poll)", () => {
+    const tx = transactionFromOrderAccept(accept());
+    expect(tx).toMatchObject({
+      id: 113,
+      direction: "out",
+      status: "processing",
+      amount_fiat: "20000.50",
+      currency: "KES",
+      aggregator_order_id: "EP-BANK-5127b856-99b6-4893-b57d-c58c7aa392a5",
+    });
+  });
+
+  it("refuses unsafe merchant_order_id values (security)", () => {
+    expect(
+      transactionFromOrderAccept(accept({ merchant_order_id: -1 as never })),
+    ).toBeNull();
+    expect(
+      transactionFromOrderAccept(accept({ merchant_order_id: "EP-BANK-x" as never })),
+    ).toBeNull();
+  });
+
+  it("prepends a missing row and updates an existing one (reliability)", () => {
+    const qc = new QueryClient();
+    const first = transactionFromOrderAccept(accept())!;
+    upsertTransactionInCaches(qc, first);
+    const list1 = qc.getQueryData<TransactionList>([QK.transactions]);
+    expect(list1?.items[0]?.id).toBe(113);
+    expect(list1?.total).toBe(1);
+
+    upsertTransactionInCaches(qc, {
+      ...first,
+      status: "completed",
+      psp_transaction_id: "UL5OK5EPW6",
+    });
+    const list2 = qc.getQueryData<TransactionList>([QK.transactions]);
+    expect(list2?.items).toHaveLength(1);
+    expect(list2?.items[0]?.status).toBe("completed");
+    expect(list2?.items[0]?.psp_transaction_id).toBe("UL5OK5EPW6");
   });
 });

@@ -21,7 +21,17 @@ import {
   moneyFlowFromTransactions,
   pendingAmountFromTransactions,
 } from "@/lib/services/homeCashFlow";
-import { transactionsApi, type Transaction } from "@/lib/services/transactions";
+import {
+  transactionsApi,
+  transactionFromOrderAccept,
+  upsertTransactionInCaches,
+  type Transaction,
+} from "@/lib/services/transactions";
+import { useBackgroundOrderWatches } from "@/lib/hooks/useBackgroundOrderWatches";
+import {
+  addWatchedOrderId,
+  removeWatchedOrderId,
+} from "@/lib/orders/watchedOrderIds";
 import { recentActivityForFinancialAccount } from "@/lib/services/accountCredits";
 import {
   activityInstantMs,
@@ -440,6 +450,8 @@ export default function DashboardApp(props: Props = {}) {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  /** Numbers each Convert quote request so a stale response can be dropped. */
+  const convertQuoteSeqRef = useRef(0);
   const lastModalFocusRef = useRef<HTMLElement | null>(null);
 
   const [state, setStateRaw] = useState<any>(() => ({
@@ -508,6 +520,11 @@ export default function DashboardApp(props: Props = {}) {
     /** Open banking opened from Add money: Back returns there. */
     openBankingReturn: null as OpenBankingReturn | null,
     africaFundId: null as string | null,
+    /**
+     * Merchant order ids polled after Done / closing tx detail so Home activity
+     * and status badges update without a full page refresh (cap in watchedOrderIds).
+     */
+    watchedOrderIds: [] as number[],
     africaFundStatus: "" as string,
     fundConvertStatus: "" as string,
     fundConvertError: "" as string,
@@ -756,13 +773,26 @@ export default function DashboardApp(props: Props = {}) {
   });
   // Live order-status tracking with tiered HTTP polling fallback.
   // Account-credit rows (`acr_…`) are not merchant_orders — skip order polling.
+  // Background watches own refetchInterval; these observers stay for modal UI
+  // and share the same query key (streamActive suppresses duplicate polls).
   const selectedTxIsMerchantOrder =
     state.selectedTxId != null && typeof state.selectedTxId === "number";
+  const backgroundOrderWatches = useBackgroundOrderWatches(state.watchedOrderIds, {
+    onTerminal: (merchantOrderId) => {
+      setState((s: any) => ({
+        watchedOrderIds: removeWatchedOrderId(s.watchedOrderIds ?? [], merchantOrderId),
+      }));
+    },
+  });
   const txStatusQuery = useOrderStatus(state.selectedTxId, {
-    enabled: state.modal === "txDetail" && selectedTxIsMerchantOrder,
+    enabled: selectedTxIsMerchantOrder,
+    streamActive: state.watchedOrderIds.includes(state.selectedTxId as number),
   });
   const sendStatusQuery = useOrderStatus(state.sendAccept?.merchant_order_id, {
-    enabled: state.modal === "send" && state.sendDone && !!state.sendAccept,
+    enabled: state.sendDone && !!state.sendAccept,
+    streamActive: state.watchedOrderIds.includes(
+      state.sendAccept?.merchant_order_id as number,
+    ),
   });
   // Unified sends (/v1/sends): one status read for every method. Polls until
   // the send is final; a failed send with a pending refund is re-read slowly.
@@ -794,23 +824,16 @@ export default function DashboardApp(props: Props = {}) {
       sendPollIntervalMs(query.state.data, query.state.dataUpdateCount),
   });
   const depositStatusQuery = useOrderStatus(state.depositAccept?.merchant_order_id, {
-    enabled:
-      (state.modal === "deposit" || !!state.fundAfricanTargetCurrency) &&
-      state.depositDone &&
-      !!state.depositAccept,
+    enabled: state.depositDone && !!state.depositAccept,
+    streamActive: state.watchedOrderIds.includes(
+      state.depositAccept?.merchant_order_id as number,
+    ),
   });
   const orderTrackingActive =
-    (state.modal === "send" &&
-      state.sendDone &&
-      !!state.sendAccept &&
-      !sendStatusQuery.isTerminal) ||
-    (state.modal === "txDetail" &&
-      selectedTxIsMerchantOrder &&
-      !txStatusQuery.isTerminal) ||
-    ((state.modal === "deposit" || !!state.fundAfricanTargetCurrency) &&
-      state.depositDone &&
-      !!state.depositAccept &&
-      !depositStatusQuery.isTerminal);
+    backgroundOrderWatches.hasActive ||
+    (state.sendDone && !!state.sendAccept && !sendStatusQuery.isTerminal) ||
+    (selectedTxIsMerchantOrder && !txStatusQuery.isTerminal) ||
+    (state.depositDone && !!state.depositAccept && !depositStatusQuery.isTerminal);
   const activityPollMs = activityPoll ? (orderTrackingActive ? 5_000 : 15_000) : false;
   const transactionsQuery = useQuery({
     queryKey: [QK.transactions],
@@ -2389,7 +2412,15 @@ export default function DashboardApp(props: Props = {}) {
 
   const stopClick = (e) => e.stopPropagation();
   const openTxDetail = (id: number | string) => () =>
-    setState({ modal: "txDetail", selectedTxId: id });
+    setState((s: any) => ({
+      modal: "txDetail",
+      selectedTxId: id,
+      // Keep polling after the sheet closes until the order is terminal.
+      watchedOrderIds:
+        typeof id === "number"
+          ? addWatchedOrderId(s.watchedOrderIds ?? [], id)
+          : s.watchedOrderIds,
+    }));
   const openInvoiceDetail = (id: number) =>
     setState({ modal: "invoiceDetail", selectedInvoiceId: id });
   const openOnchainTxDetail = (payment: { txHash: string }) =>
@@ -2862,10 +2893,20 @@ export default function DashboardApp(props: Props = {}) {
     setState({ sendAccepting: true, sendAcceptError: "" });
     try {
       const accepted = await ordersApi.accept(state.sendQuote.quote_id);
+      const optimistic = transactionFromOrderAccept(accepted);
+      if (optimistic) upsertTransactionInCaches(queryClient, optimistic);
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
       queryClient.invalidateQueries({ queryKey: [QK.transactionsPage] });
       queryClient.invalidateQueries({ queryKey: [QK.dashboardSummary] });
-      setState({ sendAccepting: false, sendAccept: accepted, sendDone: true });
+      setState((s: any) => ({
+        sendAccepting: false,
+        sendAccept: accepted,
+        sendDone: true,
+        watchedOrderIds: addWatchedOrderId(
+          s.watchedOrderIds ?? [],
+          accepted.merchant_order_id,
+        ),
+      }));
     } catch (err) {
       if (isQuoteExpiredError(err)) {
         // The quote_id is dead server-side — send the user back to fetch a
@@ -2929,15 +2970,21 @@ export default function DashboardApp(props: Props = {}) {
         undefined,
         state.depositQuote.quote_id,
       );
+      const optimistic = transactionFromOrderAccept(accepted);
+      if (optimistic) upsertTransactionInCaches(queryClient, optimistic);
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
       queryClient.invalidateQueries({ queryKey: [QK.dashboardSummary] });
       const isMobile = rail.type === "mobile";
-      setState({
+      setState((s: any) => ({
         depositAccepting: false,
         depositAccept: accepted,
         depositDone: true,
         depositPromptSent: isMobile,
-      });
+        watchedOrderIds: addWatchedOrderId(
+          s.watchedOrderIds ?? [],
+          accepted.merchant_order_id,
+        ),
+      }));
     } catch (err) {
       if (isQuoteExpiredError(err)) {
         setState({
@@ -3169,6 +3216,10 @@ export default function DashboardApp(props: Props = {}) {
       (bootstrapQuery.data?.stablecoinAccounts ?? []).find((a) => String(a.id) === id);
     return stable ? String(stable.entityId || "").trim() : "";
   };
+  /** Supersedes any convert quote in flight (see refreshConvertQuote). */
+  const dropConvertQuoteInFlight = () => {
+    convertQuoteSeqRef.current += 1;
+  };
   const refreshConvertQuote = async () => {
     const sourceId = state.convertSourceAccountId;
     const selectedDestId = state.convertDestAccountId;
@@ -3228,6 +3279,12 @@ export default function DashboardApp(props: Props = {}) {
       return;
     }
 
+    // Convert prices live as the user types: a response for inputs that have
+    // since changed must not land over the newer figures. Each request takes
+    // a number; changing an account or the amount (below) moves it on.
+    const seq = ++convertQuoteSeqRef.current;
+    const isStale = () => seq !== convertQuoteSeqRef.current;
+
     setState({
       convertQuoteLoading: true,
       convertError: "",
@@ -3266,6 +3323,7 @@ export default function DashboardApp(props: Props = {}) {
           amount,
         });
       }
+      if (isStale()) return;
       setState({
         convertQuoteLoading: false,
         convertQuote: quote,
@@ -3273,6 +3331,7 @@ export default function DashboardApp(props: Props = {}) {
         quoteSeconds: secondsUntilExpiry(quote.expires_at) || 120,
       });
     } catch (err) {
+      if (isStale()) return;
       const upstream =
         err instanceof ApiRequestError &&
         err.data &&
@@ -5758,6 +5817,9 @@ export default function DashboardApp(props: Props = {}) {
       }),
     enabled: sendEstimateReady,
     staleTime: 20 * 1000,
+    // Keep the rate live while the amount screen is open. One call every 30s
+    // stays well inside the per-minute budget the BFF shares (api-contract.md).
+    refetchInterval: 30 * 1000,
     retry: false,
   });
   const sendEstimate = sendEstimateReady ? sendEstimateQuery.data ?? null : null;
@@ -5791,6 +5853,8 @@ export default function DashboardApp(props: Props = {}) {
                   "We couldn’t work out the price just now. You can still continue.",
                 )
               : null,
+          updatedAt: sendEstimate ? sendEstimateQuery.dataUpdatedAt || null : null,
+          onRefresh: sendEstimateReady ? () => void sendEstimateQuery.refetch() : undefined,
         }
       : null;
   const sendLimitError = sendIsCountry
