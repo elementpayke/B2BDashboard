@@ -56,7 +56,27 @@ describe("formatLimitsLine / limitViolation", () => {
   it("formats either side", () => {
     expect(formatLimitsLine(limits)).toBe("Min KES 100 · Max KES 150,000");
     expect(formatLimitsLine({ ...limits, min: null })).toBe("Max KES 150,000");
+    expect(formatLimitsLine({ min: 1001, max: null, currency: "XAF" })).toBe("Min XAF 1,001");
     expect(formatLimitsLine(null)).toBeNull();
+  });
+
+  it("ignores unpublished max_amount 0 from catalog", () => {
+    expect(
+      providerLimits(
+        [{ code: "MTN", name: "MTN", enabled: true, min_amount: 1001, max_amount: 0, currency: "XAF" }],
+        "MTN",
+        "XAF",
+      ),
+    ).toEqual({ min: 1001, max: null, currency: "XAF" });
+    expect(
+      formatLimitsLine(
+        providerLimits(
+          [{ code: "MTN", name: "MTN", enabled: true, min_amount: 1001, max_amount: 0, currency: "XAF" }],
+          "MTN",
+          "XAF",
+        ),
+      ),
+    ).toBe("Min XAF 1,001");
   });
 
   it("flags amounts outside the range only", () => {
