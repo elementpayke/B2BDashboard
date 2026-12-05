@@ -2,7 +2,7 @@
  * Site header, matched value-for-value to the Mboka site design
  * (mboka-site/preview/index.html: .hd, .menu, .mm, .mob …). Colours, fonts,
  * radii and the dropdown shadow all come from design tokens
- * (app/tokens.generated.css), which use the same values as the design in
+ * (app/tokens.generated.css runtime variables: --ink, --bg, --border …), which use the same values as the design in
  * both themes; the remaining px sizes are the design's own.
  */
 
@@ -10,8 +10,8 @@
   position: sticky;
   top: 0;
   z-index: 30;
-  background: var(--color-background);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
   font-family: var(--font-body);
 }
 
@@ -30,7 +30,7 @@
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  color: var(--color-foreground);
+  color: var(--ink);
   text-decoration: none;
   font-family: var(--font-display);
   font-weight: 600;
@@ -75,7 +75,7 @@
   font: inherit;
   font-size: 15px;
   font-weight: 500;
-  color: var(--color-foreground);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -111,8 +111,8 @@
   min-width: 280px;
   max-width: calc(100vw - 32px);
   padding: 22px 24px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 20px;
   box-shadow: var(--shadow-mega-menu);
   white-space: normal;
@@ -150,7 +150,7 @@
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--color-subtle-foreground);
+  color: var(--muted2);
 }
 
 .mg ul {
@@ -168,7 +168,7 @@
   padding: 8px 10px;
   margin: 0 -10px;
   border-radius: 10px;
-  color: var(--color-foreground);
+  color: var(--ink);
   text-decoration: none;
   font-size: 14px;
 }
@@ -180,11 +180,11 @@
 
 .mg a span {
   font-size: 12.5px;
-  color: var(--color-muted-foreground);
+  color: var(--muted);
 }
 
 .mg a:hover {
-  background: var(--color-secondary);
+  background: var(--surface2);
 }
 
 .hdR {
@@ -199,14 +199,14 @@
   align-items: center;
   min-height: 44px;
   padding: 0 10px;
-  color: var(--color-foreground);
+  color: var(--ink);
   text-decoration: none;
   font-size: 15px;
   font-weight: 500;
 }
 
 .login:hover {
-  color: var(--color-link);
+  color: var(--indigo-text);
 }
 
 .btnInk {
@@ -215,8 +215,8 @@
   min-height: 46px;
   padding: 0 20px;
   border-radius: var(--radius-md);
-  background: var(--color-foreground);
-  color: var(--color-background);
+  background: var(--ink);
+  color: var(--bg);
   font-family: var(--font-body);
   font-weight: 600;
   font-size: 15px;
@@ -225,7 +225,7 @@
 }
 
 .btnInk:hover {
-  color: var(--color-background);
+  color: var(--bg);
   opacity: 0.88;
 }
 
@@ -249,9 +249,9 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid var(--color-border);
-  background: var(--color-secondary);
-  color: var(--color-foreground);
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--ink);
   cursor: pointer;
   font-size: 14px;
 }
@@ -263,15 +263,15 @@
   top: 66px;
   bottom: 0;
   overflow: auto;
-  background: var(--color-background);
+  background: var(--bg);
   padding: 12px 16px 40px;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border);
   z-index: 50;
 }
 
 .mobG {
   padding: 10px 0;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--border);
 }
 
 .mobT {
@@ -281,7 +281,7 @@
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 18px;
-  color: var(--color-foreground);
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -297,7 +297,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  color: var(--color-muted-foreground);
+  color: var(--muted);
   text-decoration: none;
   font-size: 15px;
 }

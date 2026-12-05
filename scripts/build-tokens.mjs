@@ -169,6 +169,11 @@ ${block(":root", {
   ...cssVars(chart, "chart-"),
   ...cssVars(duration, "duration-"),
   ...cssVars(easing, "ease-"),
+  // Also real variables for CSS modules (SiteHeader, homepage): \`@theme inline\`
+  // below only inlines these into utilities and never emits them.
+  ...cssVars(fontFamily, "font-"),
+  ...cssVars(radius, "radius-"),
+  ...cssVars(shadow, "shadow-"),
 })}
 /* Lets Storybook / static pages switch theme with data-theme alone. */
 ${block(':root[data-theme="dark"]', cssVars(themes.dark), "  color-scheme: dark;\n")}

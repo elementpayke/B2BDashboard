@@ -50,7 +50,9 @@ describe("design pages", () => {
 
   it("treats live payout pages as known and unknown design links as not", () => {
     expect(isKnownPath("/payouts/kenya")).toBe(true);
-    expect(isKnownPath("/send-money-to-kenya")).toBe(false);
+    expect(isKnownPath("/send-money-to-kenya")).toBe(true);
+    expect(isKnownPath("/fr/paiements-senegal")).toBe(true);
+    expect(isKnownPath("/send-money-to-benin")).toBe(false);
     expect(isKnownPath("/blog/virtual-dollar-card-what-to-look-for")).toBe(false);
   });
 });
