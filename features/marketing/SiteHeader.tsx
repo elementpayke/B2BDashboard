@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { HEADER_LOGIN_HREF, HEADER_MENUS, HEADER_TALK_HREF } from "./content/headerNav";
 import s from "./SiteHeader.module.css";
+import { ThemeToggle } from "./ThemeToggle";
 
 function Caret() {
   return (
@@ -89,6 +90,7 @@ export function SiteHeader() {
         </nav>
 
         <div className={s.hdR}>
+          <ThemeToggle className={`${s.iconBtn} ${s.themeBtn}`} />
           <Link className={`${s.login} ${s.dOnly}`} href={HEADER_LOGIN_HREF}>
             Login
           </Link>

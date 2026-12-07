@@ -47,7 +47,7 @@ export function Capabilities() {
 <div className={cn(styles.capabilities_158, flag("ng"))} data-flag="ng" />
 <div className={styles.capabilities_110}><b className={styles.capabilities_159}>Kola Foods</b><span className={styles.capabilities_160}>Bank transfer</span></div><span className={styles.capabilities_161}>+ ₦1,250,000</span></div>{" "}<div className={styles.capabilities_157}><svg className={styles.hero_26} width={20} height={20} viewBox="0 0 100 100"><circle className={styles.hero_72} cx={50} cy={50} r={50} /><path className={styles.hero_64} d="M27 26H73V37H56V45C68 46 76 49 76 52.5C76 56 68 59 56 60V78H44V60C32 59 24 56 24 52.5C24 49 32 46 44 45V37H27Z" /><ellipse className={styles.hero_72} cx={50} cy={52.5} rx={21} ry={4.2} /></svg>
 <div className={styles.capabilities_110}><b className={styles.capabilities_159}>Zuri Exports</b><span className={styles.capabilities_160}>Stablecoins · USDT</span></div><span className={styles.capabilities_161}>+ 5,000 USDT</span></div>{" "}</div></div></div>{" "}<div className={styles.capabilities_151}>
-<div className={styles.capabilities_152}><b className={styles.capabilities_153}>Payouts</b><span className={styles.capabilities_154}>Mobile money and banks in 20+ countries.</span></div>
+<div className={styles.capabilities_152}><b className={styles.capabilities_153}>Payouts</b><span className={styles.capabilities_154}>Mobile money and banks in 30+ countries.</span></div>
 <div className={styles.capabilities_155}><RateCalculator /></div></div>{" "}<div className={styles.capabilities_151}>
 <div className={styles.capabilities_152}><b className={styles.capabilities_153}>Bulk payouts</b><span className={styles.capabilities_154}>One file. A whole payroll, paid.</span></div>
 <div className={styles.capabilities_155}>

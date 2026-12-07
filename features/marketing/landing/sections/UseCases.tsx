@@ -16,7 +16,7 @@ export function UseCases() {
 <div className={styles.capabilities_155}><SiteLink className={styles.useCases_236} href="/virtual-cards">Learn more<span className={styles["sr"]}>about Agencies and e-commerce</span>{" "}<span aria-hidden="true">→</span></SiteLink></div></article><article className={styles.useCases_234} data-reveal="1"><span className={styles.useCases_238} aria-hidden="true">⋮</span>
 <h3 className={styles.howItWorks_228}>Payroll and contractors</h3>
 <p className={styles.howItWorks_229}><b className={styles.useCases_235}>Problem:</b>{" Paying people in several countries means several providers and manual transfers."}</p>
-<p className={styles.howItWorks_229}><b className={styles.useCases_235}>With Mboka:</b>{" Upload one file and pay mobile money and bank accounts across 20 African markets in one batch."}</p>
+<p className={styles.howItWorks_229}><b className={styles.useCases_235}>With Mboka:</b>{" Upload one file and pay mobile money and bank accounts across 30+ countries in one batch."}</p>
 <div className={styles.capabilities_155}><SiteLink className={styles.useCases_236} href="/bulk-payouts">Learn more<span className={styles["sr"]}>about Payroll and contractors</span>{" "}<span aria-hidden="true">→</span></SiteLink></div></article><article className={styles.useCases_234} data-reveal="1"><span className={styles.useCases_239} aria-hidden="true">{"{ }"}</span>
 <h3 className={styles.howItWorks_228}>Platforms and marketplaces</h3>
 <p className={styles.howItWorks_229}><b className={styles.useCases_235}>Problem:</b>{" You collect from buyers and pay sellers in many markets."}</p>

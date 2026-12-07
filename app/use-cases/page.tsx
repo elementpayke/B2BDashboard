@@ -7,7 +7,7 @@ import { breadcrumbJsonLd } from "@/features/marketing/jsonLd";
 
 const TITLE = "What businesses use Mboka for";
 const DESCRIPTION =
-  "How businesses use Mboka to pay contractors in Africa, pay overseas suppliers in stablecoins and get paid by customers abroad.";
+  "How businesses use Mboka to pay contractors abroad, pay overseas suppliers in stablecoins and get paid by customers abroad.";
 
 export const metadata: Metadata = {
   title: TITLE,

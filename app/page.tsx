@@ -3,9 +3,9 @@ import { SiteLanding } from "@/features/marketing/landing/SiteLanding";
 import { JsonLd } from "@/features/marketing/JsonLd";
 import { organizationJsonLd, websiteJsonLd } from "@/features/marketing/jsonLd";
 
-const TITLE = "Business Banking, Cards & Payouts for Africa";
+const TITLE = "Business Banking, Cards & Payouts";
 const DESCRIPTION =
-  "USD and EUR business accounts, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances for businesses in Africa and the Global South.";
+  "USD and EUR business accounts, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances for businesses in the Global South.";
 
 export const metadata: Metadata = {
   title: TITLE,

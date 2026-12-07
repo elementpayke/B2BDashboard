@@ -1,7 +1,6 @@
-import type { CSSProperties } from "react";
-import { LANDING_LIGHT } from "@/components/landing/landingTokens";
 import { JsonLd } from "../JsonLd";
 import { SiteHeader } from "../SiteHeader";
+import { ThemeSync } from "../ThemeSync";
 import { HOME_FAQ_JSON_LD } from "./faqJsonLd";
 import { LandingBehaviour } from "./LandingBehaviour";
 import styles from "./landing.module.css";
@@ -25,12 +24,14 @@ import { UseCases } from "./sections/UseCases";
  * The Mboka homepage, built from the Mboka site design
  * (mboka-site/preview/index.html) with its copy, flags, artwork and layout.
  * Server-rendered; LandingBehaviour and RateCalculator add the interactive
- * parts. The design renders in its light theme only.
+ * parts. Light or dark follows the header toggle / OS setting.
  */
 export function SiteLanding() {
   return (
-    // Landing theme tokens (design/tokens.json theme.landing-light) as CSS variables.
-    <div data-screen-label="Landing" className={styles.root} style={LANDING_LIGHT as CSSProperties}>
+    // `landing-theme` scopes the homepage palette (design/tokens.json theme.landing-light /
+    // landing-dark); <html data-theme> picks light or dark.
+    <div data-screen-label="Landing" className={`landing-theme ${styles.root}`}>
+      <ThemeSync />
       <JsonLd data={HOME_FAQ_JSON_LD} />
       <LandingBehaviour />
       <SiteHeader />

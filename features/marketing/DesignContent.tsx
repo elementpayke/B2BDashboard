@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import type { DesignNode } from "./designPages";
+import styles from "./DesignContent.module.css";
 
 /**
  * Renders a page from the Mboka site design (content/designPages.json, a
@@ -119,26 +120,35 @@ function renderFaq(n: El, ctx: RenderContext): ReactNode {
 function renderBand(n: El, ctx: RenderContext): ReactNode {
   const [copy, tiles] = els(n);
   return (
-    <div className="grid gap-6 rounded-3xl bg-primary p-6 text-primary-foreground desktop:grid-cols-2 desktop:items-center desktop:p-8">
-      <div className="flex flex-col gap-3 [&_h2]:font-display [&_h2]:text-page [&_h2]:leading-tight [&_h2]:text-primary-foreground [&_p]:text-body-lg [&_p]:text-primary-foreground">
-        {copy ? children(copy, ctx) : null}
-      </div>
-      <div className="flex flex-col gap-3">
+    <div className={styles.band}>
+      <div className={styles.copy}>{copy ? children(copy, ctx) : null}</div>
+      <div className={styles.tiles}>
         {(tiles ? els(tiles) : []).map((t, i) => (
-          <SmartLink
-            key={i}
-            ctx={ctx}
-            href={t.a?.href ?? "#"}
-            className={cn(
-              "flex min-h-12 items-center justify-between rounded-2xl px-5 font-display text-body-lg font-bold no-underline focus-visible:shadow-focus focus-visible:outline-none",
-              has(t, "t1") ? "bg-background text-foreground" : "border border-primary-foreground text-primary-foreground",
-            )}
-          >
+          <SmartLink key={i} ctx={ctx} href={t.a?.href ?? "#"} className={cn(styles.tile, has(t, "t1") ? styles.t1 : styles.t2)}>
             {children(t, ctx)}
           </SmartLink>
         ))}
       </div>
     </div>
+  );
+}
+
+/** Design photo (figure.ph): image with the caption laid over its bottom-left corner. */
+function renderPhoto(n: El, ctx: RenderContext): ReactNode {
+  const frame = els(n).find((e) => e.t === "div");
+  const img = frame ? els(frame).find((e) => e.t === "img") : undefined;
+  const caption = frame ? els(frame).find((e) => e.t === "span") : undefined;
+  const credit = els(n).find((e) => e.t === "figcaption");
+  return (
+    <figure className={cn(container, styles.photo)}>
+      <div className={styles.frame}>
+        {img ? render(img, ctx) : null}
+        <div className={styles.tint} aria-hidden="true" />
+        <div className={styles.grain} aria-hidden="true" />
+        {caption ? <span className={styles.caption}>{children(caption, ctx)}</span> : null}
+      </div>
+      {credit ? <figcaption className={styles.credit}>{children(credit, ctx)}</figcaption> : null}
+    </figure>
   );
 }
 
@@ -247,6 +257,7 @@ export function render(n: DesignNode, ctx: RenderContext): ReactNode {
         </aside>
       );
     case "figure":
+      if (has(n, "ph")) return renderPhoto(n, ctx);
       return <figure className={cn(container, "py-4")}>{children(n, ctx)}</figure>;
     case "figcaption":
       return <figcaption className="mt-2 text-caption text-muted-foreground">{children(n, ctx)}</figcaption>;

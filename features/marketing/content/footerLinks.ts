@@ -5,7 +5,7 @@ export const LANDING_FOOTER_LINKS = [
   { label: "EUR account", href: "/accounts/eur" },
   { label: "Payout countries", href: "/payouts" },
   { label: "Use cases", href: "/use-cases" },
-  { label: "Pay contractors in Africa", href: "/use-cases/pay-contractors-in-africa" },
+  { label: "Pay contractors abroad", href: "/use-cases/pay-contractors-abroad" },
   { label: "Pay suppliers with stablecoins", href: "/use-cases/pay-suppliers-with-stablecoins" },
   { label: "Get paid from abroad", href: "/use-cases/get-paid-from-abroad" },
 ] as const;

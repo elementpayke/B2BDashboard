@@ -18,7 +18,7 @@ export function staticPublicPages(): PublicPage[] {
     {
       path: "/",
       title: "Mboka",
-      summary: "Business accounts, USD virtual cards, payouts and stablecoins for businesses in Africa and the Global South.",
+      summary: "Business accounts, USD virtual cards, payouts and stablecoins for businesses in the Global South.",
       section: "Home",
     },
     {
@@ -47,8 +47,8 @@ export function staticPublicPages(): PublicPage[] {
     },
     ...USE_CASES.map((u) => ({
       path: `/use-cases/${u.slug}`,
-      title: u.title,
-      summary: u.quickAnswer,
+      title: u.seo?.title ?? u.title,
+      summary: u.seo?.description ?? u.quickAnswer,
       section: "Use cases" as const,
     })),
   ];
