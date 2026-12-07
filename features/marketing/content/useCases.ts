@@ -25,7 +25,7 @@ export const USE_CASES: UseCase[] = [
     seo: {
       title: "Pay contractors abroad on mobile money or bank",
       description:
-        "Pay contractors and freelancers in 20 countries to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
+        "Pay contractors and freelancers in 30+ countries to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
     },
     description:
       "Pay contractors and freelancers across Africa to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",

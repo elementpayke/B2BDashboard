@@ -18,7 +18,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "What is Mboka?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Mboka is a business bank for companies in Africa and the Global South: local bank accounts in 30 currencies in your business's name, USD virtual cards, USDC/USDT settlement, and mobile money and bank payouts across 20 African markets, all in one dashboard. A product of ElementPay."
+        "text": "Mboka is a business bank for companies in Africa and the Global South: local bank accounts in 30 currencies in your business's name, USD virtual cards, USDC/USDT settlement, and mobile money and bank payouts across 30+ countries, all in one dashboard. A product of ElementPay."
       }
     },
     {

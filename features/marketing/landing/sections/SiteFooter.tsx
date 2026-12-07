@@ -27,7 +27,7 @@ export function SiteFooter() {
 <li><SiteLink href="/send-money-to-tanzania">Send money to Tanzania</SiteLink></li>
 <li><SiteLink href="/send-money-to-rwanda">Send money to Rwanda</SiteLink></li>
 <li><SiteLink href="/send-money-to-zambia">Send money to Zambia</SiteLink></li>
-<li><SiteLink href="/coverage">All 20 countries →</SiteLink></li>
+<li><SiteLink href="/coverage">All 30+ countries →</SiteLink></li>
 <li><SiteLink href="/exchange-rates">Exchange rates</SiteLink></li></ul></nav>{" "}<nav aria-label="Popular">
 <h2>Popular</h2>
 <ul>
