@@ -256,6 +256,19 @@
   font-size: 14px;
 }
 
+/* Light / dark switch (ThemeToggle) */
+.themeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+}
+.themeBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 .mobP {
   position: fixed;
   left: 0;

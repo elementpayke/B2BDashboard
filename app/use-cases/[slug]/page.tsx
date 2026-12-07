@@ -18,11 +18,12 @@ export async function generateMetadata({ params }: PageProps<"/use-cases/[slug]"
   const useCase = findUseCase(slug);
   if (!useCase) return {};
   const path = `/use-cases/${useCase.slug}`;
+  const { title, description } = useCase.seo ?? useCase;
   return {
-    title: useCase.title,
-    description: useCase.description,
+    title,
+    description,
     alternates: { canonical: path },
-    openGraph: { title: `${useCase.title} · Mboka`, description: useCase.description, url: path, type: "article" },
+    openGraph: { title: `${title} · Mboka`, description, url: path, type: "article" },
   };
 }
 
@@ -32,7 +33,7 @@ export default async function UseCasePage({ params }: PageProps<"/use-cases/[slu
   if (!useCase) notFound();
   const crumbs = [
     { name: "Home", path: "/" },
-    { name: useCase.title, path: `/use-cases/${useCase.slug}` },
+    { name: useCase.seo?.title ?? useCase.title, path: `/use-cases/${useCase.slug}` },
   ];
 
   return (

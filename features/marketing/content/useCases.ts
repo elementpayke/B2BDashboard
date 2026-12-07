@@ -10,6 +10,8 @@ export type UseCase = {
   slug: string;
   title: string;
   description: string;
+  /** Search / share title and description when they differ from the page copy. */
+  seo?: { title: string; description: string };
   quickAnswer: string;
   steps: { title: string; body: string }[];
   related: { label: string; href: string }[];
@@ -18,8 +20,13 @@ export type UseCase = {
 
 export const USE_CASES: UseCase[] = [
   {
-    slug: "pay-contractors-in-africa",
+    slug: "pay-contractors-abroad",
     title: "Pay contractors in Africa",
+    seo: {
+      title: "Pay contractors abroad on mobile money or bank",
+      description:
+        "Pay contractors and freelancers in 20 countries to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
+    },
     description:
       "Pay contractors and freelancers across Africa to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
     quickAnswer:

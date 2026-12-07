@@ -150,6 +150,73 @@
   --success-tint: #221E4A;
 }
 
+/* Marketing site (homepage) palette: light by default, dark when <html data-theme="dark">. */
+.landing-theme {
+  --landing-bg: #F6F4EF;
+  --bg: #F6F4EF;
+  --surface: rgba(255,255,255,0.55);
+  --surface2: rgba(19,17,38,0.045);
+  --border: rgba(19,17,38,0.08);
+  --glass-border: rgba(19,17,38,0.08);
+  --ink: #131126;
+  --muted: #4C4A66;
+  --muted2: #6E6C8A;
+  --muted3: #8B89A6;
+  --indigo: #3B2ED3;
+  --indigo-on: #fff;
+  --indigo-text: #3B2ED3;
+  --indigo-tint: #EEEDFB;
+  --panel: #FFFFFF;
+  --landing-pos: #0E7A5A;
+  --landing-pos-tint: #DDF3EA;
+  --landing-art-muted: #6B6880;
+  --landing-art-muted-strong: #5C5973;
+  --landing-art-line: #EEECF4;
+  --landing-art-input-border: #E4E1EE;
+  --landing-art-input-bg: #FAF9FD;
+  --landing-art-chip: #F2F0FF;
+  --landing-art-divider: #D9D6E4;
+  --landing-art-dash: #CFCBE0;
+  --landing-art-globe-land: #EDEBFB;
+  --landing-art-globe-ocean-hi: #6A5CFF;
+  --landing-art-globe-ocean-lo: #1C1488;
+  --landing-art-usdt: #26A17B;
+  --landing-art-usdc: #2775CA;
+}
+
+:root[data-theme="dark"] .landing-theme {
+  --landing-bg: rgba(255,255,255,0.045);
+  --bg: #000;
+  --surface: rgba(255,255,255,0.045);
+  --surface2: rgba(255,255,255,0.055);
+  --border: rgba(255,255,255,0.1);
+  --glass-border: rgba(255,255,255,0.1);
+  --ink: #F2F0FA;
+  --muted: #B4B1D0;
+  --muted2: #8E8BAB;
+  --muted3: #807D9E;
+  --indigo: #7C6FFF;
+  --indigo-on: #0E0D1C;
+  --indigo-text: #A79EFF;
+  --indigo-tint: #221E4A;
+  --panel: #121116;
+  --landing-pos: #3DD39E;
+  --landing-pos-tint: rgba(61,211,158,.14);
+  --landing-art-muted: #6B6880;
+  --landing-art-muted-strong: #5C5973;
+  --landing-art-line: #EEECF4;
+  --landing-art-input-border: #E4E1EE;
+  --landing-art-input-bg: #FAF9FD;
+  --landing-art-chip: #F2F0FF;
+  --landing-art-divider: #D9D6E4;
+  --landing-art-dash: #CFCBE0;
+  --landing-art-globe-land: #EDEBFB;
+  --landing-art-globe-ocean-hi: #6A5CFF;
+  --landing-art-globe-ocean-lo: #1C1488;
+  --landing-art-usdt: #26A17B;
+  --landing-art-usdc: #2775CA;
+}
+
 /* Tailwind v4 theme. Defaults are wiped (--color-*: initial etc.) so ONLY
    brand tokens exist as utilities: bg-blue-500 / text-[13px]-style drift
    can't be expressed with a named class. Values reference the runtime vars,

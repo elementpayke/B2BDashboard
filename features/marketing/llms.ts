@@ -15,7 +15,7 @@ import { CONTENT_UPDATED, ELEMENTPAY_URL, absoluteUrl } from "./site";
  */
 
 const SUMMARY =
-  "Mboka is a business account for companies in Africa and the Global South: USD and EUR account details (GBP and CAD where eligible), USD virtual cards, payouts to mobile money and bank accounts, and USDC, USDT and EURC balances in one app. Mboka is a product of ElementPay.";
+  "Mboka is a business account for companies in the Global South: USD and EUR account details (GBP and CAD where eligible), USD virtual cards, payouts to mobile money and bank accounts, and USDC, USDT and EURC balances in one app. Mboka is a product of ElementPay.";
 
 const NOTES = [
   "Payout countries and providers come from Mboka's live coverage and change over time; the Payouts page is the current list.",
@@ -101,7 +101,7 @@ export function buildLlmsFullTxt(countries: PayoutCountry[]): string {
   out.push("## Use cases", "");
   for (const u of USE_CASES) {
     out.push(
-      `### ${u.title} (${absoluteUrl(`/use-cases/${u.slug}`)})`,
+      `### ${u.seo?.title ?? u.title} (${absoluteUrl(`/use-cases/${u.slug}`)})`,
       "",
       u.quickAnswer,
       "",

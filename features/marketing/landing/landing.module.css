@@ -10,7 +10,9 @@
 /* ---------------------------------------------------------------- page */
 .root {
   min-height: 100vh;
-  background: var(--landing-bg);
+  /* The design paints --landing-bg (a translucent panel in dark) over --bg. */
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--landing-bg), var(--landing-bg));
   color: var(--ink);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;

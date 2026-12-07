@@ -1,26 +1,22 @@
 "use client";
 
 import { useEffect } from "react";
+import { applyTheme, storedTheme, systemTheme } from "./theme";
 
 /**
- * Public pages have no theme toggle: follow the visitor's OS setting by
- * mirroring prefers-color-scheme onto <html data-theme>, which the token
- * CSS (app/tokens.generated.css) keys dark mode on.
+ * Keeps <html data-theme> in step with the visitor's choice (ThemeToggle),
+ * falling back to the OS setting, and follows OS changes while no choice is
+ * stored. The root layout's beforeInteractive script (THEME_INIT_SCRIPT) makes the first paint right.
  */
 export function ThemeSync() {
   useEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const theme = mq.matches ? "dark" : "light";
-      root.dataset.theme = theme;
-      // Native chrome (scrollbars, form controls) follows the theme too.
-      root.style.colorScheme = theme;
-    };
-    apply();
-    mq.addEventListener("change", apply);
+    const sync = () => applyTheme(storedTheme() ?? systemTheme());
+    sync();
+    mq.addEventListener("change", sync);
     return () => {
-      mq.removeEventListener("change", apply);
+      mq.removeEventListener("change", sync);
       delete root.dataset.theme;
       root.style.removeProperty("color-scheme");
     };

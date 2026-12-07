@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import QueryProvider from "@/lib/providers/QueryProvider";
+import Script from "next/script";
+import { THEME_INIT_SCRIPT } from "@/features/marketing/theme";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://mboka.finance"),
@@ -35,7 +37,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // Public pages set data-theme / color-scheme on <html> before hydration
+    // (features/marketing/ThemeInitScript), so those attributes may differ.
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -47,6 +51,10 @@ export default function RootLayout({
         />
       </head>
       <body>
+        {/* Public site light/dark before first paint (features/marketing/theme.ts). */}
+        <Script id="mboka-site-theme" strategy="beforeInteractive">
+          {THEME_INIT_SCRIPT}
+        </Script>
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

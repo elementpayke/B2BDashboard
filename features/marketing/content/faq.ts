@@ -9,15 +9,15 @@ export const LANDING_FAQ: FaqEntry[] = [
   {
     question: "What is Mboka?",
     answer:
-      "Mboka is a business account for companies in Africa and the Global South: USD and EUR account details, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances in one app. It is a product of ElementPay.",
+      "Mboka is a business account for companies in the Global South: USD and EUR account details, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances in one app. It is a product of ElementPay.",
   },
   {
-    question: "Where can an African business open a USD business account?",
+    question: "Where can a business outside the US open a USD business account?",
     answer:
       "Mboka issues USD account details to businesses that pass its verification, so you can receive dollar bank transfers into your own balance and spend it with USD virtual cards.",
   },
   {
-    question: "What is the best way to pay contractors in Africa?",
+    question: "What is the best way to pay contractors abroad?",
     answer:
       "Pay them on the rail they already use — mobile money or a local bank account. Mboka pays both from one business balance and shows the quote before you send; mobile money usually arrives in seconds.",
   },
