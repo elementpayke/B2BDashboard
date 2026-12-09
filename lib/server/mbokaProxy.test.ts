@@ -22,6 +22,7 @@ function makeRequest(opts: {
   cookies?: Record<string, string>;
   headers?: Record<string, string>;
   body?: string;
+  signal?: AbortSignal;
 }) {
   const cookieHeader = Object.entries(opts.cookies ?? {})
     .map(([k, v]) => `${k}=${v}`)
@@ -33,6 +34,7 @@ function makeRequest(opts: {
       ...opts.headers,
     },
     body: opts.body,
+    signal: opts.signal,
   });
 }
 
@@ -373,8 +375,36 @@ describe("proxyRequest", () => {
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1].signal).toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].signal).toBe(req.signal);
     expect(res.headers.get("content-type")).toBe("text/event-stream");
+  });
+
+  it("aborts the upstream watch when the browser disconnects", async () => {
+    const controller = new AbortController();
+    let upstreamSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      upstreamSignal = init.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      });
+    });
+
+    const req = makeRequest({
+      cookies: { [ACCESS_COOKIE]: "token" },
+      path: "/api/mboka/v1/entities/20/accounts/64/card-transactions/watch",
+      signal: controller.signal,
+    });
+    const pending = proxyRequest(
+      req,
+      "/api/v1/entities/20/accounts/64/card-transactions/watch",
+    );
+    await vi.waitFor(() => expect(upstreamSignal).toBeDefined());
+    controller.abort();
+    const res = await pending;
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(res.status).toBe(499);
   });
   // Regression: a dead partner API key made the backend 401 on
   // /v1/supported/catalog, /v1/exchange-rates and /v1/iban/accounts on every
