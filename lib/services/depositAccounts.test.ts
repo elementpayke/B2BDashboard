@@ -706,10 +706,13 @@ describe("assertDepositAccountOpened", () => {
     ).toThrow(/EUR account is closed/);
   });
 
-  it("returns an account that actually opened", () => {
-    const account = { currency: "EUR", status: "pending" as const, id: "90" };
-    expect(assertDepositAccountOpened(account)).toBe(account);
-  });
+  it.each(["active", "pending", "unavailable", "deposit_unavailable"] as const)(
+    "allows a %s open through so other currencies still create",
+    (status) => {
+      const account = { currency: "GHS", status, id: "101" };
+      expect(assertDepositAccountOpened(account)).toBe(account);
+    },
+  );
 });
 
 describe("buildCreateBankAccountPayload", () => {
