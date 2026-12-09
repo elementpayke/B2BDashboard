@@ -37,11 +37,19 @@ export function useCardTransactionsLive(
   const [streamActive, setStreamActive] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const retryTimerRef = useRef<number | null>(null);
+  const onlineWaitRef = useRef<(() => void) | null>(null);
   const attemptsRef = useRef(0);
   const closedRef = useRef(false);
 
   useEffect(() => {
+    const clearOnlineWait = () => {
+      if (!onlineWaitRef.current) return;
+      window.removeEventListener("online", onlineWaitRef.current);
+      onlineWaitRef.current = null;
+    };
+
     const stop = () => {
+      clearOnlineWait();
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
@@ -51,8 +59,22 @@ export function useCardTransactionsLive(
       setStreamActive(false);
     };
 
+    const waitUntilOnline = () => {
+      if (onlineWaitRef.current || closedRef.current) return;
+      const resume = () => {
+        clearOnlineWait();
+        connect();
+      };
+      onlineWaitRef.current = resume;
+      window.addEventListener("online", resume);
+    };
+
     const scheduleReconnect = () => {
       if (closedRef.current || !enabled || !entityId || !accountId) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        waitUntilOnline();
+        return;
+      }
       if (retryTimerRef.current !== null) return;
       const delayMs = nextPollIntervalMs(attemptsRef.current, { maxMs: 30_000 });
       retryTimerRef.current = window.setTimeout(() => {
@@ -63,6 +85,13 @@ export function useCardTransactionsLive(
 
     const connect = () => {
       if (closedRef.current || !enabled || !entityId || !accountId) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        eventSourceRef.current?.close();
+        eventSourceRef.current = null;
+        setStreamActive(false);
+        waitUntilOnline();
+        return;
+      }
       stop();
       const source = new EventSource(
         `/api/mboka/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/card-transactions/watch`,

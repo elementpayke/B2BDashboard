@@ -77,6 +77,36 @@ type MbokaEnvelope<T> = {
 
 const MBOKA_PREFIX = "/api/mboka";
 
+/** Slightly above the BFF's 30s upstream timeout so a live server can answer
+ * with its own timeout before we give up. A dead connection must not hang. */
+const CLIENT_FETCH_TIMEOUT_MS = 35_000;
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
+}
+
+function isNetworkFailure(err: unknown): boolean {
+  if (isAbortError(err)) return true;
+  return err instanceof TypeError && /failed to fetch|network|load failed/i.test(err.message);
+}
+
+/** Fetch that fails closed on a drop, timeout, or offline browser. */
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(CLIENT_FETCH_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (err) {
+    if (isNetworkFailure(err)) {
+      throw new ApiRequestError(
+        "The connection dropped before this finished. Check your network and try again.",
+        0,
+      );
+    }
+    throw err;
+  }
+}
+
 /** Low-level fetch. Cookies ride along automatically (same-origin), no
  * Authorization header is ever set from client code. */
 async function rawFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -84,7 +114,7 @@ async function rawFetch(url: string, init: RequestInit = {}): Promise<Response> 
     "Content-Type": "application/json",
     ...(init.headers as Record<string, string> | undefined),
   };
-  return fetch(url, {
+  return fetchWithTimeout(url, {
     ...init,
     headers,
     credentials: "same-origin",
@@ -152,7 +182,7 @@ export async function apiEnvelope<T>(
  * browser to set its own `Content-Type: multipart/form-data; boundary=...`
  * header, which `rawFetch`'s hardcoded `application/json` would break. */
 export async function apiUpload<T>(method: string, path: string, formData: FormData): Promise<T> {
-  const res = await fetch(`${MBOKA_PREFIX}${path}`, {
+  const res = await fetchWithTimeout(`${MBOKA_PREFIX}${path}`, {
     method,
     body: formData,
     credentials: "same-origin",
