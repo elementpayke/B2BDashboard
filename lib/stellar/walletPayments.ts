@@ -132,6 +132,8 @@ export async function fetchStellarWalletPayments(opts: {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
   });
+  // An unfunded or unknown account has no payments: an empty list, not an error.
+  if (response.status === 404) return [];
   if (!response.ok) {
     throw new Error(`Horizon request failed (${response.status}).`);
   }

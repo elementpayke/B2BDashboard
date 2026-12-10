@@ -3,7 +3,6 @@
 import { QK } from "@/lib/api/queryKeys";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { nextPollIntervalMs } from "@/lib/orderStatusPolling";
 import {
   mergeCardTransactionList,
   normalizeCardTransaction,
@@ -19,6 +18,14 @@ type CardStatusEvent = {
   status?: string | null;
   provider_ready?: boolean | null;
 };
+
+/** A stream that stays open this long counts as healthy and resets backoff. */
+const STREAM_HEALTHY_AFTER_MS = 30_000;
+
+export function streamReconnectDelayMs(attempt: number): number {
+  const n = Math.max(0, Math.floor(attempt) - 1);
+  return Math.min(30_000, 1_000 * 2 ** Math.min(n, 5));
+}
 
 function parseJson<T>(raw: string): T | null {
   try {
@@ -76,7 +83,10 @@ export function useCardTransactionsLive(
         return;
       }
       if (retryTimerRef.current !== null) return;
-      const delayMs = nextPollIntervalMs(attemptsRef.current, { maxMs: 30_000 });
+      // Exponential, 1 s → 30 s. The order-status tiers retried every second
+      // for 30 attempts, so a stream the proxy kept closing reconnected (and
+      // re-rendered the dashboard) about once a second.
+      const delayMs = streamReconnectDelayMs(attemptsRef.current);
       retryTimerRef.current = window.setTimeout(() => {
         retryTimerRef.current = null;
         connect();
@@ -98,12 +108,20 @@ export function useCardTransactionsLive(
       );
       eventSourceRef.current = source;
 
-      source.addEventListener("open", () => {
+      // Reset the backoff only once the stream has proven healthy. Resetting on
+      // "open" let a stream that the server or proxy closes straight away
+      // reconnect about once a second forever, re-rendering on every cycle.
+      const markHealthy = () => {
         attemptsRef.current = 0;
+      };
+      let healthyTimer: number | null = null;
+      source.addEventListener("open", () => {
         setStreamActive(true);
+        healthyTimer = window.setTimeout(markHealthy, STREAM_HEALTHY_AFTER_MS);
       });
 
       source.addEventListener("card.transaction", (event) => {
+        markHealthy();
         const payload = parseJson<unknown>((event as MessageEvent).data);
         const transaction = normalizeCardTransaction(payload);
         if (!transaction) return;
@@ -141,6 +159,8 @@ export function useCardTransactionsLive(
       });
 
       source.addEventListener("error", () => {
+        if (healthyTimer !== null) window.clearTimeout(healthyTimer);
+        healthyTimer = null;
         attemptsRef.current += 1;
         setStreamActive(false);
         source.close();
