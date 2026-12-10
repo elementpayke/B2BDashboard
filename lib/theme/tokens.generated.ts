@@ -116,6 +116,7 @@ export const RADIUS = {
 export const SHADOW = {
   "hairline": "0px 0px 0px 1px rgba(0,0,0,0.08)",
   "float": "0px 14px 30px -16px rgba(19,17,38,0.4)",
+  "mega-menu": "0px 24px 48px -20px rgba(19,17,38,0.35)",
   "card": "0px 26px 46px -24px rgba(10,8,40,0.55)",
   "modal": "0px 34px 90px -22px rgba(19,17,38,0.5)",
   "selection": "0px 0px 0px 3px var(--panel), 0px 0px 0px 5px var(--indigo-tint)",
@@ -249,7 +250,22 @@ export const THEME_LANDING_LIGHT: Record<string, string> = {
   "--indigo-on": "#fff",
   "--indigo-text": "#3B2ED3",
   "--indigo-tint": "#EEEDFB",
-  "--panel": "#FFFFFF"
+  "--panel": "#FFFFFF",
+  "--landing-pos": "#0E7A5A",
+  "--landing-pos-tint": "#DDF3EA",
+  "--landing-art-muted": "#6B6880",
+  "--landing-art-muted-strong": "#5C5973",
+  "--landing-art-line": "#EEECF4",
+  "--landing-art-input-border": "#E4E1EE",
+  "--landing-art-input-bg": "#FAF9FD",
+  "--landing-art-chip": "#F2F0FF",
+  "--landing-art-divider": "#D9D6E4",
+  "--landing-art-dash": "#CFCBE0",
+  "--landing-art-globe-land": "#EDEBFB",
+  "--landing-art-globe-ocean-hi": "#6A5CFF",
+  "--landing-art-globe-ocean-lo": "#1C1488",
+  "--landing-art-usdt": "#26A17B",
+  "--landing-art-usdc": "#2775CA"
 };
 export const THEME_LANDING_DARK: Record<string, string> = {
   "--landing-bg": "rgba(255,255,255,0.045)",
@@ -266,5 +282,20 @@ export const THEME_LANDING_DARK: Record<string, string> = {
   "--indigo-on": "#0E0D1C",
   "--indigo-text": "#A79EFF",
   "--indigo-tint": "#221E4A",
-  "--panel": "#121116"
+  "--panel": "#121116",
+  "--landing-pos": "#3DD39E",
+  "--landing-pos-tint": "rgba(61,211,158,.14)",
+  "--landing-art-muted": "#6B6880",
+  "--landing-art-muted-strong": "#5C5973",
+  "--landing-art-line": "#EEECF4",
+  "--landing-art-input-border": "#E4E1EE",
+  "--landing-art-input-bg": "#FAF9FD",
+  "--landing-art-chip": "#F2F0FF",
+  "--landing-art-divider": "#D9D6E4",
+  "--landing-art-dash": "#CFCBE0",
+  "--landing-art-globe-land": "#EDEBFB",
+  "--landing-art-globe-ocean-hi": "#6A5CFF",
+  "--landing-art-globe-ocean-lo": "#1C1488",
+  "--landing-art-usdt": "#26A17B",
+  "--landing-art-usdc": "#2775CA"
 };

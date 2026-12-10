@@ -1,0 +1,169 @@
+/*
+ * Design-page blocks matched value-for-value to the Mboka site design
+ * (mboka-site/preview/<page>/index.html: .band, figure.ph). Colours come from
+ * tokens; the band keeps the design's fixed brand indigo in both themes.
+ * Sizes, radii and the photo treatment are the design's own.
+ */
+
+/* ---------------------------------------------------------------- talk-to-us band */
+.band {
+  position: relative;
+  overflow: hidden;
+  border-radius: 32px;
+  background: var(--brand-indigo);
+  color: var(--brand-white);
+  padding: clamp(28px, 5vw, 56px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 24px 48px;
+  align-items: center;
+}
+.band::before {
+  content: "";
+  position: absolute;
+  right: 28%;
+  top: -70px;
+  width: 150px;
+  height: 150px;
+  background: var(--brand-marigold);
+  transform: rotate(-14deg);
+  border-radius: 22px;
+}
+.band > * {
+  position: relative;
+}
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.copy h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 5vw, 64px);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 0.95;
+  color: var(--brand-white);
+}
+.copy p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--brand-white);
+  opacity: 0.9;
+}
+.tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 18px 20px;
+  border-radius: 22px;
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.tile:hover {
+  transform: translateX(6px);
+}
+.tile:focus-visible {
+  outline: 2px solid var(--brand-white);
+  outline-offset: 3px;
+}
+.tile span:last-child {
+  margin-left: auto;
+}
+.t1,
+.t1:hover {
+  background: var(--brand-white);
+  color: var(--brand-ink);
+}
+.t2,
+.t2:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  color: var(--brand-white);
+}
+
+/* ---------------------------------------------------------------- photo with overlaid caption */
+.photo {
+  margin-top: clamp(28px, 5vw, 48px);
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  aspect-ratio: 2.39 / 1;
+  min-height: 220px;
+  background: var(--brand-ink);
+}
+.frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  display: block;
+}
+/* Soft blur toward the edges, cool tint, vignette, film grain, bottom fade. */
+.frame::before,
+.frame::after,
+.tint,
+.grain {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.frame::before {
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  -webkit-mask-image: radial-gradient(ellipse 62% 70% at 50% 46%, transparent 58%, black 100%);
+  mask-image: radial-gradient(ellipse 62% 70% at 50% 46%, transparent 58%, black 100%);
+}
+.tint {
+  background:
+    linear-gradient(180deg, rgba(214, 210, 255, 0.1), rgba(255, 255, 255, 0) 40%, rgba(10, 10, 40, 0.42)),
+    radial-gradient(ellipse 80% 80% at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(4, 4, 14, 0.45));
+  mix-blend-mode: soft-light;
+}
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+}
+.frame::after {
+  background: linear-gradient(0deg, rgba(7, 7, 18, 0.66), rgba(7, 7, 18, 0) 50%);
+}
+.caption {
+  position: absolute;
+  z-index: 1;
+  left: clamp(16px, 3vw, 32px);
+  bottom: clamp(14px, 3vw, 28px);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(24px, 3.6vw, 44px);
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--brand-white);
+  text-shadow: 0 2px 20px rgba(4, 4, 14, 0.45);
+}
+.credit {
+  font-size: 12px;
+  color: var(--muted);
+}
