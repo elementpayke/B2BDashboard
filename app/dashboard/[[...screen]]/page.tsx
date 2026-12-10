@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import DashboardApp from "@/components/DashboardApp";
+import DashboardErrorBoundary from "@/components/DashboardErrorBoundary";
 import { screenForSegments } from "@/lib/navigation/dashboardRoutes";
 
 export const metadata: Metadata = {
@@ -15,5 +16,9 @@ export default async function DashboardPage(props: { params: Promise<{ screen?: 
   const { screen } = await props.params;
   const startScreen = screenForSegments(screen);
   if (!startScreen) notFound();
-  return <DashboardApp startScreen={startScreen} />;
+  return (
+    <DashboardErrorBoundary>
+      <DashboardApp startScreen={startScreen} />
+    </DashboardErrorBoundary>
+  );
 }

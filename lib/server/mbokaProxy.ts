@@ -113,9 +113,13 @@ async function doFetch(
       headers.set(key, value);
     }
   }
+  // Watch streams stay open for the life of the browser connection. Every
+  // other call still times out. In both cases a dropped client aborts the
+  // upstream fetch — otherwise a flaky network leaves one hung Mboka
+  // connection per retry until the process runs out of sockets.
   const signal = isWatchStreamPath(backendPathWithQuery)
-    ? undefined
-    : AbortSignal.timeout(MBOKA_FETCH_TIMEOUT_MS);
+    ? request.signal
+    : AbortSignal.any([request.signal, AbortSignal.timeout(MBOKA_FETCH_TIMEOUT_MS)]);
   // `redirect: "manual"` + a single hand-rolled follow, rather than fetch's
   // default auto-follow: undici detaches the ArrayBuffer body while
   // retrying a redirected POST/PUT/PATCH internally, so a second automatic
@@ -169,6 +173,12 @@ async function doFetch(
  * anything the client sent), and transparently refreshing+retrying once on
  * a 401 before giving up.
  */
+/** The browser already went away. Nothing is waiting on this response. */
+function clientAbortedResponse(request: NextRequest): NextResponse | null {
+  if (!request.signal.aborted) return null;
+  return new NextResponse(null, { status: 499 });
+}
+
 function upstreamUnavailableResponse(err: unknown): NextResponse {
   const cause = err instanceof Error ? err.cause : undefined;
   const code =
@@ -225,7 +235,7 @@ export async function proxyWithBearerToken(
     const upstream = await doFetch(request, backendPathWithQuery, token, bodyBuffer);
     return toNextResponse(upstream, null);
   } catch (err) {
-    return upstreamUnavailableResponse(err);
+    return clientAbortedResponse(request) ?? upstreamUnavailableResponse(err);
   }
 }
 
@@ -249,7 +259,7 @@ export async function proxyRequest(
       upstreamBody = await upstream.arrayBuffer();
     }
   } catch (err) {
-    return upstreamUnavailableResponse(err);
+    return clientAbortedResponse(request) ?? upstreamUnavailableResponse(err);
   }
 
   // A 401 the backend is only relaying from *its* upstream aggregator says
@@ -277,7 +287,7 @@ export async function proxyRequest(
           retryBody = await upstream.arrayBuffer();
         }
       } catch (err) {
-        return upstreamUnavailableResponse(err);
+        return clientAbortedResponse(request) ?? upstreamUnavailableResponse(err);
       }
       const res = toNextResponse(upstream, retryBody);
       if (
