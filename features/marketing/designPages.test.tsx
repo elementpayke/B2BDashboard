@@ -55,6 +55,17 @@ describe("design pages", () => {
     expect(first?.textContent).toContain("Open an account");
   });
 
+  it("gives every in-page #link a target on the same page", () => {
+    for (const page of DESIGN_PAGES) {
+      const { container, unmount } = render(<DesignContent nodes={page.main} ctx={{ isKnownPath }} />);
+      for (const a of container.querySelectorAll("a[href^='#']")) {
+        const id = a.getAttribute("href")!.slice(1);
+        expect(container.querySelector(`[id="${id}"]`), `${page.slug} → #${id}`).not.toBeNull();
+      }
+      unmount();
+    }
+  });
+
   it("treats live payout pages as known and unknown design links as not", () => {
     expect(isKnownPath("/payouts/kenya")).toBe(true);
     expect(isKnownPath("/send-money-to-kenya")).toBe(true);
