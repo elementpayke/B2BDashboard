@@ -365,7 +365,8 @@ export function render(n: DesignNode, ctx: RenderContext): ReactNode {
         <dl className="mt-3 flex flex-col divide-y divide-border">
           {els(n).map((row, i) =>
             row.t === "div" ? (
-              <div key={i} className="flex items-baseline justify-between gap-4 py-2">
+              // Keeps the row's id: glossary A–Z links jump to #kyb, #iban …
+              <div key={i} id={row.a?.id} className="flex scroll-mt-24 items-baseline justify-between gap-4 py-2">
                 {children(row, ctx)}
               </div>
             ) : (
