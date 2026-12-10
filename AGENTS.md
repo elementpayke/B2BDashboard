@@ -56,3 +56,7 @@ Say which source you used. If the local checkout and GitHub `main` disagree, the
 - Tailwind only scans the folders listed by `@source` in `app/globals.css`; add a folder there when you start using utilities in it.
 - About 40% of Mboka endpoints lack a `response_model`, so their `data` type is `unknown` — normalize in lib/services, don't cast.
 - UI copy says chain names, never "CCTP"/bridge jargon (see docs/api-contract.md).
+
+## ElementForge
+
+Shared AI playbooks: see [ELEMENTFORGE.md](./ELEMENTFORGE.md) and https://github.com/elementpayHQ/elementforge (`TEAM_BRIEF.md`).

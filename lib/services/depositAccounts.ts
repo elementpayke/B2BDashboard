@@ -1,4 +1,4 @@
-import { apiEnvelope } from "@/lib/apiClient";
+import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
 import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { formatAccountBalance, pickAvailableBalance } from "@/lib/services/balances";
 
@@ -894,6 +894,19 @@ export function isClosedDepositStatus(status: string | null | undefined): boolea
   return (status || "").trim().toLowerCase() === "closed";
 }
 
+/**
+ * A create that comes back `closed` did not open anything. The list hides
+ * closed rows, so treating that 201 as success makes the account vanish.
+ */
+export function assertDepositAccountOpened(account: DepositAccount): DepositAccount {
+  if (!isClosedDepositStatus(account.status)) return account;
+  const code = (account.currency || "account").trim().toUpperCase() || "account";
+  throw new ApiRequestError(
+    `The ${code} account is closed and couldn't be reopened.`,
+    409,
+  );
+}
+
 /** A deposit account can be closed once Nuvion has actually issued coordinates for it. */
 export function isCloseableDepositAccount(
   account: Pick<DepositAccount, "id" | "entity_id" | "status">,
@@ -955,11 +968,13 @@ export const depositAccountsApi = {
     ),
   list: () =>
     apiEnvelope<DepositAccountListResult>("GET", "/v1/iban/accounts"),
-  create: (input: CreateBankAccountInput, supportedCurrencies?: readonly string[]) =>
-    apiEnvelope<DepositAccount>(
-      "POST",
-      "/v1/iban/accounts",
-      buildCreateBankAccountPayload(input, supportedCurrencies),
+  create: async (input: CreateBankAccountInput, supportedCurrencies?: readonly string[]) =>
+    assertDepositAccountOpened(
+      await apiEnvelope<DepositAccount>(
+        "POST",
+        "/v1/iban/accounts",
+        buildCreateBankAccountPayload(input, supportedCurrencies),
+      ),
     ),
   /**
    * On-demand sync: queries Nuvion live and reconciles Mboka's/the

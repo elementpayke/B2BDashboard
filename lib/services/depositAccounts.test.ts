@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applySyncedDepositAccount,
+  assertDepositAccountOpened,
   buildCreateBankAccountPayload,
   buildDepositAccountDetailRows,
   buildDepositAccountDetailSections,
@@ -695,6 +696,19 @@ describe("buildDepositAccountDetailSections", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("assertDepositAccountOpened", () => {
+  it("rejects a closed account so a 201 does not look like a new account", () => {
+    expect(() =>
+      assertDepositAccountOpened({ currency: "EUR", status: "closed", id: "72" }),
+    ).toThrow(/EUR account is closed/);
+  });
+
+  it("returns an account that actually opened", () => {
+    const account = { currency: "EUR", status: "pending" as const, id: "90" };
+    expect(assertDepositAccountOpened(account)).toBe(account);
   });
 });
 
