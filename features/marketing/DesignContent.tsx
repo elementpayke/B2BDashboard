@@ -19,6 +19,8 @@ export type RenderContext = {
   isKnownPath: (href: string) => boolean;
   /** Fills the column that held the design's contact form (Contact page only). */
   formSlot?: ReactNode;
+  /** Page language; picks the label of the added "Open an account" tile. */
+  lang?: "en" | "fr";
 };
 
 type El = Exclude<DesignNode, string>;
@@ -123,6 +125,11 @@ function renderBand(n: El, ctx: RenderContext): ReactNode {
     <div className={styles.band}>
       <div className={styles.copy}>{copy ? children(copy, ctx) : null}</div>
       <div className={styles.tiles}>
+        {/* Self-serve onboarding: every talk-to-us band leads with signup. */}
+        <SmartLink ctx={ctx} href="/signup" className={cn(styles.tile, styles.t0)}>
+          <span>{ctx.lang === "fr" ? "Ouvrir un compte" : "Open an account"}</span>
+          <span aria-hidden="true">→</span>
+        </SmartLink>
         {(tiles ? els(tiles) : []).map((t, i) => (
           <SmartLink key={i} ctx={ctx} href={t.a?.href ?? "#"} className={cn(styles.tile, has(t, "t1") ? styles.t1 : styles.t2)}>
             {children(t, ctx)}

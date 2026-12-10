@@ -48,6 +48,13 @@ describe("design pages", () => {
     }
   });
 
+  it("leads every talk-to-us band with an Open an account tile", () => {
+    const page = DESIGN_PAGES.find((p) => JSON.stringify(p.main).includes('"c":"t1"'))!;
+    const { container } = render(<DesignContent nodes={page.main} ctx={{ isKnownPath }} />);
+    const first = container.querySelector("a[href='/signup']");
+    expect(first?.textContent).toContain("Open an account");
+  });
+
   it("treats live payout pages as known and unknown design links as not", () => {
     expect(isKnownPath("/payouts/kenya")).toBe(true);
     expect(isKnownPath("/send-money-to-kenya")).toBe(true);

@@ -42,7 +42,11 @@ export function DesignPageView({ page, lang }: { page: DesignPage; lang?: string
         </div>
         <DesignContent
           nodes={page.main}
-          ctx={{ isKnownPath, formSlot: page.hasContactForm ? <ContactChannels /> : undefined }}
+          ctx={{
+            isKnownPath,
+            lang: lang === "fr" ? "fr" : "en",
+            formSlot: page.hasContactForm ? <ContactChannels /> : undefined,
+          }}
         />
       </div>
     </MarketingShell>
