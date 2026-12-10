@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { HEADER_LOGIN_HREF, HEADER_MENUS, HEADER_TALK_HREF } from "./content/headerNav";
+import { HEADER_LOGIN_HREF, HEADER_MENUS, HEADER_SIGNUP_HREF, HEADER_TALK_HREF } from "./content/headerNav";
 import s from "./SiteHeader.module.css";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -27,7 +27,8 @@ function BrandMark() {
 
 /**
  * Public site header — the Mboka site design's header (logo, Solutions /
- * Products / Resources dropdowns, Login, "Talk to us", and a full-screen
+ * Products / Resources dropdowns, Login, "Talk to us", "Open an account"
+ * (self-serve signup, the primary action), and a full-screen
  * menu below 900px). Dropdowns open on hover and keyboard focus, as drawn.
  */
 export function SiteHeader() {
@@ -94,8 +95,11 @@ export function SiteHeader() {
           <Link className={`${s.login} ${s.dOnly}`} href={HEADER_LOGIN_HREF}>
             Login
           </Link>
-          <Link className={s.btnInk} href={HEADER_TALK_HREF}>
+          <Link className={`${s.login} ${s.dOnly}`} href={HEADER_TALK_HREF}>
             Talk to us
+          </Link>
+          <Link className={s.btnInk} href={HEADER_SIGNUP_HREF}>
+            Open an account
           </Link>
           <details ref={mobRef} className={`${s.mob} ${s.mOnly}`}>
             <summary className={s.iconBtn} aria-label="Menu">
@@ -121,6 +125,9 @@ export function SiteHeader() {
               <div className={s.mobG}>
                 <Link className={s.mobT} href={HEADER_LOGIN_HREF} onClick={closeMobile}>
                   Login
+                </Link>
+                <Link className={s.mobT} href={HEADER_TALK_HREF} onClick={closeMobile}>
+                  Talk to us
                 </Link>
               </div>
             </nav>

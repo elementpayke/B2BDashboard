@@ -72,3 +72,5 @@ export const HEADER_MENUS: HeaderMenu[] = [
 
 export const HEADER_LOGIN_HREF = "/login";
 export const HEADER_TALK_HREF = "/contact";
+/** Self-serve onboarding: businesses open an account without talking to us first. */
+export const HEADER_SIGNUP_HREF = "/signup";
