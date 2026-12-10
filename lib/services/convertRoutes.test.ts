@@ -39,10 +39,9 @@ describe("route 1 — same currency goes to a book transfer", () => {
     expect(isQuotableRoute(route)).toBe(true);
   });
 
-  it("allows a currency the conversion rails refuse", () => {
-    // KES is not in _ALLOWED_CURRENCIES, but book transfers carry no currency
-    // allowlist at all — only a fiat + active check. Hiding KES from Convert
-    // would hide a move that works.
+  it("books a same-currency move for any held fiat", () => {
+    // Book transfers carry no currency allowlist at all — only a fiat + active
+    // check. Hiding KES from Convert would hide a move that works.
     const route = resolveConvertRoute(fiat("KES", "a"), fiat("KES", "b"));
     expect(route.kind).toBe("book_transfer");
   });
@@ -182,12 +181,16 @@ describe("Stellar USDC converts through the bridged ledger route", () => {
     [stable("USDC", "stellar"), stable("USDT")],
     [stable("USDT"), stable("USDC", "stellar")],
     [stable("USDC", "stellar"), fiat("NGN")],
-    // Other Aggregator LEDGER_FIAT_CURRENCIES — UI routes; Aggregator quotes.
+    // Any held fiat — UI routes; Aggregator quotes (no client-side list).
     [stable("USDC", "stellar"), fiat("EUR")],
     [stable("USDC", "stellar"), fiat("GBP")],
     [stable("USDC", "stellar"), fiat("CAD")],
     [stable("USDC", "stellar"), fiat("GHS")],
     [stable("USDC", "stellar"), fiat("AED")],
+    [stable("USDC", "stellar"), fiat("KES")],
+    [stable("USDC", "stellar"), fiat("TZS")],
+    [stable("USDC", "stellar"), fiat("ZAR")],
+    [fiat("KES"), stable("USDC", "stellar")],
   ])("routes %o -> %o to the ledger as bridged", (from, to) => {
     const route = resolveConvertRoute(from, to);
     expect(route.kind).toBe("ledger_fx");
@@ -195,9 +198,9 @@ describe("Stellar USDC converts through the bridged ledger route", () => {
     expect(route.summary).toContain("few minutes");
   });
 
-  it("still offers Stellar USDC → KES as ledger_fx; Aggregator 422 is the gate", () => {
-    // Client must not hardcode KES off Convert — holding a KES VA is allowed.
-    // Bridged quote fails closed when CONVERSION_FIAT_CURRENCIES excludes KES.
+  it("offers Stellar USDC → KES as bridged ledger_fx", () => {
+    // Holding a KES account is the precondition; the aggregator converts every
+    // held fiat. Only a pair Nuvion cannot price comes back as a 422.
     const route = resolveConvertRoute(stable("USDC", "stellar"), fiat("KES"));
     expect(route.kind).toBe("ledger_fx");
     expect(route.settlesVia).toContain("Bridged");
