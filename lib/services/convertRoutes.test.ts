@@ -182,11 +182,25 @@ describe("Stellar USDC converts through the bridged ledger route", () => {
     [stable("USDC", "stellar"), stable("USDT")],
     [stable("USDT"), stable("USDC", "stellar")],
     [stable("USDC", "stellar"), fiat("NGN")],
+    // Other Aggregator LEDGER_FIAT_CURRENCIES — UI routes; Aggregator quotes.
+    [stable("USDC", "stellar"), fiat("EUR")],
+    [stable("USDC", "stellar"), fiat("GBP")],
+    [stable("USDC", "stellar"), fiat("CAD")],
+    [stable("USDC", "stellar"), fiat("GHS")],
+    [stable("USDC", "stellar"), fiat("AED")],
   ])("routes %o -> %o to the ledger as bridged", (from, to) => {
     const route = resolveConvertRoute(from, to);
     expect(route.kind).toBe("ledger_fx");
     expect(route.settlesVia).toContain("Bridged");
     expect(route.summary).toContain("few minutes");
+  });
+
+  it("still offers Stellar USDC → KES as ledger_fx; Aggregator 422 is the gate", () => {
+    // Client must not hardcode KES off Convert — holding a KES VA is allowed.
+    // Bridged quote fails closed when CONVERSION_FIAT_CURRENCIES excludes KES.
+    const route = resolveConvertRoute(stable("USDC", "stellar"), fiat("KES"));
+    expect(route.kind).toBe("ledger_fx");
+    expect(route.settlesVia).toContain("Bridged");
   });
 
   it("still refuses Stellar USDC to USDC on another chain — that is a Send", () => {

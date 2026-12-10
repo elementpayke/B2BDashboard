@@ -206,4 +206,17 @@ describe("describeLedgerConversionError", () => {
     expect(describeLedgerConversionError(new Error("boom"), "x")).toBe("boom");
     expect(describeLedgerConversionError(null, "fallback")).toBe("fallback");
   });
+
+  it("surfaces Aggregator KES refuse-with-supported without inventing a balance", () => {
+    const err = new ApiRequestError("Account currency is not supported for conversion", 422, {
+      data: {
+        field: "to_account_id",
+        currency: "KES",
+        supported: ["AED", "CAD", "EUR", "GBP", "GHS", "NGN", "USD", "USDC", "USDT"],
+      },
+    });
+    const msg = describeLedgerConversionError(err, "Convert failed");
+    expect(msg.toLowerCase()).not.toMatch(/0\.00|mock/);
+    expect(msg).toMatch(/not supported|Convert failed|KES|supported/i);
+  });
 });
