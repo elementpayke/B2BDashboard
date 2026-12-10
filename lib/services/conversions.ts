@@ -100,39 +100,24 @@ export function describeConversionRate(quote: ConversionOut): string {
   })} ${quote.destination_currency}`;
 }
 
-/**
- * Fiat currencies the aggregator's ledger (Nuvion) rail can convert.
+/*
+ * There is deliberately no ledger-convert fiat list here.
  *
- * Mirrors `LEDGER_FIAT_CURRENCIES` in the aggregator's
- * `partner_orders/network_registry.py`. A customer can *hold* far more than
- * this — the account catalog lists 30 — but `customer_conversion.py` rejects
- * any leg outside this set with a 422, so offering KES/TZS/ZAR in a convert
- * picker only moves the failure to after the user has committed to a pair.
- *
- * Keep in sync with the aggregator: widening here alone produces a confusing
- * 422, narrowing hides currencies that do work.
+ * This file used to export `LEDGER_FIAT_CURRENCIES` (EUR/USD/GBP/CAD/NGN/GHS/
+ * AED), a mirror of the aggregator's payout-rail tuple. That tuple was never an
+ * FX limit: the aggregator converts every fiat a customer can hold (the Nuvion
+ * catalog plus anything opened on their entity) and USDC/USDT, and answers a
+ * junk code with 422 + `data.supported`, which `describeLedgerConversionError`
+ * renders. A copy here could only hide held currencies (KES, TZS, ZAR, …) from
+ * Convert. Routing lives in `convertRoutes.ts`; it has no currency gate either.
  */
-export const LEDGER_FIAT_CURRENCIES = [
-  "EUR",
-  "USD",
-  "GBP",
-  "CAD",
-  "NGN",
-  "GHS",
-  "AED",
-] as const;
-
-export function isLedgerFiatCurrency(code: string | null | undefined): boolean {
-  const upper = String(code ?? "").trim().toUpperCase();
-  return (LEDGER_FIAT_CURRENCIES as readonly string[]).includes(upper);
-}
 
 /**
  * Fiat currencies convertible *to or from a stablecoin*.
  *
- * Narrower than {@link LEDGER_FIAT_CURRENCIES} because the two routes do not
- * share a backend. Fiat↔fiat (and stablecoin↔stablecoin) go to the
- * aggregator's ledger-conversion endpoint, which allows all seven above.
+ * Narrower than what the ledger converts because the two routes do not share a
+ * backend. Fiat↔fiat (and stablecoin↔stablecoin) go to the aggregator's
+ * ledger-conversion endpoint, which accepts every fiat the customer holds.
  * Fiat↔stablecoin goes to Mboka's `/v1/conversions/quote`, whose
  * `resolve_pair` accepts only `EUR/GBP/USD ↔ USDC|USDT` and 422s anything
  * else:
@@ -148,13 +133,6 @@ export const RAMP_FIAT_CURRENCIES = ["EUR", "GBP", "USD"] as const;
 export function isRampFiatCurrency(code: string | null | undefined): boolean {
   const upper = String(code ?? "").trim().toUpperCase();
   return (RAMP_FIAT_CURRENCIES as readonly string[]).includes(upper);
-}
-
-/** True when this pair needs a USDC bridge (fiat↔fiat). */
-export function needsUsdcBridge(sourceCcy: string, destCcy: string): boolean {
-  const s = sourceCcy.trim().toUpperCase();
-  const d = destCcy.trim().toUpperCase();
-  return isLedgerFiatCurrency(s) && isLedgerFiatCurrency(d) && s !== d;
 }
 
 export type ConvertPickAccount = {
