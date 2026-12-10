@@ -82,6 +82,11 @@
 .tile span:last-child {
   margin-left: auto;
 }
+.t0,
+.t0:hover {
+  background: var(--brand-marigold);
+  color: var(--brand-ink);
+}
 .t1,
 .t1:hover {
   background: var(--brand-white);
