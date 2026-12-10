@@ -8,13 +8,10 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 import {
-  LEDGER_FIAT_CURRENCIES,
   describeConversionRate,
   describeFiatFiatPath,
   filterCrossCurrencyFiatAccounts,
   formatConvertAmount,
-  isLedgerFiatCurrency,
-  needsUsdcBridge,
   pickPreferredConvertAccountId,
   secondsUntilExpiry,
   validateConvertAmount,
@@ -29,19 +26,6 @@ describe("validateConvertAmount", () => {
   it("rejects amounts below 1.00", () => {
     expect(() => validateConvertAmount("0.99")).toThrow(/Minimum convert amount/);
     expect(() => validateConvertAmount("")).toThrow(/Minimum convert amount/);
-  });
-});
-
-describe("needsUsdcBridge", () => {
-  it("is true for distinct fiat pairs", () => {
-    expect(needsUsdcBridge("EUR", "USD")).toBe(true);
-    expect(needsUsdcBridge("gbp", "eur")).toBe(true);
-  });
-
-  it("is false for fiat↔USDC or same fiat", () => {
-    expect(needsUsdcBridge("EUR", "USDC")).toBe(false);
-    expect(needsUsdcBridge("USDC", "USD")).toBe(false);
-    expect(needsUsdcBridge("EUR", "EUR")).toBe(false);
   });
 });
 
@@ -158,30 +142,13 @@ describe("conversionsApi.accept idempotency", () => {
   });
 });
 
-describe("ledger fiat coverage", () => {
-  it("covers every currency the aggregator's ledger rail converts", () => {
-    // Mirrors LEDGER_FIAT_CURRENCIES in the aggregator's network_registry.py.
-    // Drifting from that list is the bug this guards: too narrow silently
-    // hides working currencies, too wide produces a 422 after the user
-    // has already picked a pair.
-    expect([...LEDGER_FIAT_CURRENCIES].sort()).toEqual(
-      ["AED", "CAD", "EUR", "GBP", "GHS", "NGN", "USD"].sort(),
-    );
-  });
-
-  it("excludes currencies a customer can hold but cannot convert", () => {
-    // Holdable per the account catalog, rejected by customer_conversion.py.
-    for (const code of ["KES", "TZS", "ZAR", "JPY", "CHF"]) {
-      expect(isLedgerFiatCurrency(code)).toBe(false);
-    }
-  });
-
-  it("treats the widened set as bridgeable, not just the original three", () => {
-    expect(needsUsdcBridge("CAD", "NGN")).toBe(true);
-    expect(needsUsdcBridge("AED", "GHS")).toBe(true);
-    // Same currency is a book transfer, not a conversion.
-    expect(needsUsdcBridge("CAD", "CAD")).toBe(false);
-    // Holdable but unconvertible stays out.
-    expect(needsUsdcBridge("KES", "USD")).toBe(false);
+describe("ledger convert has no client-side fiat list", () => {
+  // The aggregator converts every fiat a customer can hold. A stale mirror of
+  // its payout-rail list here hid KES/TZS/ZAR from Convert; keep it gone.
+  it("does not export a ledger fiat allowlist", async () => {
+    const mod = (await import("./conversions")) as Record<string, unknown>;
+    expect(mod.LEDGER_FIAT_CURRENCIES).toBeUndefined();
+    expect(mod.isLedgerFiatCurrency).toBeUndefined();
+    expect(mod.needsUsdcBridge).toBeUndefined();
   });
 });
