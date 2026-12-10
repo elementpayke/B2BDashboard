@@ -44,7 +44,7 @@ export const HEADER_MENUS: HeaderMenu[] = [
     groups: [
       {
         links: [
-          { label: "Cross-border payments", description: "In and out of Africa", href: "/cross-border-payments" },
+          { label: "Cross-border payments", description: "Into and out of 30+ countries", href: "/cross-border-payments" },
           { label: "Business accounts", description: "30 currencies in your name", href: "/business-accounts" },
           { label: "Accounts by country", description: "Israel, UK, UAE, Japan and 26 more", href: "/business-accounts-by-country" },
           { label: "Payments", description: "Payouts and collections", href: "/payments" },

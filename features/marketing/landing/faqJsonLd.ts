@@ -18,7 +18,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "What is Mboka?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Mboka is a business bank for companies in Africa and the Global South: local bank accounts in 30 currencies in your business's name, USD virtual cards, USDC/USDT settlement, and mobile money and bank payouts across 30+ countries, all in one dashboard. A product of ElementPay."
+        "text": "Mboka is a business account for companies that work across borders: local account details in 30 currencies in your business's name, USD virtual cards, USDC/USDT settlement, and mobile money and bank payouts across 30+ countries, all in one dashboard. A product of ElementPay."
       }
     },
     {
@@ -34,7 +34,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "Which countries and currencies are supported?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Pay and get paid by mobile money and bank transfer in Kenya, Nigeria, South Africa, Tanzania, Uganda, Rwanda, Zambia, Malawi, Botswana, DR Congo, Benin, Burkina Faso, Côte d'Ivoire, Mali, Senegal, Togo, Cameroon, Chad, Congo-Brazzaville and Gabon. Open bank accounts in your business's name in 30 currencies, including USD, EUR, GBP, KES, NGN, GHS, TZS and ZAR, and convert between them."
+        "text": "Pay and get paid by mobile money and bank transfer in Kenya, Nigeria, South Africa, Tanzania, Uganda, Rwanda, Zambia, Malawi, Botswana, DR Congo, Benin, Burkina Faso, Côte d'Ivoire, Mali, Senegal, Togo, Cameroon, Chad, Congo-Brazzaville and Gabon. Get local account details in your business's name in 30 currencies, including USD, EUR, GBP, KES, NGN, GHS, TZS and ZAR, and convert between them."
       }
     },
     {
@@ -58,7 +58,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "What does it cost?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "A small monthly account fee from $3–5, depending on your usage. Transfer fees are shown on every quote before you pay. Currency conversion is built into the quoted rate, which is locked while you review. There are no hidden charges: what you see on the review screen is what you pay."
+        "text": "A small monthly account fee from $3–5, depending on your usage. Transfer fees are shown on every quote before you pay. Currency conversion is built into the quoted rate, which is locked while you review. Every fee is shown on the review screen before you confirm, and that is what you pay."
       }
     },
     {

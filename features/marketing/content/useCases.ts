@@ -21,16 +21,16 @@ export type UseCase = {
 export const USE_CASES: UseCase[] = [
   {
     slug: "pay-contractors-abroad",
-    title: "Pay contractors in Africa",
+    title: "Pay contractors abroad",
     seo: {
       title: "Pay contractors abroad on mobile money or bank",
       description:
         "Pay contractors and freelancers in 30+ countries to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
     },
     description:
-      "Pay contractors and freelancers across Africa to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
+      "Pay contractors and freelancers in 30+ countries to mobile money and bank accounts from one Mboka business account, with the fee and rate shown before you confirm.",
     quickAnswer:
-      "With Mboka, a business pays contractors in Africa straight to their mobile money wallet or bank account from one balance, seeing the quote before each payment is sent.",
+      "With Mboka, a business pays contractors abroad straight to their mobile money wallet or bank account from one balance, seeing the quote before each payment is sent.",
     steps: [
       { title: "Fund your balance", body: "Receive into your USD or EUR account details, or deposit stablecoins." },
       { title: "Add the contractor", body: "Choose their country, then mobile money or bank, and enter their details once." },
@@ -42,7 +42,7 @@ export const USE_CASES: UseCase[] = [
     ],
     faq: [
       {
-        question: "What is the best way to pay contractors in Africa?",
+        question: "What is the best way to pay contractors abroad?",
         answer:
           "Paying to the rail the contractor already uses — usually mobile money, otherwise a local bank account — avoids wire fees and delays. Mboka pays both from one business balance and shows the quote before you send.",
       },
@@ -102,7 +102,7 @@ export const USE_CASES: UseCase[] = [
     ],
     faq: [
       {
-        question: "How can an African business receive payments from US or European customers?",
+        question: "How can a business receive payments from US or European customers?",
         answer:
           "Open USD and EUR account details with Mboka and share them with your customers; they pay by ordinary bank transfer and the money lands in your Mboka balance.",
       },

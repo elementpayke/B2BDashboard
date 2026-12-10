@@ -9,7 +9,7 @@ export const LANDING_FAQ: FaqEntry[] = [
   {
     question: "What is Mboka?",
     answer:
-      "Mboka is a business account for companies in the Global South: USD and EUR account details, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances in one app. It is a product of ElementPay.",
+      "Mboka is a business account for companies that work across borders: USD and EUR account details, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances in one app. It is a product of ElementPay.",
   },
   {
     question: "Where can a business outside the US open a USD business account?",

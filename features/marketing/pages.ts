@@ -18,7 +18,7 @@ export function staticPublicPages(): PublicPage[] {
     {
       path: "/",
       title: "Mboka",
-      summary: "Business accounts, USD virtual cards, payouts and stablecoins for businesses in the Global South.",
+      summary: "Business accounts, USD virtual cards, payouts and stablecoins for businesses that work across borders.",
       section: "Home",
     },
     {
