@@ -66,7 +66,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "What does it cost?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "A small monthly account fee from $3–5, depending on your usage. Transfer fees are shown on every quote before you pay. Currency conversion is built into the quoted rate, which is locked while you review. There are no hidden charges: what you see on the review screen is what you pay."
+        "text": "A small monthly account fee from $3–5, depending on your usage. Transfer fees are shown on every quote before you pay. Currency conversion is built into the quoted rate, which is locked while you review. Every fee is shown on the review screen before you confirm, and that is what you pay."
       }
     },
     {
