@@ -364,6 +364,21 @@ list, that transaction's own detail query, and the dashboard summary.
   `GET /v1/funds/{fro_…}` and also projected on `GET /v1/transactions` as a
   processing inbound row (`source=africa_fund_orchestration`).
 
+## Payout runs (`features/payouts/`, `lib/services/payoutRuns.ts`) — behind `NEXT_PUBLIC_PAYOUT_RUNS`
+
+`NEXT_PUBLIC_PAYOUT_RUNS=1` adds a **Payouts** screen (`/dashboard/payouts`) and points the Bulk quick action there instead of the Bulk modal. Off by default; with it off nothing changes. KYB-gated like the other money entry points.
+
+| Step | Endpoint | Notes |
+| --- | --- | --- |
+| Runs list | `GET /v1/entities/{e}/accounts/{a}/payout-batches` | Sorted newest first in the client. Tabs: all, needs attention (`failed`, `partially_failed`), processing, completed. |
+| Review | `POST /v1/payouts/batches/preview` | Called once when the review dialog opens, with only the rows that pass client checks. Server row errors are shown in the dialog. Preview returns no fees or FX, so fees and total debit show `—`. |
+| Send | `POST /v1/payouts/batches/confirm` | One `Idempotency-Key` per review (`newBulkPayoutIdempotencyKey`), reused on retry; wrapped in `withTransientRetry`. |
+| Track | `GET …/payout-batches/{id}`, `POST …/payout-batches/{id}/sync` | Sync while the run is active, polling 3s → 10s → 30s, stopped once the status is final. Settling invalidates `QK.payoutRuns` and the dashboard bootstrap. |
+
+Client-side rules (fail closed, all in `checkRun`): max 200 rows (API cap); wallet rows must be USDC, and only Stellar addresses are live (a `0x` address needs a chain and shows Base/Polygon/Ethereum as "coming soon, use Send"); mobile-money rows need name, country, network and an E.164 phone, and amounts must sit inside the catalog provider's min/max; bank rows are blocked as coming soon (the API refuses them with `bank_rail_not_yet_enabled`). Missing reference and duplicate destination+amount are warnings; duplicate reference is a blocker. Rows left out at send time are kept as a "(to fix)" draft in `sessionStorage`. "Fix and resend" builds a new run from the failed or returned items.
+
+Not in the API yet (Phase 2): per-row fees/FX in preview, approvals, partial-validation preview (it stops on the first bad row), batch completion email, bank and EVM rows.
+
 ## Gaps / follow-up tasks
 
 > **Track 0 (UI extraction):** Send / Transactions / Wallets / Deposit modal

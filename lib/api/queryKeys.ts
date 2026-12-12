@@ -28,6 +28,8 @@ export const QK = {
   orderStatus: "order-status",
   paymentRequest: "payment-request",
   paymentRequests: "payment-requests",
+  payoutRun: "payout-run",
+  payoutRuns: "payout-runs",
   savedRecipients: "saved-recipients",
   sendEstimate: "send-estimate",
   sendOptions: "send-options",
