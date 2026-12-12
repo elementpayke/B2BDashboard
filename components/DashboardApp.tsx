@@ -193,6 +193,7 @@ import {
 } from "@/lib/services/unifiedSends";
 import { interacMethodStatus } from "@/lib/services/interacSend";
 import { useCardTransactionsLive } from "@/lib/hooks/useCardTransactionsLive";
+import DashboardErrorBoundary from "@/components/DashboardErrorBoundary";
 import { useSecretExpiry } from "@/lib/hooks/useSecretExpiry";
 import { useRevealGuard } from "@/lib/hooks/useRevealGuard";
 import {
@@ -568,7 +569,14 @@ export default function DashboardApp(props: Props = {}) {
     supportReferenceId: "",
   }));
   const setState = useCallback((update: any) => {
-    setStateRaw((prev: any) => ({ ...prev, ...(typeof update === "function" ? update(prev) : update) }));
+    setStateRaw((prev: any) => {
+      const patch = typeof update === "function" ? update(prev) : update;
+      // Bail out when nothing changes. Many effects return `{}` to mean "no
+      // change"; spreading that into a new object re-rendered the whole
+      // dashboard (hundreds of ms with real data) for no reason.
+      if (!patch || Object.keys(patch).every((k) => Object.is(prev[k], patch[k]))) return prev;
+      return { ...prev, ...patch };
+    });
   }, []);
 
   /**
@@ -584,7 +592,10 @@ export default function DashboardApp(props: Props = {}) {
   useEffect(() => {
     const timer = setInterval(() => {
       setStateRaw((s: any) => {
-        const next = s.convertQuote?.expires_at
+        // Only a live quote counts down. Without one, the default 87 s ticked
+        // a full dashboard re-render every second after every page load.
+        if (!s.convertQuote) return s;
+        const next = s.convertQuote.expires_at
           ? secondsUntilExpiry(s.convertQuote.expires_at)
           : Math.max(0, s.quoteSeconds - 1);
         return next === s.quoteSeconds ? s : { ...s, quoteSeconds: next };
@@ -6437,6 +6448,10 @@ export default function DashboardApp(props: Props = {}) {
 </>) : null}
 
 {(isWallets) ? (<>
+<DashboardErrorBoundary
+  title="Accounts couldn't load"
+  description="This section hit a problem. The rest of the dashboard still works."
+>
 <WalletsScreen
   isMobile={isMobile}
   accountsCount={accountsCount}
@@ -6488,6 +6503,7 @@ export default function DashboardApp(props: Props = {}) {
   goTransactions={goTransactions}
   onConvert={openConvert}
 />
+</DashboardErrorBoundary>
 </>) : null}
 
 {(isAccountDetail && acctDetail) ? (<>

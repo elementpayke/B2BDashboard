@@ -229,3 +229,18 @@ describe("fetchStellarWalletPayments", () => {
     ).rejects.toThrow(/503/);
   });
 });
+
+describe("fetchStellarWalletPayments on an unknown account", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("treats Horizon 404 as no payments instead of an error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+    await expect(
+      fetchStellarWalletPayments({
+        horizonUrl: "https://horizon-testnet.stellar.org",
+        account: ACCOUNT,
+        usdcIssuer: ISSUER,
+      }),
+    ).resolves.toEqual([]);
+  });
+});
