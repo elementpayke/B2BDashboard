@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { emptyPerson, runProgress, runStatusView, type Person, type Run } from "@/lib/services/sendToMany";
+import { emptyPerson, runProgress, runStatus, runStatusView, type Person, type Run } from "@/lib/services/sendToMany";
 import { clearDraft, loadDraft, type Draft } from "./draft";
 import RunDetail from "./RunDetail";
 import SendToManyFlow from "./SendToManyFlow";
@@ -195,7 +195,7 @@ function Title() {
 }
 
 function RunRow({ run, onOpen }: { run: Run; onOpen: () => void }) {
-  const status = runStatusView(run.status);
+  const status = runStatusView(runStatus(run));
   const progress = runProgress(run);
   return (
     <button

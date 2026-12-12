@@ -13,11 +13,14 @@ import {
   countryFromPhone,
   emptyPerson,
   fixQueue,
+  mobileNetworksFor,
   normalizeRun,
   normalizeRunList,
   normalizeRunPreview,
   peopleFromCsv,
+  isRunActive,
   runProgress,
+  runStatus,
   runStatusView,
   sendToManyApi,
   toPreviewRows,
@@ -68,8 +71,27 @@ describe("checkPerson", () => {
     expect(kinds).toEqual(["phone", "amount"]);
   });
 
+  it("asks which mobile money network a phone row uses", () => {
+    const issues = checkPerson(person({ destination: "+2348031111111", country: "NG", network: "", currency: "NGN" }));
+    expect(issues.map((i) => i.kind)).toEqual(["network"]);
+    expect(issues[0].message).toMatch(/network/i);
+  });
+
+  it("asks for the country before the network when both are missing", () => {
+    const kinds = checkPerson(person({ country: "", network: "" })).map((i) => i.kind);
+    expect(kinds).toEqual(["country", "network"]);
+  });
+
   it("flags rows with no destination", () => {
     expect(checkPerson(person({ destination: "" }))[0].kind).toBe("destination");
+  });
+});
+
+describe("mobileNetworksFor", () => {
+  it("lists the common networks for a country, else none", () => {
+    expect(mobileNetworksFor("KE")).toEqual(["M-Pesa", "Airtel Money"]);
+    expect(mobileNetworksFor("gh")).toContain("MTN");
+    expect(mobileNetworksFor("XX")).toEqual([]);
   });
 });
 
@@ -186,6 +208,22 @@ describe("runProgress and runStatusView", () => {
     ["failed", "Failed", "danger"],
   ])("%s", (status, label, tone) => {
     expect(runStatusView(status)).toEqual({ label, tone });
+  });
+
+  const settled = (counts: Record<string, number>, status = "processing") => normalizeRun({ id: 1, status, counts, items: [] });
+
+  it.each([
+    [{ pending: 0, processing: 0, completed: 4, failed: 1 }, "partially_failed"],
+    [{ pending: 0, processing: 0, completed: 5, failed: 0 }, "completed"],
+    [{ pending: 0, processing: 0, completed: 0, failed: 5 }, "failed"],
+    [{ pending: 1, processing: 0, completed: 4, failed: 0 }, "processing"],
+  ])("derives the run status from settled rows %#", (counts, expected) => {
+    expect(runStatus(settled(counts))).toBe(expected);
+  });
+
+  it("stops treating a run as live once every row has settled, even if the status lags", () => {
+    expect(isRunActive(settled({ pending: 0, processing: 0, completed: 4, failed: 1 }))).toBe(false);
+    expect(isRunActive(settled({ pending: 0, processing: 1, completed: 4, failed: 0 }, "completed"))).toBe(true);
   });
 });
 

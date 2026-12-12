@@ -11,6 +11,7 @@ import {
   explainItemFailure,
   itemStatusView,
   runProgress,
+  runStatus,
   runStatusView,
   sendToManyApi,
   type Run,
@@ -137,7 +138,7 @@ function RunBody({
   onExport: (format: "pdf" | "csv") => void;
   onRetryFailed?: (run: Run) => void;
 }) {
-  const status = runStatusView(run.status);
+  const status = runStatusView(runStatus(run));
   const progress = runProgress(run);
   const counts: Record<Filter, number> = {
     all: run.items.length,

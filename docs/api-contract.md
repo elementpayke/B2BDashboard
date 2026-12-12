@@ -245,8 +245,8 @@ Source: local checkout `../Mboka-Backend`, branch `feat/bulk-payouts-v2-main` (`
 | Files | `GET …/{id}/export?format=pdf\|csv`, `GET …/{id}/items/{item_id}/receipt` | Downloaded via `apiDownloadBlob`; receipts can go to the device share sheet. |
 
 - **Paying from**: every ready stablecoin and fiat account (`features/payouts/sources.ts`). USDC · Stellar is first and the default. USDC · Stellar runs the Stellar disbursement + mobile money order path; other accounts pay each row through unified sends and need `UNIFIED_SENDS_EXECUTION_ENABLED` on Mboka (otherwise preview says it isn't switched on yet).
-- **Fail closed**: a total that can't be priced shows `—`, never `0.00`; a run that can't load shows an error state.
-- **Statuses**: run `processing`→Sending, `completed`→Completed, `partial`→Needs attention, `failed`→Failed. Row `pending`→Queued, `processing`→Sending, `completed`→Paid, `failed`→Failed with `failure_code` explained in plain words (`explainItemFailure`). `unconfirmed` means Mboka couldn't confirm a payout: it is never re-sent automatically.
+- **Fail closed**: a total that can't be priced (`totals.complete: false`, e.g. Stellar path with the catalog down) shows `—` and the button reads "Send to N people", never `0.00`; a run that can't load shows an error state.
+- **Statuses**: once no row is queued or sending, the run's status is derived from the row counts (`runStatus`), so a roll-up Mboka hasn't written yet never leaves a finished payment on Sending. Run `processing`→Sending, `completed`→Completed, `partially_failed`→Needs attention, `failed`→Failed. Row `pending`→Queued, `processing`→Sending, `completed`→Paid, `failed`→Failed with `failure_code` explained in plain words (`explainItemFailure`). `unconfirmed` means Mboka couldn't confirm a payout: it is never re-sent automatically.
 - **Drafts**: unsent people are kept in `sessionStorage` per business (`features/payouts/draft.ts`); preview tokens are never stored.
 
 ## Stellar inbound account-credit mapping notes (`lib/services/accountCredits.ts`, `lib/services/transactions.ts`)

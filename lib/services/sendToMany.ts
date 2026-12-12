@@ -79,6 +79,24 @@ export function destinationKind(destination: string): "stellar" | "evm" | "phone
 
 const CHAINS = new Set(["base", "polygon", "ethereum"]);
 
+/** Common mobile money networks per country — quick picks only; Mboka matches the name against its live catalog. */
+const MOBILE_NETWORKS: Record<string, string[]> = {
+  KE: ["M-Pesa", "Airtel Money"],
+  UG: ["MTN", "Airtel Money"],
+  TZ: ["M-Pesa", "Airtel Money", "Tigo Pesa"],
+  RW: ["MTN", "Airtel Money"],
+  GH: ["MTN", "Telecel", "AirtelTigo"],
+  ZM: ["MTN", "Airtel Money"],
+  MW: ["Airtel Money", "TNM Mpamba"],
+  CM: ["MTN", "Orange Money"],
+  SN: ["Orange Money", "Wave", "Free Money"],
+  CI: ["Orange Money", "MTN", "Moov Money", "Wave"],
+};
+
+export function mobileNetworksFor(country: string): string[] {
+  return MOBILE_NETWORKS[(country || "").trim().toUpperCase()] ?? [];
+}
+
 /** What a person needs fixed before they can be paid. Empty means ready. */
 export function checkPerson(p: Person): Issue[] {
   const issues: Issue[] = [];
@@ -100,6 +118,9 @@ export function checkPerson(p: Person): Issue[] {
           : "Which country is this phone number in?",
         suggestion: suggestion ?? undefined,
       });
+    }
+    if (!(p.network || "").trim()) {
+      issues.push({ kind: "network", message: "Which mobile money network is this number on?" });
     }
     const meta = DIAL.find(([, c]) => c === (country || countryFromPhone(p.destination)));
     const d = digits(p.destination);
@@ -448,8 +469,23 @@ export function runProgress(run: Run): { total: number; paid: number; sending: n
   return { total, paid: completed, sending: processing, queued: pending, failed, pct: total ? Math.round((completed / total) * 100) : 0 };
 }
 
+/**
+ * The run's status as the user should see it. Once every row has settled the
+ * counts decide, so a status Mboka hasn't rolled up yet (or a word we don't
+ * know) never leaves a finished payment stuck on "Sending".
+ */
+export function runStatus(run: Run): string {
+  const { pending, processing, completed, failed } = run.counts;
+  const total = pending + processing + completed + failed;
+  if (total === 0 || pending + processing > 0) return run.status;
+  if (failed === 0) return "completed";
+  return completed === 0 ? "failed" : "partially_failed";
+}
+
 export function isRunActive(run: Run): boolean {
-  return run.status === "processing" || run.counts.pending + run.counts.processing > 0;
+  const { pending, processing, completed, failed } = run.counts;
+  if (pending + processing + completed + failed > 0) return pending + processing > 0;
+  return run.status === "processing";
 }
 
 /** Plain-language reason a payout failed. */

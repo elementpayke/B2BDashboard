@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import MbokaLogo from "@/components/brand/MbokaLogo";
-import { Amount } from "@/components/ui/Amount";
+import { Amount, formatAmount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -10,13 +10,16 @@ import { Input } from "@/components/ui/Input";
 import {
   applySameAmount,
   checkPerson,
+  countryFromPhone,
   destinationKind,
   emptyPerson,
   fixQueue,
   itemStatusView,
+  mobileNetworksFor,
   peopleFromCsv,
   runProgress,
   sampleCsv,
+  type Issue,
   type Person,
   type Run,
   type RunPreview,
@@ -24,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { clearDraft, saveDraft } from "./draft";
 import type { FundingSource } from "./sources";
+import { CurrencyMark, OperatorMark, SourceMark } from "./marks";
 import { useRun, useSendToMany } from "./usePayoutRuns";
 
 /** More fixes than this open the table instead of one-at-a-time. */
@@ -144,11 +148,18 @@ export default function SendToManyFlow({
     });
   };
 
+  // Each step opens at the top (the overlay keeps its scroll otherwise).
+  const shellRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    shellRef.current?.scrollTo?.({ top: 0 });
+  }, [step]);
+
   const stepNo = STEP_NO[step];
   const back: Partial<Record<Step, Step>> = { people: "add", fix: "people", table: "people", amount: "people", check: "amount" };
 
   return (
     <div
+      ref={shellRef}
       data-slot="send-to-many"
       role="dialog"
       aria-modal="true"
@@ -421,8 +432,11 @@ function PersonRow({ person, issues, onClick }: { person: Person; issues?: numbe
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-title font-bold leading-snug">{person.name || "No name"}</span>
-        <span className="block truncate text-body-lg text-muted-foreground">
-          {meta} · <span className="font-mono">{person.destination || "—"}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-body-lg text-muted-foreground">
+          {kind === "phone" ? <OperatorMark network={person.network} className="size-4" /> : null}
+          <span className="truncate">
+            {meta} · <span className="font-mono">{person.destination || "—"}</span>
+          </span>
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
@@ -533,8 +547,25 @@ function PeopleStep({
 
 const CHAIN_OPTIONS = ["Base", "Polygon", "Ethereum"];
 
-function IssueFields({ person, onUpdate }: { person: Person; onUpdate: (patch: Partial<Person>) => void }) {
-  const issues = checkPerson(person);
+/**
+ * Fields for what was wrong when this person opened (`initial`), so a field
+ * doesn't vanish the moment it becomes valid. Errors show only while the
+ * problem is still there.
+ */
+function IssueFields({
+  person,
+  initial,
+  onUpdate,
+}: {
+  person: Person;
+  initial: Issue[];
+  onUpdate: (patch: Partial<Person>) => void;
+}) {
+  const live = checkPerson(person);
+  const issues = initial
+    // Amount and currency share one pair of fields.
+    .filter((i) => !(i.kind === "currency" && initial.some((j) => j.kind === "amount")))
+    .map((i) => ({ ...i, message: live.find((l) => l.kind === i.kind)?.message }));
   return (
     <div className="flex flex-col gap-3">
       {issues.map((issue) => (
@@ -568,12 +599,27 @@ function IssueFields({ person, onUpdate }: { person: Person; onUpdate: (patch: P
                 </select>
               )}
             </Field>
+          ) : issue.kind === "network" ? (
+            <>
+              {mobileNetworksFor(person.country || countryFromPhone(person.destination) || "").length ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Common networks">
+                  {mobileNetworksFor(person.country || countryFromPhone(person.destination) || "").map((n) => (
+                    <Button key={n} variant="secondary" className="rounded-pill" onClick={() => onUpdate({ network: n })}>
+                      {n}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+              <Field label="Mobile money network" error={issue.message}>
+                <Input value={person.network} maxLength={64} onChange={(e) => onUpdate({ network: e.target.value })} />
+              </Field>
+            </>
           ) : issue.kind === "amount" || issue.kind === "currency" ? (
             <div className="grid grid-cols-3 gap-2">
-              <Field label="Amount" error={issue.kind === "amount" ? issue.message : undefined} className="col-span-2">
+              <Field label="Amount" error={live.find((l) => l.kind === "amount")?.message} className="col-span-2">
                 <Input inputMode="decimal" value={person.amount} onChange={(e) => onUpdate({ amount: e.target.value.replace(/[^\d.]/g, "") })} />
               </Field>
-              <Field label="Currency" error={issue.kind === "currency" ? issue.message : undefined}>
+              <Field label="Currency" error={live.find((l) => l.kind === "currency")?.message}>
                 <Input value={person.currency} maxLength={5} onChange={(e) => onUpdate({ currency: e.target.value.toUpperCase() })} />
               </Field>
             </div>
@@ -605,13 +651,14 @@ function FixStep({
   // drop them before they press "Save and next".
   const [ids] = React.useState(() => initialQueue.map((p) => p.id));
   const queue = ids.map((id) => people.find((p) => p.id === id)).filter((p): p is Person => Boolean(p));
+  const [initialIssues] = React.useState(() => new Map(initialQueue.map((p) => [p.id, checkPerson(p)])));
   const [skipped, setSkipped] = React.useState<string[]>([]);
   const current = queue.find((p) => !skipped.includes(p.id));
   React.useEffect(() => {
     if (!current) onDone();
   }, [current, onDone]);
   if (!current) return null;
-  const first = checkPerson(current)[0];
+  const first = (initialIssues.get(current.id) ?? checkPerson(current))[0];
   const position = queue.indexOf(current) + 1;
   return (
     <>
@@ -619,7 +666,7 @@ function FixStep({
         Fix {position} of {queue.length}
       </p>
       <Heading
-        title={first?.kind === "country" ? `Which country is ${current.name.split(" ")[0] || "this person"} in?` : first?.kind === "chain" ? "Which chain is this wallet on?" : `Fix ${current.name || "this person"}`}
+        title={first?.kind === "country" ? `Which country is ${current.name.split(" ")[0] || "this person"} in?` : first?.kind === "chain" ? "Which chain is this wallet on?" : first?.kind === "network" ? `Which network is ${current.name.split(" ")[0] || "this person"} on?` : `Fix ${current.name || "this person"}`}
         sub={
           <>
             {current.name || "No name"} · <span className="font-mono">{current.destination || "—"}</span>
@@ -627,7 +674,12 @@ function FixStep({
           </>
         }
       />
-      <IssueFields person={current} onUpdate={(patch) => onUpdate(current.id, patch)} />
+      <IssueFields
+        key={current.id}
+        person={current}
+        initial={initialIssues.get(current.id) ?? checkPerson(current)}
+        onUpdate={(patch) => onUpdate(current.id, patch)}
+      />
       <div className="flex flex-wrap justify-center gap-2.5">
         <Button variant="secondary" className="rounded-pill px-5" onClick={() => setSkipped((s) => [...s, current.id])}>
           Skip for now
@@ -692,11 +744,11 @@ function TableStep({
           const issues = checkPerson(p);
           return (
             <div key={p.id} className="flex flex-col gap-3 border-b border-border px-4 py-3 last:border-b-0">
-              <div className="grid grid-cols-1 gap-2 desktop:grid-cols-[1.4fr_1.6fr_0.6fr_0.9fr_0.6fr_auto] desktop:items-end">
-                <Field label="Name">
+              <div className="grid grid-cols-2 gap-2 desktop:grid-cols-[1.4fr_1.6fr_0.6fr_0.9fr_0.8fr_0.6fr_auto] desktop:items-end">
+                <Field label="Name" className="col-span-2 desktop:col-span-1">
                   <Input value={p.name} onChange={(e) => onUpdate(p.id, { name: e.target.value })} />
                 </Field>
-                <Field label="Phone or wallet">
+                <Field label="Phone or wallet" className="col-span-2 desktop:col-span-1">
                   <Input className="font-mono" value={p.destination} onChange={(e) => onUpdate(p.id, { destination: e.target.value })} />
                 </Field>
                 <Field label="Country">
@@ -705,18 +757,22 @@ function TableStep({
                 <Field label="Network or chain">
                   <Input value={p.network} onChange={(e) => onUpdate(p.id, { network: e.target.value })} />
                 </Field>
-                <Field label={`Amount${p.currency ? ` (${p.currency})` : ""}`}>
+                <Field label="Amount">
                   <Input inputMode="decimal" className="font-mono" value={p.amount} onChange={(e) => onUpdate(p.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
                 </Field>
-                <Button variant="ghost" size="icon" aria-label={`Remove ${p.name || "row"}`} onClick={() => onRemove(p.id)}>
-                  <span aria-hidden>×</span>
-                </Button>
-              </div>
-              {!p.currency ? (
-                <Field label="Currency they get">
+                <Field label="Currency">
                   <Input value={p.currency} maxLength={5} onChange={(e) => onUpdate(p.id, { currency: e.target.value.toUpperCase() })} />
                 </Field>
-              ) : null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="col-span-2 justify-self-start desktop:col-span-1 desktop:mb-1.5"
+                  aria-label={`Remove ${p.name || "this row"}`}
+                  onClick={() => onRemove(p.id)}
+                >
+                  <span aria-hidden>×</span> <span className="desktop:sr-only">Remove</span>
+                </Button>
+              </div>
               {issues.length ? (
                 <ul className="flex flex-col gap-0.5" aria-label={`${p.name || "Row"} issues`}>
                   {issues.map((i) => (
@@ -749,10 +805,13 @@ function SourcePicker({
   sources,
   source,
   onSource,
+  available,
 }: {
   sources: FundingSource[];
   source: FundingSource | null;
   onSource: (s: FundingSource) => void;
+  /** Mboka's balance from the latest preview, fresher than the dashboard's. */
+  available?: string | null;
 }) {
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<"stablecoin" | "fiat">(source?.kind ?? "stablecoin");
@@ -769,11 +828,12 @@ function SourcePicker({
         }}
         className="flex min-h-17 w-full cursor-pointer items-center gap-3 rounded-t-3xl bg-accent px-5 py-4 text-left outline-none focus-visible:shadow-focus"
       >
+        {source ? <SourceMark source={source} /> : null}
         <span className="min-w-0 flex-1">
           <span className="block font-display text-label font-bold uppercase tracking-overline text-accent-foreground">Pay from</span>
           <span className="block truncate text-title font-bold">
             {source ? source.label : "Choose an account"}{" "}
-            {source ? <Amount className="text-body font-normal text-muted-foreground" value={source.available} currency={source.currency} size="sm" /> : null}
+            {source ? <Amount className="text-body font-normal text-muted-foreground" value={available ?? source.available} currency={source.currency} size="sm" /> : null}
           </span>
         </span>
         <span className="inline-flex h-9 items-center gap-1 rounded-pill bg-primary px-3.5 font-display text-body font-semibold text-primary-foreground">
@@ -815,6 +875,7 @@ function SourcePicker({
                 source?.accountId === s.accountId && "bg-accent",
               )}
             >
+              <SourceMark source={s} />
               <span className="min-w-0 flex-1">
                 <span className="block text-title font-bold">
                   {s.label} {s.isDefault ? <Badge tone="neutral">Default</Badge> : null}
@@ -904,7 +965,12 @@ function AmountStep({
       ) : null}
 
       <section aria-label="Payment" className="rounded-3xl border border-border bg-card">
-        <SourcePicker sources={sources} source={source} onSource={onSource} />
+        <SourcePicker
+          sources={sources}
+          source={source}
+          onSource={onSource}
+          available={preview?.source && preview.source.accountId === source?.accountId ? preview.source.available : null}
+        />
         <div className="flex flex-col items-center gap-1.5 border-t border-border px-5 py-5 text-center">
           <span className="rounded-pill bg-accent px-2.5 py-1 font-display text-caption font-bold uppercase tracking-overline text-accent-foreground">
             You send <span aria-hidden>↗</span>
@@ -913,16 +979,17 @@ function AmountStep({
             <span className="text-body-lg text-muted-foreground" role="status">
               Working out the total…
             </span>
-          ) : totals ? (
+          ) : totals?.complete ? (
             <Amount value={totals.totalDebit} currency={totals.currency} size="hero" />
           ) : (
             <Amount value={null} currency={source?.currency ?? ""} size="hero" />
           )}
-          {totals ? (
+          {totals?.complete ? (
             <span className="text-body text-muted-foreground">
               Fees included: <Amount value={totals.totalFee} currency={totals.currency} size="sm" />
-              {totals.complete ? null : " · some rates aren’t available right now"}
             </span>
+          ) : totals && !pricing ? (
+            <span className="text-body text-muted-foreground">We can’t estimate the total right now. Each payout is priced when it’s sent.</span>
           ) : null}
         </div>
         <div className="flex flex-col gap-2.5 border-t border-border px-5 py-4">
@@ -932,6 +999,7 @@ function AmountStep({
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(receive).map(([c, v]) => (
               <div key={c} className="flex items-center gap-2 rounded-xl bg-muted px-3 py-2.5">
+                <CurrencyMark currency={c} />
                 <Amount value={v} currency={c} size="sm" className="text-link" />
               </div>
             ))}
@@ -1021,20 +1089,31 @@ function CheckStep({
   const excluded = leftOut + preview.errorCount;
   const currencies = Array.from(new Set(readyItems.map((i) => i.receiveCurrency || i.currency)));
   const needsAck = excluded > 0;
+  const complete = preview.totals.complete;
+  const sendLabel = complete
+    ? `Send ${formatAmount(preview.totals.totalDebit) ?? preview.totals.totalDebit} ${preview.totals.currency}`
+    : `Send to ${readyItems.length} ${readyItems.length === 1 ? "person" : "people"}`;
   return (
     <>
       <Heading title="Check and send" center />
       <section aria-label="Payment summary" className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div className="min-w-0">
-            <p className="text-dense text-muted-foreground">You send</p>
-            <Amount value={preview.totals.totalDebit} currency={preview.totals.currency} size="lg" />
-            <p className="truncate text-dense text-muted-foreground">from {source.label}</p>
+        <div className="flex flex-col gap-3 desktop:grid desktop:grid-cols-[1fr_auto_1fr] desktop:items-center desktop:gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+            <SourceMark source={source} />
+            <div className="min-w-0">
+              <p className="text-dense text-muted-foreground">You send</p>
+              {complete ? (
+                <Amount value={preview.totals.totalDebit} currency={preview.totals.currency} size="lg" />
+              ) : (
+                <Amount value={null} currency={preview.totals.currency} size="lg" />
+              )}
+              <p className="truncate text-dense text-muted-foreground">from {source.label}</p>
+            </div>
           </div>
-          <span aria-hidden className="text-muted-foreground">
+          <span aria-hidden className="hidden text-muted-foreground desktop:block">
             →
           </span>
-          <div className="min-w-0 text-right">
+          <div className="min-w-0 desktop:text-right">
             <p className="text-dense text-muted-foreground">{readyItems.length} people get</p>
             <p className="font-mono text-title font-medium text-link">{currencies.length} {currencies.length === 1 ? "currency" : "currencies"}</p>
             <p className="truncate text-dense text-muted-foreground">{currencies.join(" · ")}</p>
@@ -1042,26 +1121,36 @@ function CheckStep({
         </div>
         <dl className="divide-y divide-border border-t border-border">
           <Row label="Fees">
-            <Amount value={preview.totals.totalFee} currency={preview.totals.currency} size="sm" />
+            <Amount value={complete ? preview.totals.totalFee : null} currency={preview.totals.currency} size="sm" />
           </Row>
           {preview.label ? <Row label="Name">{preview.label}</Row> : null}
           {excluded ? <Row label="Left out">{excluded} people · kept in your draft</Row> : null}
           <Row label="Total debit" strong>
-            <Amount value={preview.totals.totalDebit} currency={preview.totals.currency} size="sm" />
+            <Amount value={complete ? preview.totals.totalDebit : null} currency={preview.totals.currency} size="sm" />
           </Row>
         </dl>
         <Button variant="secondary" className="rounded-xl" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           {open ? "Hide per-person breakdown" : "See per-person breakdown"}
         </Button>
         {open ? (
-          <div className="max-h-80 overflow-y-auto" aria-label="Per person">
+          <div className="max-h-80 overflow-y-auto" role="table" aria-label="Per person">
+            <div role="row" className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 pb-1.5 text-caption font-semibold text-muted-foreground">
+              <span role="columnheader">Person</span>
+              <span role="columnheader" className="text-right">Gets</span>
+              <span role="columnheader" className="text-right">Fee</span>
+            </div>
             {readyItems.map((i) => (
-              <div key={i.rowIndex} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-2 text-body">
-                <span className="truncate">
-                  {i.recipientName || i.recipientLabel} {i.destinationName ? <span className="text-muted-foreground">· {i.destinationName}</span> : null}
+              <div key={i.rowIndex} role="row" className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-2 text-body">
+                <span role="cell" className="flex min-w-0 items-center gap-1.5">
+                  <OperatorMark network={i.destinationName} className="size-4" />
+                  <span className="truncate">
+                    {i.recipientName || i.recipientLabel} {i.destinationName ? <span className="text-muted-foreground">· {i.destinationName}</span> : null}
+                  </span>
                 </span>
-                <Amount value={i.receiveAmount || i.amount} currency={i.receiveCurrency || i.currency} size="sm" />
-                <span className="text-muted-foreground">
+                <span role="cell" className="text-right">
+                  <Amount value={i.receiveAmount || i.amount} currency={i.receiveCurrency || i.currency} size="sm" />
+                </span>
+                <span role="cell" className="text-right text-muted-foreground">
                   <Amount value={i.fee} currency={preview.totals.currency} size="sm" />
                 </span>
               </div>
@@ -1081,7 +1170,7 @@ function CheckStep({
       {error ? <Notice tone="danger">{error} Trying again is safe: this payment won’t be sent twice.</Notice> : null}
       <div className="flex justify-center">
         <Button className="rounded-pill px-7" loading={sending} disabled={sending || (needsAck && !ack)} onClick={onSend}>
-          Send {preview.totals.totalDebit} {preview.totals.currency}
+          {sendLabel}
         </Button>
       </div>
     </>
@@ -1115,7 +1204,11 @@ function SendingStep({ run, label, onDone, onFollow }: { run: Run | null; label:
           <span className="text-caption text-muted-foreground">of {progress?.total ?? "—"} paid</span>
         </div>
         <h1 id="stm-title" className="font-display text-page font-bold tracking-display">
-          {done ? `All ${progress?.paid} people paid` : `Sending to ${progress?.total ?? "your"} people`}
+          {!done
+            ? `Sending to ${progress?.total ?? "your"} people`
+            : progress?.failed
+              ? `${progress.paid} of ${progress.total} paid · ${progress.failed} failed`
+              : `All ${progress?.paid} people paid`}
         </h1>
         <p className="text-lead text-muted-foreground">{label}</p>
       </div>
@@ -1158,7 +1251,13 @@ function SendingStep({ run, label, onDone, onFollow }: { run: Run | null; label:
           Follow every payout
         </Button>
       </div>
-      <p className="text-center text-body text-muted-foreground">You can close this. We keep sending and tell you if anyone needs attention.</p>
+      <p className="text-center text-body text-muted-foreground">
+        {!done
+          ? "You can close this. We keep sending and tell you if anyone needs attention."
+          : progress?.failed
+            ? "Open the payment to see why and send again to the people who failed."
+            : "Every payout went through. Receipts are on the payment."}
+      </p>
     </>
   );
 }
