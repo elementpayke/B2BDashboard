@@ -121,6 +121,33 @@ describe("SendToManyFlow", () => {
     expect(await screen.findByRole("heading", { name: "How much?" })).toBeTruthy();
   });
 
+  it("asks for a missing mobile money network with one-tap picks", async () => {
+    renderFlow({ initialPeople: [person({ name: "Musa Bello", network: "" })] });
+    fireEvent.click(screen.getByRole("button", { name: /1 person needs a fix/ }));
+    expect(screen.getByRole("heading", { name: "Which network is Musa on?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Airtel Money" }));
+    expect((screen.getByLabelText("Mobile money network") as HTMLInputElement).value).toBe("Airtel Money");
+    fireEvent.click(screen.getByRole("button", { name: "Save and next" }));
+    expect(await screen.findByRole("heading", { name: "How much?" })).toBeTruthy();
+  });
+
+  it("shows one amount + currency pair when both are missing", () => {
+    renderFlow({ initialPeople: [person({ amount: "", currency: "" })] });
+    fireEvent.click(screen.getByRole("button", { name: /1 person needs a fix/ }));
+    expect(screen.getAllByLabelText("Amount")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Currency")).toHaveLength(1);
+  });
+
+  it("keeps the table's currency field while you type", () => {
+    renderFlow();
+    fireEvent.click(screen.getByRole("button", { name: "Type them in" }));
+    const first = () => screen.getAllByLabelText("Currency")[0] as HTMLInputElement;
+    fireEvent.change(first(), { target: { value: "K" } });
+    fireEvent.change(first(), { target: { value: "KES" } });
+    expect(first().value).toBe("KES");
+    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(3);
+  });
+
   it(`opens the table when more than ${ONE_BY_ONE_LIMIT} people need fixing`, () => {
     const broken = Array.from({ length: ONE_BY_ONE_LIMIT + 1 }, (_, i) => person({ name: `P${i}`, amount: "" }));
     renderFlow({ initialPeople: [person(), ...broken] });
@@ -173,6 +200,42 @@ describe("SendToManyFlow", () => {
     expect(loadDraft("biz_1")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Follow every payout" }));
     expect(onFollow).toHaveBeenCalledWith(expect.objectContaining({ id: "77" }), STELLAR);
+  });
+
+  it("never shows 0 when Mboka can't price the total", async () => {
+    api.preview.mockResolvedValue({ ...PREVIEW, totals: { ...PREVIEW.totals, totalDebit: "0", totalFee: "0", complete: false, covered: null } });
+    renderFlow({ initialPeople: [person()] });
+    fireEvent.click(screen.getByRole("button", { name: "Continue with 1 person" }));
+    expect(await screen.findByText(/can’t estimate the total/)).toBeTruthy();
+    expect(screen.queryByText(/^0(\.00)?$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: "Send to 2 people" })).toBeTruthy();
+  });
+
+  it("formats the amount on the send button", async () => {
+    api.preview.mockResolvedValue({ ...PREVIEW, totals: { ...PREVIEW.totals, totalDebit: "10510.45", currency: "KES" } });
+    renderFlow({ initialPeople: [person()] });
+    fireEvent.click(screen.getByRole("button", { name: "Continue with 1 person" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: "Send 10,510.45 KES" })).toBeTruthy();
+  });
+
+  it("says who failed when sending finishes with failures", async () => {
+    api.preview.mockResolvedValue(PREVIEW);
+    const settled = {
+      ...RUN,
+      status: "partially_failed",
+      counts: { pending: 0, processing: 0, completed: 1, failed: 1 },
+      items: [RUN.items[0], { ...RUN.items[1], status: "failed" }],
+    };
+    api.confirm.mockResolvedValue(settled);
+    api.get.mockResolvedValue(settled);
+    renderFlow({ initialPeople: [person()] });
+    fireEvent.click(screen.getByRole("button", { name: "Continue with 1 person" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send 19.45 USDC" }));
+    expect(await screen.findByRole("heading", { name: "1 of 2 paid · 1 failed" })).toBeTruthy();
+    expect(screen.getByText(/send again to the people who failed/)).toBeTruthy();
   });
 
   it("keeps unsent people as a draft for this business", async () => {
