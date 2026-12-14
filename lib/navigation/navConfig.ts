@@ -1,10 +1,12 @@
+import { PAYOUT_RUNS_ENABLED } from "@/lib/config/stellarFeatures";
+
 export type DashboardScreen =
   | "home"
   | "wallets"
   | "accountDetail"
   | "transactions"
-  | "invoices"
   | "payouts"
+  | "invoices"
   | "reports"
   | "cards"
   | "verification"

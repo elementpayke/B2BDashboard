@@ -185,6 +185,13 @@ export function normalizeCardTransaction(raw: unknown): CardTransaction | null {
   };
 }
 
+/**
+ * Most rows kept in memory for one account. The fetch asks for 50; live SSE
+ * rows and polls merge on top, so without a cap the cached list only grows
+ * while a tab stays open.
+ */
+export const CARD_TRANSACTIONS_MAX_ROWS = 200;
+
 export function mergeCardTransactionList(
   current: CardTransactionList | undefined,
   next: CardTransaction,
@@ -194,7 +201,9 @@ export function mergeCardTransactionList(
     ...(current?.transactions ?? []).filter(
       (row) => row.transaction_id !== next.transaction_id,
     ),
-  ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  ]
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, CARD_TRANSACTIONS_MAX_ROWS);
 
   return {
     entity_id: next.entity_id ?? current?.entity_id,
@@ -228,9 +237,9 @@ export function reconcileCardTransactionList(
       String(row.created_at).localeCompare(String(existing.created_at)) >= 0;
     byId.set(row.transaction_id, liveNewer ? { ...existing, ...row } : { ...row, ...existing });
   }
-  const transactions = Array.from(byId.values()).sort((a, b) =>
-    String(b.created_at).localeCompare(String(a.created_at)),
-  );
+  const transactions = Array.from(byId.values())
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, CARD_TRANSACTIONS_MAX_ROWS);
   return {
     entity_id: fetched.entity_id ?? live.entity_id,
     account_id: fetched.account_id || live.account_id,
