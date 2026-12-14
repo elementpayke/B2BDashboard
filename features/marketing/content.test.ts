@@ -35,7 +35,11 @@ describe("public page content", () => {
   });
 
   it("never names a currency Mboka doesn't issue account details in", () => {
-    expect(ACCOUNT_CURRENCIES.map((a) => a.code).sort()).toEqual(["CAD", "EUR", "GBP", "USD"]);
+    // Must match the rails Mboka provisions local bank details for
+    // (Mboka-Backend app/services/deposit_accounts/supported_rails.py) plus USD and EUR.
+    expect(ACCOUNT_CURRENCIES.map((a) => a.code).sort()).toEqual([
+      "AED", "CAD", "EUR", "GBP", "GHS", "KES", "MXN", "NGN", "USD",
+    ]);
   });
 
   it("keeps quick answers short enough to be quoted whole", () => {
@@ -75,8 +79,8 @@ describe("llms.txt", () => {
   it("lists every public page and live payout pages", () => {
     const txt = buildLlmsTxt([KENYA]);
     expect(txt.startsWith("# Mboka\n\n> ")).toBe(true);
-    for (const path of PAGE_PATHS) expect(txt).toContain(path === "/" ? "https://mboka.finance)" : `https://mboka.finance${path})`);
-    expect(txt).toContain("https://mboka.finance/payouts/kenya");
+    for (const path of PAGE_PATHS) expect(txt).toContain(path === "/" ? "https://www.mboka.finance)" : `https://www.mboka.finance${path})`);
+    expect(txt).toContain("https://www.mboka.finance/payouts/kenya");
   });
 
   it("says coverage is unavailable instead of inventing countries", () => {

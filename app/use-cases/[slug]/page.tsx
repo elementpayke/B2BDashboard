@@ -5,7 +5,7 @@ import { JsonLd } from "@/features/marketing/JsonLd";
 import { MarketingShell } from "@/features/marketing/MarketingShell";
 import { LinkGrid, PageIntro, Section } from "@/features/marketing/PageParts";
 import { USE_CASES, findUseCase } from "@/features/marketing/content/useCases";
-import { breadcrumbJsonLd } from "@/features/marketing/jsonLd";
+import { breadcrumbJsonLd, howToJsonLd } from "@/features/marketing/jsonLd";
 
 // Explicit instead of Next's generated global `PageProps`, which only exists
 // after `next dev`/`next build`/`next typegen` (CI typechecks without it).
@@ -42,7 +42,17 @@ export default async function UseCasePage({ params }: Props) {
 
   return (
     <MarketingShell>
-      <JsonLd data={breadcrumbJsonLd(crumbs)} />
+      <JsonLd
+        data={[
+          breadcrumbJsonLd(crumbs),
+          howToJsonLd({
+            name: useCase.seo?.title ?? useCase.title,
+            description: useCase.quickAnswer,
+            path: `/use-cases/${useCase.slug}`,
+            steps: useCase.steps,
+          }),
+        ]}
+      />
       <PageIntro crumbs={crumbs} eyebrow="Use case" title={useCase.title} quickAnswer={useCase.quickAnswer} intro={useCase.description} />
       <Section title="How it works">
         <ol className="grid list-none gap-4 p-0 desktop:grid-cols-3">

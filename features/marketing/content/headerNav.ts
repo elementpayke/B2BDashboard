@@ -32,8 +32,6 @@ export const HEADER_MENUS: HeaderMenu[] = [
           { label: "Importers and exporters", description: "Suppliers abroad, buyers abroad", href: "/for-importers-and-exporters" },
           { label: "Agencies and ad spenders", description: "A card per client", href: "/for-agencies-and-ad-spenders" },
           { label: "NGOs and aid", description: "Grants in, field payments out", href: "/for-ngos-and-aid" },
-          { label: "Fintechs and wallets", description: "Cash-out and off-ramps", href: "/for-fintechs-and-wallets" },
-          { label: "Remittance companies", description: "Last-mile delivery", href: "/for-remittance-companies" },
           { label: "All solutions", description: "13 customer groups", href: "/payments" },
         ],
       },
@@ -44,7 +42,7 @@ export const HEADER_MENUS: HeaderMenu[] = [
     groups: [
       {
         links: [
-          { label: "Cross-border payments", description: "In and out of Africa", href: "/cross-border-payments" },
+          { label: "Cross-border payments", description: "In and out of emerging markets", href: "/cross-border-payments" },
           { label: "Business accounts", description: "30 currencies in your name", href: "/business-accounts" },
           { label: "Accounts by country", description: "Israel, UK, UAE, Japan and 26 more", href: "/business-accounts-by-country" },
           { label: "Payments", description: "Payouts and collections", href: "/payments" },
@@ -61,6 +59,7 @@ export const HEADER_MENUS: HeaderMenu[] = [
       {
         links: [
           { label: "Blog and guides", description: "For finance teams", href: "/blog" },
+          { label: "Compare", description: "Mboka vs the alternatives", href: "/compare" },
           { label: "Help centre", description: "Common questions", href: "/help" },
           { label: "About", description: "Mboka and ElementPay", href: "/about" },
           { label: "Security", description: "How funds are protected", href: "/security-and-compliance" },
@@ -72,3 +71,4 @@ export const HEADER_MENUS: HeaderMenu[] = [
 
 export const HEADER_LOGIN_HREF = "/login";
 export const HEADER_TALK_HREF = "/contact";
+export { SIGNUP_PATH as HEADER_SIGNUP_HREF } from "../site";
