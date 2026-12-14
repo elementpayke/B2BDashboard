@@ -10,11 +10,26 @@ export const SITE_NAME = "Mboka";
 export const ELEMENTPAY_URL = "https://www.elementpay.net";
 
 /**
+ * Other names people search for us by. "Mboka" alone is also a common
+ * Lingala word (and songs, towns), so these give search and AI engines a
+ * phrase that only means this product.
+ */
+export const SITE_ALTERNATE_NAMES = ["Mboka by ElementPay", "Mboka Finance", "Mboka business account"];
+
+/**
+ * Official profiles that are ours (schema.org `sameAs`). They tie the brand
+ * to one entity for Google's Knowledge Graph and AI answer engines. Add only
+ * live URLs we control (LinkedIn, X, Crunchbase, app store, Wikidata).
+ * Empty → `sameAs` is omitted.
+ */
+export const SITE_SAME_AS: string[] = [];
+
+/**
  * Date the public marketing copy was last reviewed. Drives sitemap
  * `lastModified` and the "Updated" label — bump it when the copy changes,
  * so crawlers aren't told every page changed on every request.
  */
-export const CONTENT_UPDATED = "2026-12-05";
+export const CONTENT_UPDATED = "2026-12-14";
 
 export const SIGNUP_PATH = "/signup";
 

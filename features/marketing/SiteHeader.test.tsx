@@ -22,10 +22,17 @@ describe("SiteHeader", () => {
     );
   });
 
-  it("has Login, Talk to us and a labelled mobile menu", () => {
+  it("has Log in, Talk to us, Open an account and a labelled mobile menu", () => {
     render(<SiteHeader />);
-    expect(screen.getAllByRole("link", { name: "Login" })[0]).toHaveAttribute("href", "/login");
-    expect(screen.getByRole("link", { name: "Talk to us" })).toHaveAttribute("href", "/contact");
+    for (const link of screen.getAllByRole("link", { name: "Log in" })) {
+      expect(link).toHaveAttribute("href", "/login");
+    }
+    for (const link of screen.getAllByRole("link", { name: "Talk to us" })) {
+      expect(link).toHaveAttribute("href", "/contact");
+    }
+    for (const link of screen.getAllByRole("link", { name: "Open an account" })) {
+      expect(link).toHaveAttribute("href", "/signup");
+    }
     expect(screen.getByRole("navigation", { name: "Mobile" })).toBeInTheDocument();
   });
 
