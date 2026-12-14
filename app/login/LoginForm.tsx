@@ -10,10 +10,6 @@ import { mfaApi } from "@/lib/services/mfa";
 import { ApiRequestError } from "@/lib/apiClient";
 import { stashVerifyEmail } from "@/lib/auth/verifyHandoff";
 import {
-  authPageStyle,
-  authCardStyle,
-  authTitleStyle,
-  authSubtitleStyle,
   authLabelStyle,
   authInputStyle,
   authInputErrorStyle,
@@ -26,7 +22,7 @@ import {
   authFieldRowStyle,
   AUTH_MUTED,
 } from "@/components/auth/authStyles";
-import AuthBrand from "@/components/brand/AuthBrand";
+import { AuthCard, AuthFormCard, AuthHeader, AuthShell } from "@/features/auth/AuthShell";
 import Turnstile from "@/components/auth/Turnstile";
 import OtpInput from "@/components/auth/OtpInput";
 
@@ -92,8 +88,8 @@ function loginErrorMessage(err: unknown): string {
 
 export function LoginFormFallback() {
   return (
-    <div style={authPageStyle}>
-      <div style={authCardStyle} aria-busy="true" aria-label="Loading sign in">
+    <AuthShell slot="login-screen">
+      <AuthCard aria-busy="true" aria-label="Loading sign in">
         <AuthChrome />
         <div style={authFieldRowStyle}>
           <span style={authLabelStyle}>Work email</span>
@@ -104,20 +100,16 @@ export function LoginFormFallback() {
           <div style={{ ...authInputStyle, opacity: 0.55 }} aria-hidden />
         </div>
         <button type="button" style={authButtonStateStyle(true)} disabled>
-          Sign in
+          Log in
         </button>
-      </div>
-    </div>
+      </AuthCard>
+    </AuthShell>
   );
 }
 
 function AuthChrome() {
   return (
-    <header>
-      <AuthBrand />
-      <h1 style={authTitleStyle}>Sign in to your business</h1>
-      <p style={authSubtitleStyle}>Access your Mboka dashboard with your work email.</p>
-    </header>
+    <AuthHeader title="Log in to your business" subtitle="Access your Mboka dashboard with your work email." />
   );
 }
 
@@ -218,17 +210,16 @@ export default function LoginForm() {
 
   if (mfaChallenge) {
     return (
-      <div style={authPageStyle}>
-        <form style={authCardStyle} onSubmit={onSubmitMfaCode} aria-busy={mfaSubmitting}>
-          <header>
-            <AuthBrand />
-            <h1 style={authTitleStyle}>Enter your verification code</h1>
-            <p style={authSubtitleStyle}>
-              {useBackupCode
+      <AuthShell slot="login-screen">
+        <AuthFormCard onSubmit={onSubmitMfaCode} aria-busy={mfaSubmitting}>
+          <AuthHeader
+            title="Enter your verification code"
+            subtitle={
+              useBackupCode
                 ? "Enter one of your saved backup codes."
-                : "Enter the 6-digit code from your authenticator app."}
-            </p>
-          </header>
+                : "Enter the 6-digit code from your authenticator app."
+            }
+          />
 
           {mfaError ? (
             <div role="alert" style={authErrorStyle}>
@@ -308,14 +299,14 @@ export default function LoginForm() {
           >
             {useBackupCode ? "Use my authenticator app instead" : "Use a backup code instead"}
           </button>
-        </form>
-      </div>
+        </AuthFormCard>
+      </AuthShell>
     );
   }
 
   return (
-    <div style={authPageStyle}>
-      <form style={authCardStyle} onSubmit={onSubmit} aria-busy={submitting}>
+    <AuthShell slot="login-screen">
+      <AuthFormCard onSubmit={onSubmit} aria-busy={submitting}>
         <AuthChrome />
 
         {error ? (
@@ -435,7 +426,7 @@ export default function LoginForm() {
           style={authButtonStateStyle(submitting || turnstileBlocked)}
           disabled={submitting || turnstileBlocked}
         >
-          {submitting ? "Signing in…" : "Sign in"}
+          {submitting ? "Logging in…" : "Log in"}
         </button>
 
         {submitting ? (
@@ -450,7 +441,7 @@ export default function LoginForm() {
             Sign up
           </Link>
         </p>
-      </form>
-    </div>
+      </AuthFormCard>
+    </AuthShell>
   );
 }
