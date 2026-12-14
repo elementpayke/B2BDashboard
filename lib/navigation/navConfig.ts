@@ -1,8 +1,11 @@
+import { PAYOUT_RUNS_ENABLED } from "@/lib/config/stellarFeatures";
+
 export type DashboardScreen =
   | "home"
   | "wallets"
   | "accountDetail"
   | "transactions"
+  | "payouts"
   | "invoices"
   | "reports"
   | "cards"
@@ -29,6 +32,9 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
     group: "Money",
     mobilePrimary: true,
   },
+  ...(PAYOUT_RUNS_ENABLED
+    ? [{ key: "payouts", label: "Payouts", icon: "⇉", group: "Money" } satisfies NavigationItem]
+    : []),
   { key: "invoices", label: "Invoices", icon: "▤", group: "Commerce" },
   { key: "reports", label: "Reports", icon: "↗", group: "Insights" },
   { key: "verification", label: "Verification", icon: "✓", group: "Workspace" },

@@ -170,6 +170,11 @@ export type SendFlowProps = {
    * rewritten to +254… for the API). Shown on the status screen and receipt. */
   sendRecipientTyped?: string;
   setSendRecipient:(e: React.ChangeEvent<HTMLInputElement>) => void;
+  /** Set the recipient directly (the mobile-money PhoneInput hands back E.164). */
+  setSendRecipientValue?: (value: string) => void;
+  /** Corridor calling code, digits only ("237"), for mobile-money rails. Fixes the
+   * number's country code and enables on-entry validation. */
+  sendDialCode?: string;
   /** When mobile money — rewrite local 07… to +254… (E.164) on blur. */
   normalizeSendRecipientPhone?: (e?: React.FocusEvent<HTMLInputElement>) => void;
   sendRecipientPlaceholder: string;

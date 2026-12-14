@@ -21,9 +21,12 @@ import { formatAmount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import ChoicePicker from "@/components/ui/ChoicePicker";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { BANK_SEARCH_THRESHOLD } from "@/lib/hooks/depositFlowHelpers";
+import { toE164 } from "@/lib/services/orders";
+import { mobileNumberError, nationalPart } from "@/lib/services/phone";
 import { cn } from "@/lib/utils";
 import BankDetails from "./BankDetails";
 import DepositStatus from "./DepositStatus";
@@ -231,7 +234,12 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
 
   const intoLabel = interacAccount?.label || fiatAccount?.label || p.walletLabel || "account";
   const payText = money(p.amount, p.currency);
-  const payerText = isBank ? p.phone.trim() : `${p.dialCode} ${p.phone.trim()}`.trim();
+  const payerText =
+    isBank || !p.dialCode
+      ? p.phone.trim()
+      : `+${p.dialCode} ${nationalPart(toE164(p.phone, p.dialCode), p.dialCode)}`;
+  // Country code is fixed by the corridor; check the number as it's typed.
+  const phoneError = !isBank && p.dialCode ? mobileNumberError(p.phone, p.dialCode) : null;
   const expired = useExpired(p.stepIs3 ? p.quoteExpiresAt : null);
 
   const intoChip = !locked ? (
@@ -354,7 +362,8 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
       </>
     );
   } else if (screen === "amount") {
-    const ready = Boolean(p.phone.trim() && p.amount.trim()) && !p.limitError && !p.quoteLoading;
+    const ready =
+      Boolean(p.phone.trim() && p.amount.trim()) && !phoneError && !p.limitError && !p.quoteLoading;
     body = (
       <>
         <StepHeading
@@ -370,25 +379,31 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
           }
         />
         <section aria-label="Amount and payer" className="flex flex-col gap-5 rounded-3xl border border-border bg-card p-5">
-          <Field label={p.payerLabel} hint={isBank ? undefined : "The prompt goes to this phone. It doesn’t have to be yours."}>
+          <Field
+            label={p.payerLabel}
+            error={phoneError || undefined}
+            hint={isBank ? undefined : "The prompt goes to this phone. It doesn’t have to be yours."}
+          >
             {(a11y) =>
-              isBank ? (
-                <Input {...a11y} className="h-14" value={p.phone} onChange={p.setPhone} placeholder={p.payerPlaceholder} autoComplete="off" />
+              !isBank && p.dialCode && p.setPhoneValue ? (
+                <PhoneInput
+                  {...a11y}
+                  className="h-14"
+                  dialCode={p.dialCode}
+                  value={p.phone}
+                  onValueChange={p.setPhoneValue}
+                  placeholder={p.payerPlaceholder}
+                />
               ) : (
-                <div className="flex h-14 items-center overflow-hidden rounded-md border border-input bg-input-background focus-within:shadow-focus">
-                  <span className="flex h-full items-center border-r border-border px-3.5 font-mono text-lead text-muted-foreground">
-                    {p.dialCode}
-                  </span>
-                  <input
-                    {...a11y}
-                    className="h-full min-w-0 flex-1 border-0 bg-transparent px-3.5 font-mono text-title text-foreground outline-none"
-                    value={p.phone}
-                    onChange={p.setPhone}
-                    placeholder={p.payerPlaceholder}
-                    inputMode="tel"
-                    autoComplete="tel"
-                  />
-                </div>
+                <Input
+                  {...a11y}
+                  className="h-14"
+                  value={p.phone}
+                  onChange={p.setPhone}
+                  placeholder={p.payerPlaceholder}
+                  inputMode={isBank ? undefined : "tel"}
+                  autoComplete="off"
+                />
               )
             }
           </Field>

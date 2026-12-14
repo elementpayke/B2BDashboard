@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/Button";
 import ChoicePicker from "@/components/ui/ChoicePicker";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { mobileMoneyDisplayLabel } from "@/lib/services/mobileMoneyBrands";
+import { mobileNumberError } from "@/lib/services/phone";
 import { cn } from "@/lib/utils";
 import InteracSend from "./InteracSend";
 import SendReceipt from "./SendReceipt";
@@ -229,6 +231,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     picked.provider || (p.sendIsCrypto ? chains.length === 1 : providers.length <= 1);
 
   const isPhone = /phone|mobile/i.test(p.sendRecipientLabel || "");
+  // Mobile money: the country code is fixed by the corridor, so collect it for
+  // the user and check the number as they type — not at the quote step.
+  const dialCode = !p.sendIsCrypto && p.sendIsMobileRail ? p.sendDialCode : undefined;
+  const phoneError = dialCode ? mobileNumberError(p.sendRecipient, dialCode) : null;
+  const recipientError = p.sendRecipientError || phoneError;
   const extraFields = p.sendExtraFields || [];
   const renderExtraField = (f: (typeof extraFields)[number]) => (
     <Field key={f.key} label={f.label} error={f.error || undefined}>
@@ -245,7 +252,7 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const accountReady =
     Boolean(p.sendRecipient.trim()) &&
     (p.sendIsCrypto || Boolean(p.sendRecipientName.trim())) &&
-    !p.sendRecipientError &&
+    !recipientError &&
     extraFields.every((f) => Boolean(f.value.trim()) && !f.error);
   const amountReady =
     accountReady &&
@@ -943,15 +950,27 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
         {extraFields.filter((f) => f.lead).map(renderExtraField)}
         <Field
           label={p.sendIsCrypto ? "Wallet address" : p.sendRecipientLabel || "Account number"}
-          error={p.sendRecipientError || undefined}
+          error={recipientError || undefined}
           hint={
             p.sendIsCrypto
               ? `Check it accepts ${p.sendAssetCode} on ${p.sendChainLabel}.`
-              : isPhone
-                ? "Local numbers like 07… switch to international format when you leave the field."
-                : "Check the number with the recipient."
+              : dialCode
+                ? "Type the number without the country code — a leading 0 is dropped."
+                : isPhone
+                  ? "Local numbers like 07… switch to international format when you leave the field."
+                  : "Check the number with the recipient."
           }
         >
+          {dialCode && p.setSendRecipientValue ? (
+            <PhoneInput
+              className="h-14"
+              dialCode={dialCode}
+              value={p.sendRecipient}
+              onValueChange={p.setSendRecipientValue}
+              placeholder={p.sendRecipientPlaceholder}
+              spellCheck={false}
+            />
+          ) : (
           <Input
             mono
             className="h-14"
@@ -963,6 +982,7 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             spellCheck={false}
             inputMode={isPhone ? "tel" : undefined}
           />
+          )}
         </Field>
         <Field
           label={
@@ -1035,6 +1055,14 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             </>
           }
         />
+        {phoneError ? (
+          <Notice tone="danger">
+            <p>The recipient’s number needs fixing: {phoneError}</p>
+            <Button variant="link" onClick={() => go("account")}>
+              Edit number
+            </Button>
+          </Notice>
+        ) : null}
         {routes.length > 1 && current ? (
           <ChoicePicker
             id="send-route"

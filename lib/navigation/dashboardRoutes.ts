@@ -14,6 +14,7 @@ export const DASHBOARD_ROUTES = {
   wallets: "/dashboard/accounts",
   cards: "/dashboard/cards",
   transactions: "/dashboard/transactions",
+  payouts: "/dashboard/payouts",
   invoices: "/dashboard/invoices",
   reports: "/dashboard/reports",
   verification: "/dashboard/verification",

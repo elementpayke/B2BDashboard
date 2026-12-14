@@ -26,6 +26,15 @@ export const STELLAR_BULK_PAYOUTS_ENABLED = true;
  */
 export const MIXED_RAIL_BULK_PAYOUTS_ENABLED = false;
 
+/**
+ * Redesigned batch payouts ("payout runs", features/payouts): a Payouts screen
+ * with a run builder, run tracking and export. Replaces the Bulk modal when on.
+ * Uses /v1/payouts/batches/* (Mboka-Backend app/routes/payout_batches.py), so
+ * only enable it on environments whose Mboka serves those routes.
+ * Set NEXT_PUBLIC_PAYOUT_RUNS=1 to turn it on.
+ */
+export const PAYOUT_RUNS_ENABLED = process.env.NEXT_PUBLIC_PAYOUT_RUNS === "1";
+
 export function isStellarNetworkKey(network: string | null | undefined): boolean {
   return STELLAR_NETWORK_KEYS.has((network || "").trim().toUpperCase());
 }

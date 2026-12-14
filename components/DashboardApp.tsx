@@ -107,6 +107,7 @@ import {
   isQuoteAlreadyAcceptedError,
   newIdempotencyKey,
 } from "@/lib/services/orders";
+import { exampleMobileNumber } from "@/lib/services/phone";
 import {
   accountSendsApi,
   buildAccountSendResultSummary,
@@ -392,9 +393,12 @@ import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
+import PayoutsScreen from "@/features/payouts/PayoutsScreen";
+import { EmptyState } from "@/components/ui/EmptyState";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
   MIXED_RAIL_BULK_PAYOUTS_ENABLED,
+  PAYOUT_RUNS_ENABLED,
   SHOW_STELLAR_LIQUIDITY_PANEL,
   STELLAR_BULK_PAYOUTS_ENABLED,
   isAllowlistedStellarStable,
@@ -2718,6 +2722,7 @@ export default function DashboardApp(props: Props = {}) {
   // sendRecipientTyped keeps the account exactly as entered; sendRecipient may
   // be rewritten to E.164 for the API, but receipts show what the user typed.
   const setSendRecipient = (e) => setState({ sendRecipient: e.target.value, sendRecipientTyped: e.target.value });
+  const setSendRecipientValue = (value: string) => setState({ sendRecipient: value, sendRecipientTyped: value });
   const setSendRecipientName = (e) => setState({ sendRecipientName: e.target.value });
   const setSendMemo = (e) => setState({ sendMemo: e.target.value });
   // Blocks typing past whichever cap is known (corridor max, wallet balance —
@@ -2992,6 +2997,7 @@ export default function DashboardApp(props: Props = {}) {
   const selectDepositMethod = (railIdx: number, providerIdx: number, providerName: string) => () =>
     setState({ depositRailIdx: railIdx, depositProviderIdx: providerIdx, depositProviderName: providerName, depositQuote: null, depositQuoteError: "" });
   const setDepositPhone = (e) => setState({ depositPhone: e.target.value });
+  const setDepositPhoneValue = (value: string) => setState({ depositPhone: value });
   const setDepositAmount = (e) => setState({ depositAmount: e.target.value });
   const setDepositAmountLock = (lock: "local" | "crypto") =>
     setState({ depositAmountLock: lock, depositQuoteError: "", depositQuote: null });
@@ -4731,6 +4737,7 @@ export default function DashboardApp(props: Props = {}) {
   const isTransactions = s.screen === "transactions";
   const isInvoices = s.screen === "invoices";
   const isReports = s.screen === "reports";
+  const isPayouts = s.screen === "payouts";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
   const isDeveloper = s.screen === "developer";
@@ -4817,9 +4824,11 @@ export default function DashboardApp(props: Props = {}) {
   const bulkPayoutSourceAccounts = stablecoinAccountsList.filter(
     (account) => isReadyStatus(account.status) && toPartnerNetwork(account.network) === "Stellar",
   );
+  // Redesigned payout runs replace the Bulk modal with a full Payouts screen.
+  const openBulkPayouts = PAYOUT_RUNS_ENABLED ? guardScreenNav("payouts") : guardMoneyModal("bulk");
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
-        { label: "Bulk payout", icon: "⇉", desc: (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: guardMoneyModal("bulk"), iconBg: "var(--ink-panel)", iconColor: "#fff" },
+        { label: "Bulk payout", icon: "⇉", desc: (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
         { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardScreenNav("wallets"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
@@ -5505,7 +5514,7 @@ export default function DashboardApp(props: Props = {}) {
     s.sendGroup === "crypto"
       ? sendCryptoRecipientPlaceholder(s.sendChain)
       : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
-        ? `+${sendCountry.dialCode}712345678`
+        ? exampleMobileNumber(sendCountry.dialCode).slice(sendCountry.dialCode.length + 1)
         : sendRail.placeholder;
   // USDC + USDT chips and Base/Polygon/Stellar chains come from live sendable
   // wallets (bootstrap + /entities accounts) — never mock Ethereum/Solana.
@@ -5632,7 +5641,7 @@ export default function DashboardApp(props: Props = {}) {
     ? mobileMoneyDisplayLabel(depositProvider) || channelLabelForRail(depositRail.type)
     : channelLabelForRail(depositRail.type);
   const depositOperator = depositChannelLabel;
-  const depositMobileCode = depositCountry.code;
+  const depositMobileCode = depositCountry.dialCode || "";
   const depositBankArrival = depositRail.arrival;
   const depositPaymentInstructionRows = s.depositAccept
     ? buildPaymentInstructionRows(s.depositAccept.payment_instructions).map((row) => ({
@@ -6046,7 +6055,12 @@ export default function DashboardApp(props: Props = {}) {
   const depositPayerLabel = depositIsMobileRail
     ? "Your mobile number"
     : "Bank account you'll send funds from";
-  const depositPayerPlaceholder = depositIsMobileRail ? "712 345 678" : depositRail.placeholder;
+  const depositPayerPlaceholder =
+    depositIsMobileRail && depositCountry.dialCode
+      ? exampleMobileNumber(depositCountry.dialCode).slice(depositCountry.dialCode.length + 1)
+      : depositIsMobileRail
+        ? "712 345 678"
+        : depositRail.placeholder;
   const depositQuote = s.depositQuote;
   const depositQuoteLoading = s.depositQuoteLoading;
   const depositQuoteError = s.depositQuoteError;
@@ -6774,6 +6788,18 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 </>) : null}
 
+{(isPayouts) ? (
+<div data-screen-label="Payouts">
+{!PAYOUT_RUNS_ENABLED ? (
+<EmptyState title="Payouts aren’t switched on here yet" description="Use Bulk payout from Home to pay many people at once." />
+) : kybStatus !== undefined && !kybApproved ? (
+<EmptyState title="Finish verification to send payouts" description="Payout runs open once your business is verified." />
+) : (
+<PayoutsScreen sourceAccounts={bulkPayoutSourceAccounts} scopeId={businessId} />
+)}
+</div>
+) : null}
+
 {(isVerification) ? (<>
 <VerificationScreen
   status={kybStatus}
@@ -7041,7 +7067,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   onClose={closeMore}
   onNavigate={navigateToScreen}
   onOpenHelp={() => openHelp()}
-  onOpenBulk={guardMoneyModal("bulk")}
+  onOpenBulk={openBulkPayouts}
   bulkEnabled={MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED}
   onOpenTopUp={guardMoneyModal("deposit")}
   onToggleTheme={toggleTheme}
@@ -7193,6 +7219,8 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   sendRecipientTyped={s.sendRecipientTyped}
   setSendRecipient={setSendRecipient}
   normalizeSendRecipientPhone={normalizeSendRecipientPhone}
+  setSendRecipientValue={setSendRecipientValue}
+  sendDialCode={sendIsCountry ? sendCountry.dialCode : undefined}
   sendRecipientPlaceholder={sendRecipientPlaceholder}
   sendMemo={s.sendMemo}
   setSendMemo={setSendMemo}
@@ -7408,6 +7436,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   dialCode={depositMobileCode}
   phone={s.depositPhone}
   setPhone={setDepositPhone}
+  setPhoneValue={setDepositPhoneValue}
   amount={s.depositAmount}
   setAmount={setDepositAmount}
   amountLock={s.depositAmountLock === "crypto" ? "crypto" : "local"}

@@ -141,9 +141,12 @@ export type DepositFlowProps = {
   /* Amount (mobile money / bank) */
   payerLabel: string;
   payerPlaceholder: string;
+  /** Corridor calling code, digits only ("254"). Empty when unknown. */
   dialCode: string;
   phone: string;
   setPhone: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  /** Mobile money: set the payer number directly (PhoneInput hands back E.164). */
+  setPhoneValue?: (value: string) => void;
   amount: string;
   setAmount: (e: React.ChangeEvent<HTMLInputElement>) => void;
   /**
