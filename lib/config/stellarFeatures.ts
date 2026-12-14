@@ -27,11 +27,24 @@ export const STELLAR_BULK_PAYOUTS_ENABLED = true;
 export const MIXED_RAIL_BULK_PAYOUTS_ENABLED = false;
 
 /**
+ * Send to many (features/payouts): pay a payroll file or a list of people the
+ * way Send pays one, from any ready account (USDC · Stellar by default, USDT
+ * on Base/Polygon, fiat). Replaces the Bulk modal with a Payouts screen.
+ * Needs Mboka's v2 payout-batch routes (preview with prices, exports,
+ * receipts). Set NEXT_PUBLIC_SEND_TO_MANY=1 to turn it on.
+ */
+export const SEND_TO_MANY_ENABLED = process.env.NEXT_PUBLIC_SEND_TO_MANY === "1";
+
+/**
  * Redesigned batch payouts ("payout runs", features/payouts): a Payouts screen
  * with a run builder, run tracking and export. Replaces the Bulk modal when on.
  * Uses /v1/payouts/batches/* (Mboka-Backend app/routes/payout_batches.py), so
  * only enable it on environments whose Mboka serves those routes.
  * Set NEXT_PUBLIC_PAYOUT_RUNS=1 to turn it on.
+ *
+ * Superseded by send to many (SEND_TO_MANY_ENABLED), which now owns the
+ * Payouts screen and nav item. The run builder code (RunBuilder, RunsList,
+ * lib/services/payoutRuns) is kept but no longer mounted.
  */
 export const PAYOUT_RUNS_ENABLED = process.env.NEXT_PUBLIC_PAYOUT_RUNS === "1";
 

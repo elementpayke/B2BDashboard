@@ -13,6 +13,8 @@ export type DashboardScreen =
   | "team"
   | "developer";
 
+import { SEND_TO_MANY_ENABLED } from "@/lib/config/stellarFeatures";
+
 export type NavigationItem = {
   key: Exclude<DashboardScreen, "accountDetail">;
   label: string;
@@ -32,7 +34,7 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
     group: "Money",
     mobilePrimary: true,
   },
-  ...(PAYOUT_RUNS_ENABLED
+  ...(SEND_TO_MANY_ENABLED
     ? [{ key: "payouts", label: "Payouts", icon: "⇉", group: "Money" } satisfies NavigationItem]
     : []),
   { key: "invoices", label: "Invoices", icon: "▤", group: "Commerce" },

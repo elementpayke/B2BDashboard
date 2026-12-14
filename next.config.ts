@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
     return [
       // Use-case page renamed (SEO copy no longer names a region).
       { source: "/use-cases/pay-contractors-in-africa", destination: "/use-cases/pay-contractors-abroad", permanent: true },
+      // Mboka serves operating companies; fintech / API buyers belong on ElementPay.
+      { source: "/for-fintechs-and-wallets", destination: "https://www.elementpay.net", permanent: true },
+      { source: "/for-remittance-companies", destination: "https://www.elementpay.net", permanent: true },
     ];
   },
 };

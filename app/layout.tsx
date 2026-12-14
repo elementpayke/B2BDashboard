@@ -3,14 +3,16 @@ import "./globals.css";
 import QueryProvider from "@/lib/providers/QueryProvider";
 import Script from "next/script";
 import { THEME_INIT_SCRIPT } from "@/features/marketing/theme";
+import { SITE_URL } from "@/features/marketing/site";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://mboka.finance"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "Mboka — Business",
     template: "%s · Mboka",
   },
-  description: "Move business money at internet speed",
+  description:
+    "Mboka gives companies local and global business accounts, USD virtual cards and fast cross-border payments, in one app.",
   // Search Console / Bing Webmaster ownership tokens (public values). Set the
   // env vars in the deployment; unset → no tag is rendered.
   verification: {

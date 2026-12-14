@@ -12,7 +12,85 @@ import {
   type MixedPayoutPreview,
   type MixedPayoutRow,
 } from "@/lib/services/payoutBatches";
-import { isRunActive } from "@/lib/services/payoutRuns";
+import { isRunActive as isBatchActive } from "@/lib/services/payoutRuns";
+import { isRunActive, newRunIdempotencyKey, sendToManyApi, type Person, type Run } from "@/lib/services/sendToMany";
+import type { FundingSource } from "./sources";
+
+const ACTIVE_POLL_MS = 3000;
+
+export function useRuns(source: FundingSource | null) {
+  return useQuery({
+    queryKey: [QK.payoutRuns, source?.entityId, source?.accountId],
+    queryFn: () => sendToManyApi.list(source!.entityId, source!.accountId),
+    enabled: Boolean(source),
+    refetchInterval: (query) => ((query.state.data ?? []).some(isRunActive) ? ACTIVE_POLL_MS * 2 : false),
+  });
+}
+
+/** One run. Polls while payouts are still moving; a sync nudges stuck rows. */
+export function useRun(source: FundingSource | null, runId: string | null) {
+  const syncs = useRef(0);
+  return useQuery({
+    queryKey: [QK.payoutRun, source?.entityId, source?.accountId, runId],
+    queryFn: async (): Promise<Run> => {
+      const run = await sendToManyApi.get(source!.entityId, source!.accountId, runId!);
+      // Every 5th poll of a live run asks Mboka to mirror settled payouts.
+      syncs.current += 1;
+      if (isRunActive(run) && syncs.current % 5 === 0) {
+        return sendToManyApi.sync(source!.entityId, source!.accountId, runId!);
+      }
+      return run;
+    },
+    enabled: Boolean(source && runId),
+    refetchInterval: (query) => (query.state.data && isRunActive(query.state.data) ? ACTIVE_POLL_MS : false),
+  });
+}
+
+/**
+ * Preview -> confirm. The idempotency key is made once per payment and kept
+ * across retries, so a double click or a retry after a timeout never creates
+ * a second payment.
+ */
+export function useSendToMany(source: FundingSource | null) {
+  const queryClient = useQueryClient();
+  const key = useRef(newRunIdempotencyKey());
+
+  const preview = useMutation({
+    mutationFn: (args: { label: string; people: Person[] }) =>
+      sendToManyApi.preview({
+        entityId: source!.entityId,
+        accountId: source!.accountId,
+        label: args.label,
+        people: args.people,
+        idempotencyKey: key.current,
+      }),
+  });
+
+  const confirm = useMutation({
+    mutationFn: (previewToken: string) => sendToManyApi.confirm(source!.entityId, source!.accountId, previewToken),
+    onSuccess: (run) => {
+      queryClient.setQueryData([QK.payoutRun, source?.entityId, source?.accountId, run.id], run);
+      void queryClient.invalidateQueries({ queryKey: [QK.payoutRuns] });
+      void queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
+    },
+  });
+
+  return {
+    preview,
+    confirm,
+    /** Start a fresh payment (new idempotency key). */
+    reset() {
+      key.current = newRunIdempotencyKey();
+      preview.reset();
+      confirm.reset();
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Payout runs (PAYOUT_RUNS_ENABLED): hooks for RunBuilder / RunsList. */
+/* Superseded by send to many above; kept so that code still compiles. */
+/* ------------------------------------------------------------------ */
 
 /** Past runs for one source account, newest first. */
 export function usePayoutRuns(account: FinancialAccount | null) {
@@ -49,7 +127,7 @@ export function usePayoutRun(account: FinancialAccount | null, batchId: string |
       if (!account || !batchId) throw new Error("Choose a run.");
       startedAt.current ??= Date.now();
       const cached = queryClient.getQueryData<MixedPayoutBatch>([QK.payoutRun, account.id, batchId]);
-      if (cached && isRunActive(cached)) {
+      if (cached && isBatchActive(cached)) {
         return payoutBatchesApi.syncBatch(account.entityId, account.id, batchId);
       }
       return payoutBatchesApi.getBatch(account.entityId, account.id, batchId);
@@ -57,12 +135,12 @@ export function usePayoutRun(account: FinancialAccount | null, batchId: string |
     enabled: Boolean(account && batchId),
     refetchInterval: (q) => {
       const data = q.state.data;
-      if (!data || !isRunActive(data)) return false;
+      if (!data || !isBatchActive(data)) return false;
       return runPollIntervalMs(Date.now() - (startedAt.current ?? Date.now()));
     },
   });
 
-  const active = query.data ? isRunActive(query.data) : true;
+  const active = query.data ? isBatchActive(query.data) : true;
   const wasActive = useRef(active);
   useEffect(() => {
     if (wasActive.current && !active) {

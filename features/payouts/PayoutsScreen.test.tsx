@@ -1,132 +1,168 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FinancialAccount } from "@/lib/services/entities";
-import type { MixedPayoutBatch } from "@/lib/services/payoutBatches";
-import PayoutsScreen from "./PayoutsScreen";
+import type { Run } from "@/lib/services/sendToMany";
+import { saveDraft } from "./draft";
+import PayoutsScreen, { peopleFromFailed } from "./PayoutsScreen";
+import RunDetail from "./RunDetail";
+import type { FundingSource } from "./sources";
 
 const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  sync: vi.fn(),
+  exportRun: vi.fn(),
+  receipt: vi.fn(),
   preview: vi.fn(),
   confirm: vi.fn(),
-  getBatch: vi.fn(),
-  listBatches: vi.fn(),
-  syncBatch: vi.fn(),
 }));
-vi.mock("@/lib/services/payoutBatches", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/services/payoutBatches")>();
-  return { ...real, payoutBatchesApi: api, withTransientRetry: <T,>(fn: () => Promise<T>) => fn() };
+vi.mock("@/lib/services/sendToMany", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/services/sendToMany")>();
+  return { ...real, sendToManyApi: { ...real.sendToManyApi, ...api } };
 });
-vi.mock("@/lib/hooks/useSendCatalog", () => ({
-  useSendCatalog: () => ({ data: null, isFetched: true }),
-}));
+const saved = vi.hoisted(() => ({ saveBlob: vi.fn(), shareOrSave: vi.fn() }));
+vi.mock("./download", () => saved);
 
-const STELLAR = "GAIZK4AKUTPECFCZVLAZ47JDBMAGFXLTA465SWE7O3GXQOZ5C5O26YAW";
-const accounts: FinancialAccount[] = [
-  { id: "17", entityId: "pcus_1", assetType: "stablecoin", currency: "USDC", network: "Stellar", status: "active", balance: { available: "100" } },
-];
+const STELLAR: FundingSource = {
+  kind: "stablecoin",
+  entityId: "pcus_1",
+  accountId: "acc_usdc",
+  currency: "USDC",
+  network: "Stellar",
+  label: "USDC · Stellar",
+  available: "25000.00",
+  isDefault: true,
+};
 
-const batch: MixedPayoutBatch = {
-  batch_id: "42",
-  status: "partially_failed",
-  total_items: 2,
-  stellar_item_count: 1,
-  fiat_item_count: 1,
-  created_at: "2026-12-12T10:00:00Z",
-  finished_at: "2026-12-12T10:02:00Z",
+const item = (over: Partial<Run["items"][number]>): Run["items"][number] => ({
+  id: 1,
+  rowIndex: 1,
+  rail: "mobile_money",
+  recipientLabel: "+254711111111",
+  recipientName: "Jane Wanjiru",
+  amount: "1500",
+  currency: "KES",
+  status: "completed",
+  txHash: null,
+  failureCode: null,
+  lastError: null,
+  countryCode: "KE",
+  reference: "INV-1",
+  debitAmount: "11.66",
+  debitCurrency: "USDC",
+  rate: "129.2",
+  sendId: null,
+  merchantOrderId: 5,
+  receiptNo: "MBK-77-001",
+  completedAt: "2026-12-12T09:05:00Z",
+  ...over,
+});
+
+const RUN: Run = {
+  id: "77",
+  status: "partial",
+  label: "December contractors",
+  sourceKind: "stellar_usdc",
+  sourceCurrency: "USDC",
+  sourceNetwork: "STELLAR",
+  totalDebit: "19.45",
+  totalFee: "0.10",
+  totalItems: 2,
+  createdAt: "2026-12-12T09:00:00Z",
+  finishedAt: "2026-12-12T09:06:00Z",
+  counts: { pending: 0, processing: 0, completed: 1, failed: 1 },
   items: [
-    { id: 1, row_index: 1, rail: "stellar", recipient_label: STELLAR, recipient_name: "Alex", amount: "5", currency: "USDC", status: "completed", tx_hash: "abcdef1234567890" },
-    { id: 2, row_index: 2, rail: "mobile_money", recipient_label: "+254712345678", recipient_name: "Jane", network: "M-Pesa", amount: "1500", currency: "KES", status: "failed", failure_code: "quote_rejected" },
+    item({}),
+    item({ id: 2, rowIndex: 2, recipientName: "Ama Mensah", recipientLabel: "+233241111111", countryCode: "GH", amount: "300", currency: "GHS", status: "failed", failureCode: "quote_rejected", receiptNo: "MBK-77-002", completedAt: null }),
   ],
 };
 
-function renderScreen() {
+function wrap(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <PayoutsScreen sourceAccounts={accounts} scopeId={7} />
-    </QueryClientProvider>,
-  );
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-const click = (name: RegExp | string) => fireEvent.click(screen.getByRole("button", { name }));
-
-beforeEach(() => {
-  sessionStorage.clear();
-  api.listBatches.mockResolvedValue([batch]);
-  api.getBatch.mockResolvedValue(batch);
-});
+beforeEach(() => sessionStorage.clear());
 afterEach(() => vi.clearAllMocks());
 
 describe("PayoutsScreen", () => {
-  it("lists runs with a status label and filters by tab", async () => {
-    renderScreen();
-    const list = await screen.findByRole("list", { name: "Payout runs" });
-    expect(within(list).getByText("Run #42")).toBeTruthy();
-    expect(within(list).getByText("Needs attention")).toBeTruthy();
-    click(/^Completed/);
-    expect(screen.getByText("Nothing here")).toBeTruthy();
+  it("explains what to do when there's no account to pay from", () => {
+    wrap(<PayoutsScreen sources={[]} scopeId="biz_1" />);
+    expect(screen.getByText("No account to pay from yet")).toBeTruthy();
   });
 
-  it("builds a run from pasted rows and shows every problem inline", async () => {
-    renderScreen();
-    click("New payout run");
-    click("Paste rows");
-    const box = await screen.findByRole("textbox", { name: "Rows" });
-    fireEvent.change(box, {
-      target: {
-        value: `Name\tPhone\tCountry\tNetwork\tAmount\tRef\nAlex\t${STELLAR}\t\t\t5\tA-1\nJane\t0712345678\tKE\t\tabc\tA-2`,
-      },
-    });
-    click("Add rows");
-    expect(await screen.findByText(/Added 2 payouts from your paste/)).toBeTruthy();
-    // Jane's row: amount and network both reported at once.
-    expect(screen.getByText(/Use a number above zero/)).toBeTruthy();
-    expect(screen.getByText(/Add the network/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /1 to fix/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Review 1 payout" })).toBeTruthy();
+  it("lists payments for the default (Stellar) account and opens one", async () => {
+    api.list.mockResolvedValue([RUN]);
+    api.get.mockResolvedValue(RUN);
+    wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" />);
+    expect(api.list).toHaveBeenCalledWith("pcus_1", "acc_usdc");
+    fireEvent.click(await screen.findByRole("button", { name: /December contractors/ }));
+    expect(await screen.findByRole("heading", { name: "December contractors" })).toBeTruthy();
+    expect(screen.getByText("1 of 2")).toBeTruthy();
   });
 
-  it("reviews, sends the ready rows and opens the run", async () => {
-    api.preview.mockResolvedValue({
-      preview_token: "tok",
-      total_items: 1,
-      stellar_item_count: 1,
-      fiat_item_count: 0,
-      items: [{ row_index: 1, rail: "stellar", recipient_label: STELLAR, amount: "5", currency: "USDC" }],
-    });
-    api.confirm.mockResolvedValue({ ...batch, status: "completed", items: [batch.items[0]] });
-    renderScreen();
-    click("New payout run");
-    fireEvent.change(screen.getByRole("textbox", { name: "Row 1 wallet, phone or account" }), { target: { value: STELLAR } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Row 1 amount" }), { target: { value: "5" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Row 1 reference" }), { target: { value: "INV-1" } });
-    click("Review 1 payout");
-    const send = await screen.findByRole("button", { name: "Send 1 payout" });
-    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(api.preview).toHaveBeenCalledWith("pcus_1", "17", [expect.objectContaining({ destination: STELLAR, amount: "5" })], expect.anything());
-    await act(async () => {
-      fireEvent.click(send);
-    });
-    expect(api.confirm).toHaveBeenCalledWith("pcus_1", "17", "tok");
-    expect(await screen.findByRole("heading", { name: /Run #42/ })).toBeTruthy();
+  it("shows an error state, never fake data, when payments can't load", async () => {
+    api.list.mockRejectedValue(new Error("Mboka is unavailable."));
+    wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" />);
+    expect(await screen.findByText("We couldn’t load your payments")).toBeTruthy();
   });
 
-  it("tracks a run, explains a failure and offers to resend failed rows", async () => {
-    renderScreen();
-    fireEvent.click(await screen.findByText("Run #42"));
-    expect(await screen.findByText("1 of 2 paid")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Jane/ }));
-    expect(screen.getByText(/quote was rejected/i)).toBeTruthy();
-    click("Fix and resend 1 failed");
-    const phone = await screen.findByRole("textbox", { name: "Row 1 wallet, phone or account" });
-    expect((phone as HTMLInputElement).value).toBe("+254712345678");
+  it("offers to continue or discard an unsent draft", async () => {
+    api.list.mockResolvedValue([]);
+    saveDraft("biz_1", { label: "Payroll", people: peopleFromFailed(RUN) });
+    wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" />);
+    expect(screen.getByText("Draft · 1 person · not sent")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByText(/Draft ·/)).toBeNull());
   });
 
-  it("fails closed when runs can't load", async () => {
-    api.listBatches.mockRejectedValue(new Error("Service unavailable"));
-    renderScreen();
-    expect(await screen.findByText("Couldn't load your runs")).toBeTruthy();
+  it("opens the flow straight away from Home", () => {
+    api.list.mockResolvedValue([]);
+    wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" startOpen />);
+    expect(screen.getByRole("heading", { name: "Who’s getting paid?" })).toBeTruthy();
+  });
+});
+
+describe("RunDetail", () => {
+  it("filters people and explains failures in plain words", async () => {
+    api.get.mockResolvedValue(RUN);
+    wrap(<RunDetail source={STELLAR} runId="77" onBack={vi.fn()} />);
+    await screen.findByRole("heading", { name: "December contractors" });
+    fireEvent.click(screen.getByRole("button", { name: "Failed 1" }));
+    expect(screen.queryByText("Jane Wanjiru")).toBeNull();
+    expect(screen.getByText(/rejected. Check the phone number/)).toBeTruthy();
+  });
+
+  it("downloads the PDF statement", async () => {
+    api.get.mockResolvedValue(RUN);
+    const blob = new Blob(["%PDF"]);
+    api.exportRun.mockResolvedValue({ blob, filename: "mboka-run-77.pdf" });
+    wrap(<RunDetail source={STELLAR} runId="77" onBack={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(saved.saveBlob).toHaveBeenCalledWith(blob, "mboka-run-77.pdf"));
+    expect(api.exportRun).toHaveBeenCalledWith("pcus_1", "acc_usdc", "77", "pdf");
+  });
+
+  it("opens a paid person's receipt with share and download", async () => {
+    api.get.mockResolvedValue(RUN);
+    const blob = new Blob(["%PDF"]);
+    api.receipt.mockResolvedValue({ blob, filename: null });
+    wrap(<RunDetail source={STELLAR} runId="77" onBack={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Jane Wanjiru/ }));
+    expect(await screen.findByText("Receipt MBK-77-001")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(saved.shareOrSave).toHaveBeenCalledWith(blob, "mboka-receipt-MBK-77-001.pdf", "Payment to Jane Wanjiru"));
+    expect(api.receipt).toHaveBeenCalledWith("pcus_1", "acc_usdc", "77", 1);
+  });
+
+  it("offers to send again to the people who failed once nothing is moving", async () => {
+    api.get.mockResolvedValue(RUN);
+    const onRetryFailed = vi.fn();
+    wrap(<RunDetail source={STELLAR} runId="77" onBack={vi.fn()} onRetryFailed={onRetryFailed} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send again to 1 failed" }));
+    expect(onRetryFailed).toHaveBeenCalledWith(RUN);
+    expect(peopleFromFailed(RUN)).toEqual([expect.objectContaining({ name: "Ama Mensah", destination: "+233241111111", country: "GH", amount: "300", currency: "GHS" })]);
   });
 });
