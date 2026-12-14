@@ -15,7 +15,7 @@ import { CONTENT_UPDATED, ELEMENTPAY_URL, absoluteUrl } from "./site";
  */
 
 const SUMMARY =
-  "Mboka is a business account for companies in emerging markets: USD and EUR account details (GBP and CAD where eligible), USD virtual cards, payouts to mobile money and bank accounts, and USDC, USDT and EURC balances in one app. Mboka is a product of ElementPay.";
+  "Mboka is a business account for operating companies: local accounts in KES, NGN and other emerging-market currencies with no local company needed, USD, EUR and GBP accounts, USD virtual cards, and payouts to mobile money and bank accounts, plus USDC, USDT and EURC balances, in one app. Mboka is a product of ElementPay, a financial technology company, not a bank.";
 
 const NOTES = [
   "Payout countries and providers come from Mboka's live coverage and change over time; the Payouts page is the current list.",

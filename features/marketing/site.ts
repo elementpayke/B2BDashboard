@@ -5,7 +5,9 @@
  * API / developer / stablecoin-infrastructure searches belong to the
  * ElementPay site, which these pages link to instead of duplicating.
  */
-export const SITE_URL = "https://mboka.finance";
+// The deployment redirects mboka.finance → www.mboka.finance, so canonicals,
+// the sitemap and structured data must use the www host or they point at a redirect.
+export const SITE_URL = "https://www.mboka.finance";
 export const SITE_NAME = "Mboka";
 export const ELEMENTPAY_URL = "https://www.elementpay.net";
 

@@ -27,6 +27,7 @@ export type AccountCurrency = {
 };
 
 const KYB_NOTE = "Available once your business passes verification (KYB).";
+const NO_ENTITY_NOTE = "You do not need a local company to open this account.";
 
 export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
   {
@@ -141,6 +142,191 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
         question: "How do I collect Canadian dollars?",
         answer:
           "Send an Interac payment request from your CAD account; your customer approves it in their Canadian banking app and the money lands in your Mboka CAD balance.",
+      },
+    ],
+  },
+  {
+    slug: "kes",
+    code: "KES",
+    name: "Kenyan shilling",
+    iso: "ke",
+    title: "KES business account in Kenya, no local company needed",
+    description:
+      "Open a KES business account with Mboka without registering a company in Kenya. Get a Kenyan account number in your company's name, collect from local customers and convert when you choose.",
+    quickAnswer:
+      "Mboka gives a verified business a KES account with a Kenyan account number in its own name, without registering a company in Kenya. Local customers pay by local bank transfer, and you hold, convert or pay out the balance.",
+    receive: [
+      "Local bank transfer into your own KES account details",
+      "Conversions from your USD, EUR or GBP balance at a quote locked for 30 seconds",
+    ],
+    use: [
+      "Pay staff, contractors and suppliers in Kenya to M-Pesa and bank accounts",
+      "Convert to USD, EUR, GBP or stablecoins when the quote suits you",
+    ],
+    availability: `${NO_ENTITY_NOTE} ${KYB_NOTE}`,
+    faq: [
+      {
+        question: "Can a foreign company open a KES business account in Kenya?",
+        answer:
+          "Yes. A company registered outside Kenya can open a KES account with Mboka without incorporating a Kenyan entity. You apply online once, and after your business is verified the account details appear in your dashboard in your company's name.",
+      },
+      {
+        question: "How long does it take to get KES account details?",
+        answer:
+          "Verification of a complete application usually takes 2 to 3 business days. Once you are approved, your KES account details are ready within minutes and you can share them with customers straight away.",
+      },
+      {
+        question: "What does a KES account cost?",
+        answer:
+          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+      },
+    ],
+  },
+  {
+    slug: "ngn",
+    code: "NGN",
+    name: "Nigerian naira",
+    iso: "ng",
+    title: "NGN business account in Nigeria, no local company needed",
+    description:
+      "Open a NGN business account with Mboka without registering a company in Nigeria. Get a Nigerian account number in your company's name, collect from local customers and convert when you choose.",
+    quickAnswer:
+      "Mboka gives a verified business a NGN account with a Nigerian account number in its own name, without registering a company in Nigeria. Local customers pay by local bank transfer, and you hold, convert or pay out the balance.",
+    receive: [
+      "Local bank transfer into your own NGN account details",
+      "Conversions from your USD, EUR or GBP balance at a quote locked for 30 seconds",
+    ],
+    use: [
+      "Pay suppliers and staff in Nigeria by bank transfer to any NUBAN account",
+      "Convert to USD, EUR, GBP or stablecoins when the quote suits you",
+    ],
+    availability: `${NO_ENTITY_NOTE} ${KYB_NOTE}`,
+    faq: [
+      {
+        question: "Can a foreign company open a NGN business account in Nigeria?",
+        answer:
+          "Yes. A company registered outside Nigeria can open a NGN account with Mboka without incorporating a Nigerian entity. You apply online once, and after your business is verified the account details appear in your dashboard in your company's name.",
+      },
+      {
+        question: "How long does it take to get NGN account details?",
+        answer:
+          "Verification of a complete application usually takes 2 to 3 business days. Once you are approved, your NGN account details are ready within minutes and you can share them with customers straight away.",
+      },
+      {
+        question: "What does a NGN account cost?",
+        answer:
+          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+      },
+    ],
+  },
+  {
+    slug: "ghs",
+    code: "GHS",
+    name: "Ghanaian cedi",
+    iso: "gh",
+    title: "GHS business account in Ghana, no local company needed",
+    description:
+      "Open a GHS business account with Mboka without registering a company in Ghana. Get a Ghanaian account number and bank code in your company's name, collect from local customers and convert when you choose.",
+    quickAnswer:
+      "Mboka gives a verified business a GHS account with a Ghanaian account number and bank code in its own name, without registering a company in Ghana. Local customers pay by local bank transfer, and you hold, convert or pay out the balance.",
+    receive: [
+      "Local bank transfer into your own GHS account details",
+      "Conversions from your USD, EUR or GBP balance at a quote locked for 30 seconds",
+    ],
+    use: [
+      "Hold cedis for suppliers and customers in Ghana",
+      "Convert to USD, EUR, GBP or stablecoins when the quote suits you",
+    ],
+    availability: `${NO_ENTITY_NOTE} ${KYB_NOTE}`,
+    faq: [
+      {
+        question: "Can a foreign company open a GHS business account in Ghana?",
+        answer:
+          "Yes. A company registered outside Ghana can open a GHS account with Mboka without incorporating a Ghanaian entity. You apply online once, and after your business is verified the account details appear in your dashboard in your company's name.",
+      },
+      {
+        question: "How long does it take to get GHS account details?",
+        answer:
+          "Verification of a complete application usually takes 2 to 3 business days. Once you are approved, your GHS account details are ready within minutes and you can share them with customers straight away.",
+      },
+      {
+        question: "What does a GHS account cost?",
+        answer:
+          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+      },
+    ],
+  },
+  {
+    slug: "aed",
+    code: "AED",
+    name: "UAE dirham",
+    iso: "ae",
+    title: "AED business account in the UAE, no local company needed",
+    description:
+      "Open a AED business account with Mboka without registering a company in the UAE. Get a UAE account number and IBAN in your company's name, collect from local customers and convert when you choose.",
+    quickAnswer:
+      "Mboka gives a verified business a AED account with a UAE account number and IBAN in its own name, without registering a company in the UAE. Local customers pay by local bank transfer, and you hold, convert or pay out the balance.",
+    receive: [
+      "Local bank transfer into your own AED account details",
+      "Conversions from your USD, EUR or GBP balance at a quote locked for 30 seconds",
+    ],
+    use: [
+      "Hold dirhams for suppliers and customers in the UAE",
+      "Convert to USD, EUR, GBP or stablecoins when the quote suits you",
+    ],
+    availability: `${NO_ENTITY_NOTE} ${KYB_NOTE}`,
+    faq: [
+      {
+        question: "Can a foreign company open a AED business account in the UAE?",
+        answer:
+          "Yes. A company registered outside the UAE can open a AED account with Mboka without incorporating a UAE entity. You apply online once, and after your business is verified the account details appear in your dashboard in your company's name.",
+      },
+      {
+        question: "How long does it take to get AED account details?",
+        answer:
+          "Verification of a complete application usually takes 2 to 3 business days. Once you are approved, your AED account details are ready within minutes and you can share them with customers straight away.",
+      },
+      {
+        question: "What does a AED account cost?",
+        answer:
+          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+      },
+    ],
+  },
+  {
+    slug: "mxn",
+    code: "MXN",
+    name: "Mexican peso",
+    iso: "mx",
+    title: "MXN business account in Mexico, no local company needed",
+    description:
+      "Open a MXN business account with Mboka without registering a company in Mexico. Get a CLABE number in your company's name, collect from local customers and convert when you choose.",
+    quickAnswer:
+      "Mboka gives a verified business a MXN account with a CLABE number in its own name, without registering a company in Mexico. Local customers pay by SPEI transfer, and you hold, convert or pay out the balance.",
+    receive: [
+      "SPEI transfer into your own MXN account details",
+      "Conversions from your USD, EUR or GBP balance at a quote locked for 30 seconds",
+    ],
+    use: [
+      "Hold pesos for suppliers and customers in Mexico",
+      "Convert to USD, EUR, GBP or stablecoins when the quote suits you",
+    ],
+    availability: `${NO_ENTITY_NOTE} ${KYB_NOTE}`,
+    faq: [
+      {
+        question: "Can a foreign company open a MXN business account in Mexico?",
+        answer:
+          "Yes. A company registered outside Mexico can open a MXN account with Mboka without incorporating a Mexican entity. You apply online once, and after your business is verified the account details appear in your dashboard in your company's name.",
+      },
+      {
+        question: "How long does it take to get MXN account details?",
+        answer:
+          "Verification of a complete application usually takes 2 to 3 business days. Once you are approved, your MXN account details are ready within minutes and you can share them with customers straight away.",
+      },
+      {
+        question: "What does a MXN account cost?",
+        answer:
+          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },

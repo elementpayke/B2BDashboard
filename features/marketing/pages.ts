@@ -1,4 +1,6 @@
 import { ACCOUNT_CURRENCIES } from "./content/accounts";
+import { BLOG_POSTS } from "./content/blog";
+import { COMPARISONS } from "./content/comparisons";
 import { USE_CASES } from "./content/useCases";
 import type { PayoutCountry } from "./coverage";
 
@@ -18,7 +20,7 @@ export function staticPublicPages(): PublicPage[] {
     {
       path: "/",
       title: "Mboka",
-      summary: "Business accounts, USD virtual cards, payouts and stablecoins for businesses in emerging markets.",
+      summary: "Local and global business accounts, USD virtual cards and cross-border payouts for operating companies, with no local company needed.",
       section: "Home",
     },
     {
@@ -50,6 +52,24 @@ export function staticPublicPages(): PublicPage[] {
       title: u.seo?.title ?? u.title,
       summary: u.seo?.description ?? u.quickAnswer,
       section: "Use cases" as const,
+    })),
+    {
+      path: "/compare",
+      title: "Compare Mboka",
+      summary: "How Mboka compares with other business accounts and with traditional banks.",
+      section: "Site",
+    },
+    ...COMPARISONS.map((c) => ({
+      path: `/${c.slug}`,
+      title: c.title,
+      summary: c.quickAnswer,
+      section: "Site" as const,
+    })),
+    ...BLOG_POSTS.map((b) => ({
+      path: `/blog/${b.slug}`,
+      title: b.title,
+      summary: b.description,
+      section: "Site" as const,
     })),
   ];
 }

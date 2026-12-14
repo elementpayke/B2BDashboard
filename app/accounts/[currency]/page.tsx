@@ -79,6 +79,12 @@ export default async function AccountCurrencyPage({ params }: Props) {
               detail: a.name,
             })),
             ...USE_CASES.map((u) => ({ label: u.title, href: `/use-cases/${u.slug}` })),
+            {
+              label: "Open a local account without a local company",
+              href: "/blog/open-local-business-account-without-local-company",
+              detail: "Guide",
+            },
+            { label: "Mboka vs a traditional bank", href: "/mboka-vs-traditional-banks", detail: "Comparison" },
           ]}
         />
       </Section>

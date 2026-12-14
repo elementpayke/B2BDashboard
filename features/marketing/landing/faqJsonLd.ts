@@ -4,13 +4,13 @@ import type { JsonLdObject } from "../jsonLd";
 export const HOME_FAQ_JSON_LD: JsonLdObject = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  "@id": "https://mboka.finance/#faq",
-  "url": "https://mboka.finance/",
+  "@id": "https://www.mboka.finance/#faq",
+  "url": "https://www.mboka.finance/",
   "name": "Mboka: questions and answers",
   "inLanguage": "en",
-  "dateModified": "2026-12-03",
+  "dateModified": "2026-12-14",
   "isPartOf": {
-    "@id": "https://mboka.finance/#website"
+    "@id": "https://www.mboka.finance/#website"
   },
   "mainEntity": [
     {
@@ -18,7 +18,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "What is Mboka?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Mboka is a business bank for companies in emerging markets: local bank accounts in 30 currencies in your business's name, USD virtual cards, USDC/USDT settlement, and mobile money and bank payouts across 30+ countries, all in one dashboard. A product of ElementPay."
+        "text": "Mboka is a business account for operating companies. It gives a verified business local accounts in KES, NGN and other emerging-market currencies in its own name, with no local company needed, alongside USD, EUR and GBP accounts, USD virtual cards, and payouts to mobile money and bank accounts in 30+ countries. Mboka is a product of ElementPay, a financial technology company, not a bank."
       }
     },
     {
@@ -31,10 +31,18 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
     },
     {
       "@type": "Question",
+      "name": "Can I open a KES or NGN business account without a local company?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. A company registered abroad can open local accounts with Mboka, including KES and NGN, without setting up a local subsidiary. You apply online once, we verify your business and its directors, usually within 2 to 3 business days, and account details in your company's name are ready within minutes of approval."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Which countries and currencies are supported?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Pay and get paid by mobile money and bank transfer in Kenya, Nigeria, South Africa, Tanzania, Uganda, Rwanda, Zambia, Malawi, Botswana, DR Congo, Benin, Burkina Faso, Côte d'Ivoire, Mali, Senegal, Togo, Cameroon, Chad, Congo-Brazzaville and Gabon. Open bank accounts in your business's name in 30 currencies, including USD, EUR, GBP, KES, NGN, GHS, TZS and ZAR, and convert between them."
+        "text": "Pay and get paid by mobile money and bank transfer in Kenya, Nigeria, South Africa, Tanzania, Uganda, Rwanda, Zambia, Malawi, Botswana, DR Congo, Benin, Burkina Faso, Côte d'Ivoire, Mali, Senegal, Togo, Cameroon, Chad, Congo-Brazzaville and Gabon. Hold accounts in your business's name in 30 currencies and convert between them. USD, EUR, GBP, CAD, AED, MXN, KES, NGN and GHS come with local bank details, and you don't need a local company to open them."
       }
     },
     {
@@ -42,7 +50,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "How long does onboarding take?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Apply online with your business details and documents. We verify the business and each director before money can move. Once you are approved, your account details appear in your dashboard and you can start collecting and paying out. Typical onboarding time is 2 to 3 business days. Complete documents make it faster."
+        "text": "Apply online with your business details and documents. We verify the business and each director before money can move. Once you are approved, your account details appear in your dashboard and you can start collecting and paying out. Review usually takes 2 to 3 business days, and your account details are ready within minutes of approval. Complete documents make it faster."
       }
     },
     {

@@ -4,12 +4,16 @@ import { JsonLd } from "@/features/marketing/JsonLd";
 import { organizationJsonLd, websiteJsonLd } from "@/features/marketing/jsonLd";
 
 // Brand first: people searching "Mboka" should see the name at the start of the result.
-const TITLE = "Mboka: Business Banking, Cards & Payouts";
+const TITLE = "Mboka: Local & Global Business Accounts, Cards, Payouts";
 const DESCRIPTION =
-  "USD and EUR business accounts, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances for businesses in emerging markets.";
+  "Open local KES and NGN business accounts without a local company, plus USD, EUR and GBP accounts, USD virtual cards and fast cross-border payouts.";
 
 // Positioning terms for search and AI answer engines (AEO / GEO / AIO).
 const KEYWORDS = [
+  "local business account without a local company",
+  "KES business account",
+  "NGN business account",
+  "global business account for emerging market companies",
   "emerging markets business banking",
   "business accounts for emerging markets",
   "cross-border payments for emerging markets",

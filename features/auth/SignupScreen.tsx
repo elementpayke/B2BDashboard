@@ -149,6 +149,10 @@ export function SignupScreen({ submit, onCreated, turnstileSiteKey = "" }: Signu
           <p className="text-body text-muted-foreground">
             For limited companies, sole traders and partnerships.
           </p>
+          <p className="text-caption text-subtle-foreground">
+            Free to open. Next: confirm your email, then verify your business. Review usually takes 2 to 3 business
+            days, and your account details are ready within minutes of approval.
+          </p>
         </div>
 
         {formError ? (

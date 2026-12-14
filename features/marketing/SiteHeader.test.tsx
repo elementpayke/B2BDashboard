@@ -15,7 +15,7 @@ describe("SiteHeader", () => {
       expect(within(main).getByRole("button", { name: label })).toHaveAttribute("aria-haspopup", "true");
     }
     const links = HEADER_MENUS.flatMap((m) => m.groups.flatMap((g) => g.links));
-    expect(links).toHaveLength(23);
+    expect(links).toHaveLength(22); // fintech + remittance pages moved to ElementPay
     expect(within(main).getByRole("link", { name: /Business accounts\s*30 currencies in your name/ })).toHaveAttribute(
       "href",
       "/business-accounts",

@@ -80,6 +80,44 @@ export function serviceJsonLd(input: {
   };
 }
 
+/** Numbered steps on a page ("How it works"), for answer engines. */
+export function howToJsonLd(input: {
+  name: string;
+  description: string;
+  path: string;
+  steps: { title: string; body: string }[];
+}): JsonLdObject {
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: input.name,
+    description: input.description,
+    url: absoluteUrl(input.path),
+    step: input.steps.map((s, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: s.title,
+      text: s.body,
+    })),
+  };
+}
+
+/** A blog article, published by Mboka (no personal byline is claimed). */
+export function articleJsonLd(input: { title: string; description: string; path: string; published: string }): JsonLdObject {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: input.title,
+    description: input.description,
+    url: absoluteUrl(input.path),
+    mainEntityOfPage: absoluteUrl(input.path),
+    datePublished: input.published,
+    dateModified: input.published,
+    author: { "@id": ORG_ID, "@type": "Organization", name: SITE_NAME, url: SITE_URL },
+    publisher: { "@id": ORG_ID },
+  };
+}
+
 export function faqPageJsonLd(entries: FaqEntry[]): JsonLdObject {
   return {
     "@context": "https://schema.org",
