@@ -1,4 +1,4 @@
-import { PAYOUT_RUNS_ENABLED } from "@/lib/config/stellarFeatures";
+import { SEND_TO_MANY_ENABLED } from "@/lib/config/stellarFeatures";
 
 export type DashboardScreen =
   | "home"
@@ -12,8 +12,6 @@ export type DashboardScreen =
   | "verification"
   | "team"
   | "developer";
-
-import { SEND_TO_MANY_ENABLED } from "@/lib/config/stellarFeatures";
 
 export type NavigationItem = {
   key: Exclude<DashboardScreen, "accountDetail">;
