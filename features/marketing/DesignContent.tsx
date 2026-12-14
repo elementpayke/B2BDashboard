@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
+import { CountryAccounts, type CountryAccount } from "./CountryAccounts";
 import type { DesignNode } from "./designPages";
 import styles from "./DesignContent.module.css";
 
@@ -152,6 +153,106 @@ function renderPhoto(n: El, ctx: RenderContext): ReactNode {
   );
 }
 
+const isFlagImg = (e: El) => e.t === "img" && (e.a?.src ?? "").includes("/flags/");
+
+/**
+ * Country / currency tile (accounts by country): the flag at its real
+ * proportions beside the country and currency. Links to the account page
+ * when Mboka has one for that currency (those come with local bank details).
+ */
+function renderCountryTile(n: El, ctx: RenderContext): ReactNode {
+  const img = els(n).find(isFlagImg);
+  const body = els(n).find((e) => e.t === "span");
+  const [name, currency] = body ? els(body).map(textOf) : [textOf(n), ""];
+  const code = /^\/open-a-([a-z]{3})-account$/.exec(n.a?.href ?? "")?.[1];
+  const accountPath = code ? `/accounts/${code}` : "";
+  const linked = Boolean(accountPath) && ctx.isKnownPath(accountPath);
+  const tile = "flex min-h-16 items-center gap-3.5 rounded-xl border border-border bg-card px-4 py-3 text-foreground";
+  const content = (
+    <>
+      {img ? (
+        // eslint-disable-next-line @next/next/no-img-element -- static design asset with fixed size
+        <img
+          src={img.a?.src ?? ""}
+          alt=""
+          width={28}
+          height={20}
+          loading="lazy"
+          decoding="async"
+          className="h-5 w-7 shrink-0 rounded-xs object-cover shadow-hairline"
+        />
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <strong className="truncate font-display text-body-lg font-bold">{name}</strong>
+        <span className="truncate text-caption text-muted-foreground">{currency}</span>
+      </span>
+      {linked ? (
+        <span className="shrink-0 rounded-pill bg-accent px-2.5 py-1 text-caption font-semibold text-accent-foreground">
+          Local details <span aria-hidden>→</span>
+        </span>
+      ) : null}
+    </>
+  );
+  return linked ? (
+    <Link
+      href={accountPath}
+      className={cn(tile, "no-underline transition-colors duration-150 ease-standard hover:border-primary focus-visible:shadow-focus focus-visible:outline-none")}
+    >
+      {content}
+    </Link>
+  ) : (
+    <div className={tile}>{content}</div>
+  );
+}
+
+/**
+ * Local bank details per currency. Must match the rails Mboka provisions
+ * (Mboka-Backend app/services/deposit_accounts/supported_rails.py, plus the
+ * built-in USD and EUR accounts); other currencies are balance accounts.
+ */
+const LOCAL_DETAILS: Record<string, string[]> = {
+  USD: ["US account details"],
+  EUR: ["IBAN"],
+  GBP: ["Account number", "Sort code"],
+  CAD: ["Interac"],
+  AED: ["Account number", "IBAN"],
+  MXN: ["CLABE", "SPEI"],
+  KES: ["Account number"],
+  NGN: ["Account number"],
+  GHS: ["Account number", "Bank code"],
+};
+
+/** The "Accounts by region" section as data for the filterable card grid. */
+function countryAccounts(section: El, ctx: RenderContext): CountryAccount[] {
+  const out: CountryAccount[] = [];
+  const visit = (n: El) => {
+    const label = els(n).find((e) => has(e, "eb"));
+    const grid = els(n).find((e) => els(e).length > 0 && els(e).every((c) => c.t === "a" && els(c).some(isFlagImg)));
+    if (label && grid) {
+      for (const tile of els(grid)) {
+        const img = els(tile).find(isFlagImg);
+        const body = els(tile).find((e) => e.t === "span");
+        const [name = "", line = ""] = body ? els(body).map(textOf) : [];
+        const [code = "", currency = ""] = line.split("·").map((v) => v.trim());
+        const path = `/accounts/${code.toLowerCase()}`;
+        out.push({
+          name,
+          region: textOf(label),
+          code,
+          currency,
+          flagSrc: img?.a?.src ?? "",
+          details: LOCAL_DETAILS[code] ?? [],
+          href: ctx.isKnownPath(path) ? path : undefined,
+        });
+      }
+      return;
+    }
+    els(n).forEach(visit);
+  };
+  visit(section);
+  return out;
+}
+
 /** Blog index cards: image + category/read time + title + summary. */
 function renderCard(n: El, ctx: RenderContext): ReactNode {
   const img = els(n).find((e) => e.t === "img");
@@ -184,6 +285,16 @@ export function render(n: DesignNode, ctx: RenderContext): ReactNode {
       const first = els(n)[0];
       if (first && has(first, "band")) {
         return <section className={cn(container, "py-8")}>{renderBand(first, ctx)}</section>;
+      }
+      if (n.a?.["aria-label"] === "Accounts by region") {
+        const accounts = countryAccounts(n, ctx);
+        if (accounts.length) {
+          return (
+            <section className={cn(container, "py-8")} aria-label="Accounts by region">
+              <CountryAccounts accounts={accounts} />
+            </section>
+          );
+        }
       }
       return (
         <section
@@ -238,6 +349,16 @@ export function render(n: DesignNode, ctx: RenderContext): ReactNode {
       const childEls = els(n);
       // The column that held the design's contact form (only its success message survives extraction).
       if (childEls.length > 0 && childEls.every((c) => c.a?.id === "mbk-done")) return ctx.formSlot ?? null;
+      // Country grids: every child is a link with a flag.
+      if (childEls.length > 0 && childEls.every((c) => c.t === "a" && els(c).some(isFlagImg))) {
+        return (
+          <div className="grid grid-cols-1 gap-3 desktop:grid-cols-3">
+            {childEls.map((c, i) => (
+              <Fragment key={i}>{renderCountryTile(c, ctx)}</Fragment>
+            ))}
+          </div>
+        );
+      }
       // Blog grids: a div whose children are all cards.
       if (childEls.length > 0 && childEls.every((c) => c.t === "a" && els(c).some((x) => x.t === "img"))) {
         return (
