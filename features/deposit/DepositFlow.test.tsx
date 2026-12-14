@@ -428,6 +428,12 @@ describe("DepositFlow — how much", () => {
     expect(screen.getByText(/fee and rate are shown on the next step/i)).toBeInTheDocument();
   });
 
+  it("checks the number as it's typed, before any quote", () => {
+    renderFlow(amountProps({ phone: "+2547123", amount: "500" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/Too short.*9 digits/);
+    expect(screen.getByLabelText(/M-Pesa number to charge/)).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("keeps Continue off until both are filled, then fetches the quote", () => {
     const next = vi.fn();
     const { unmount } = renderFlow(amountProps({ next }));
