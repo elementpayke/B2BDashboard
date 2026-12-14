@@ -339,6 +339,7 @@ import StatementsPanel from "@/components/reports/StatementsPanel";
 import dynamic from "next/dynamic";
 import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 
+const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -390,10 +391,13 @@ import PayoutModal from "@/components/wallets/PayoutModal";
 import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { buildFundingSources } from "@/features/payouts/sources";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
   MIXED_RAIL_BULK_PAYOUTS_ENABLED,
+  SEND_TO_MANY_ENABLED,
   SHOW_STELLAR_LIQUIDITY_PANEL,
   STELLAR_BULK_PAYOUTS_ENABLED,
   isAllowlistedStellarStable,
@@ -1450,6 +1454,8 @@ export default function DashboardApp(props: Props = {}) {
   const navigateToScreen = (screen: string) =>
     setState({ screen, sidebarOpen: false, moreOpen: false });
   const goTransactions = () => navigateToScreen("transactions");
+  // Home / More → "Bulk payout" opens Payouts with the send-to-many flow up.
+  const [payoutsStartOpen, setPayoutsStartOpen] = useState(false);
 
   const moneyFlowReset = {
     sendStep: 1, sendDone: false, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendGroup: "country", sendMethod: null,
@@ -2649,6 +2655,13 @@ export default function DashboardApp(props: Props = {}) {
     }
     navigateToScreen(screen);
   };
+  /** Bulk payout entry: the new Payouts screen when it's on, else the legacy modal. */
+  const openBulkPayouts = SEND_TO_MANY_ENABLED
+    ? () => {
+        setPayoutsStartOpen(true);
+        guardScreenNav("payouts")();
+      }
+    : guardMoneyModal("bulk");
   const openSelectedAccountSend = () => {
     guardMoneyModal("send")();
     if (
@@ -4719,6 +4732,7 @@ export default function DashboardApp(props: Props = {}) {
   const isCards = s.screen === "cards";
   const isTransactions = s.screen === "transactions";
   const isInvoices = s.screen === "invoices";
+  const isPayouts = s.screen === "payouts";
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
@@ -4808,7 +4822,7 @@ export default function DashboardApp(props: Props = {}) {
   );
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
-        { label: "Bulk payout", icon: "⇉", desc: (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: guardMoneyModal("bulk"), iconBg: "var(--ink-panel)", iconColor: "#fff" },
+        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
         { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardScreenNav("wallets"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
@@ -6744,6 +6758,24 @@ export default function DashboardApp(props: Props = {}) {
 ) }
 </>) : null}
 
+{(isPayouts) ? (
+<div data-screen-label="Payouts">
+{SEND_TO_MANY_ENABLED && kybApproved ? (
+<PayoutsScreen
+  sources={buildFundingSources(stablecoinAccountsList, depositAccountsList)}
+  scopeId={businessId}
+  startOpen={payoutsStartOpen}
+  onFlowClosed={() => setPayoutsStartOpen(false)}
+/>
+) : (
+<EmptyState
+  title="Payouts"
+  description={SEND_TO_MANY_ENABLED ? "Finish business verification to pay many people at once." : "Paying many people at once isn’t switched on for your business yet."}
+/>
+)}
+</div>
+) : null}
+
 {(isInvoices) ? (<>
 <div data-screen-label="Invoices" className="ep-invoices-shell">
 <InvoicesErrorBoundary>
@@ -7025,8 +7057,8 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   onClose={closeMore}
   onNavigate={navigateToScreen}
   onOpenHelp={() => openHelp()}
-  onOpenBulk={guardMoneyModal("bulk")}
-  bulkEnabled={MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED}
+  onOpenBulk={openBulkPayouts}
+  bulkEnabled={SEND_TO_MANY_ENABLED || MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED}
   onOpenTopUp={guardMoneyModal("deposit")}
   onToggleTheme={toggleTheme}
   onLogout={logout}
