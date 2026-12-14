@@ -1,17 +1,17 @@
+import { SEND_TO_MANY_ENABLED } from "@/lib/config/stellarFeatures";
+
 export type DashboardScreen =
   | "home"
   | "wallets"
   | "accountDetail"
   | "transactions"
-  | "invoices"
   | "payouts"
+  | "invoices"
   | "reports"
   | "cards"
   | "verification"
   | "team"
   | "developer";
-
-import { SEND_TO_MANY_ENABLED } from "@/lib/config/stellarFeatures";
 
 export type NavigationItem = {
   key: Exclude<DashboardScreen, "accountDetail">;
