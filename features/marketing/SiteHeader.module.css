@@ -82,6 +82,7 @@
 .mt:focus-visible,
 .mg a:focus-visible,
 .login:focus-visible,
+.loginBtn:focus-visible,
 .btnInk:focus-visible,
 .brand:focus-visible,
 .iconBtn:focus-visible,
@@ -227,6 +228,28 @@
 .btnInk:hover {
   color: var(--bg);
   opacity: 0.88;
+}
+
+/* Desktop Log in: tinted brand button so returning users spot it fast. */
+.loginBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: var(--radius-md);
+  background: var(--indigo-tint);
+  color: var(--indigo-text);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.loginBtn:hover {
+  color: var(--indigo-text);
+  background: color-mix(in srgb, var(--indigo-tint) 80%, var(--indigo) 20%);
 }
 
 /* Mobile menu */

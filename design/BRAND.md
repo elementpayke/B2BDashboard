@@ -2,7 +2,7 @@
 
 How the brand shows up in the B2B dashboard. Values live in [`tokens.json`](./tokens.json), which merges the original designer's spec (2026-11). This file is about **usage**. The components that implement it live in `components/ui` (see Storybook). In `tokens.json`, **PROPOSED** marks a value the designer filled in while formalising the system. Everything else is **DECIDED**: the designed brand. Don't change DECIDED values casually.
 
-**Mboka** is the product (business banking for Africa and the Global South); **ElementPay** is the company. Product UI says "Mboka". Legal and footer copy may say "Mboka, a product of ElementPay".
+**Mboka** is the product (business banking for emerging markets); **ElementPay** is the company. Product UI says "Mboka". Legal and footer copy may say "Mboka, a product of ElementPay".
 
 ## Palette
 

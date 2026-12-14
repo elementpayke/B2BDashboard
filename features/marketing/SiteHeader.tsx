@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { HEADER_LOGIN_HREF, HEADER_MENUS, HEADER_TALK_HREF } from "./content/headerNav";
+import { HEADER_LOGIN_HREF, HEADER_MENUS, HEADER_SIGNUP_HREF, HEADER_TALK_HREF } from "./content/headerNav";
 import s from "./SiteHeader.module.css";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -91,11 +91,18 @@ export function SiteHeader() {
 
         <div className={s.hdR}>
           <ThemeToggle className={`${s.iconBtn} ${s.themeBtn}`} />
-          <Link className={`${s.login} ${s.dOnly}`} href={HEADER_LOGIN_HREF}>
-            Login
+          <Link className={`${s.loginBtn} ${s.dOnly}`} href={HEADER_LOGIN_HREF}>
+            Log in
           </Link>
-          <Link className={s.btnInk} href={HEADER_TALK_HREF}>
+          <Link className={`${s.login} ${s.dOnly}`} href={HEADER_TALK_HREF}>
             Talk to us
+          </Link>
+          <Link className={`${s.btnInk} ${s.dOnly}`} href={HEADER_SIGNUP_HREF}>
+            Open an account
+          </Link>
+          {/* Phones: returning users get a one-tap Log in; "Talk to us" stays in the hero and menu. */}
+          <Link className={`${s.btnInk} ${s.mOnly}`} href={HEADER_LOGIN_HREF}>
+            Log in
           </Link>
           <details ref={mobRef} className={`${s.mob} ${s.mOnly}`}>
             <summary className={s.iconBtn} aria-label="Menu">
@@ -119,8 +126,13 @@ export function SiteHeader() {
                 </div>
               ))}
               <div className={s.mobG}>
-                <Link className={s.mobT} href={HEADER_LOGIN_HREF} onClick={closeMobile}>
-                  Login
+                <Link className={s.mobT} href={HEADER_SIGNUP_HREF} onClick={closeMobile}>
+                  Open an account
+                </Link>
+              </div>
+              <div className={s.mobG}>
+                <Link className={s.mobT} href={HEADER_TALK_HREF} onClick={closeMobile}>
+                  Talk to us
                 </Link>
               </div>
             </nav>

@@ -44,7 +44,7 @@ export const HEADER_MENUS: HeaderMenu[] = [
     groups: [
       {
         links: [
-          { label: "Cross-border payments", description: "In and out of Africa", href: "/cross-border-payments" },
+          { label: "Cross-border payments", description: "In and out of emerging markets", href: "/cross-border-payments" },
           { label: "Business accounts", description: "30 currencies in your name", href: "/business-accounts" },
           { label: "Accounts by country", description: "Israel, UK, UAE, Japan and 26 more", href: "/business-accounts-by-country" },
           { label: "Payments", description: "Payouts and collections", href: "/payments" },
@@ -72,3 +72,4 @@ export const HEADER_MENUS: HeaderMenu[] = [
 
 export const HEADER_LOGIN_HREF = "/login";
 export const HEADER_TALK_HREF = "/contact";
+export { SIGNUP_PATH as HEADER_SIGNUP_HREF } from "../site";

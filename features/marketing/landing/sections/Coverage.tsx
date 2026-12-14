@@ -7,9 +7,9 @@ export function Coverage() {
   return (
 <section className={styles.howItWorks_221} id="coverage" aria-labelledby="coverage-h">{" "}<div className={styles.howItWorks_222} data-reveal="1"><span className={styles.howItWorks_223}>Coverage</span>
 <h2 className={styles.howItWorks_224} id="coverage-h">Where Mboka works</h2>
-<p className={styles.coverage_240}>Mobile money payouts usually land within seconds. Local bank transfers in Africa settle within 1 business day, and some are instant depending on the corridor and provider.</p></div>{" "}<div className={styles.coverage_241} data-reveal="1">
+<p className={styles.coverage_240}>Mobile money payouts usually land within seconds. Local bank transfers settle within 1 business day, and some are instant depending on the corridor and provider.</p></div>{" "}<div className={styles.coverage_241} data-reveal="1">
 <div className={styles.coverage_242}><span className={styles.coverage_243}>Seconds</span><span className={styles.coverage_244}>Mobile money payouts</span><span className={styles.coverage_245}>Usually within seconds of approval</span></div>
-<div className={styles.coverage_242}><span className={styles.coverage_243}>≤ 1 day</span><span className={styles.coverage_244}>Bank payouts in Africa</span><span className={styles.coverage_245}>Within 1 business day, some instant</span></div>
+<div className={styles.coverage_242}><span className={styles.coverage_243}>≤ 1 day</span><span className={styles.coverage_244}>Local bank payouts</span><span className={styles.coverage_245}>Within 1 business day, some instant</span></div>
 <div className={styles.coverage_242}><span className={styles.coverage_243}>30+</span><span className={styles.coverage_244}>Payout countries</span><span className={styles.coverage_245}>Mobile money and bank</span></div></div>{" "}<figure className={styles.coverage_246} data-reveal="1">{" "}<div className={styles.coverage_247} id="coverage-map" role="img" aria-label="World map showing the 30+ countries where Mboka collects and pays out, and the countries where Mboka offers local bank accounts" />{" "}<figcaption>
 <ul className={styles.coverage_248}>
 <li className={styles.coverage_249}><span className={styles.coverage_250} aria-hidden="true" />Collections and payouts</li>
