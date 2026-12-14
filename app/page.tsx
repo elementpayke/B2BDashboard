@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import Landing from "@/components/Landing";
+import { SiteLanding } from "@/features/marketing/landing/SiteLanding";
+import { JsonLd } from "@/features/marketing/JsonLd";
+import { organizationJsonLd, websiteJsonLd } from "@/features/marketing/jsonLd";
 
-const TITLE = "Business Banking, Cards & Payouts for Africa";
+const TITLE = "Business Banking, Cards & Payouts";
 const DESCRIPTION =
-  "Local business bank accounts, USD virtual cards, collections, payouts and stablecoin settlement for companies across Kenya, Nigeria, Ghana, Uganda, Tanzania, South Africa and beyond.";
+  "USD and EUR business accounts, USD virtual cards, payouts to mobile money and bank accounts, and USDC and USDT balances for businesses in the Global South.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -25,30 +27,15 @@ export const metadata: Metadata = {
   },
 };
 
-// Organization schema only — no social profile URLs are confirmed yet, so
-// `sameAs` is left out rather than guessing handles that may not exist.
-const ORGANIZATION_JSON_LD = {
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  name: "Mboka",
-  url: "https://mboka.finance",
-  logo: "https://mboka.finance/brand/mboka-logo.svg",
-  description: DESCRIPTION,
-  parentOrganization: {
-    "@type": "Organization",
-    name: "ElementPay",
-  },
-};
+// `sameAs` is left out until real social profile URLs are confirmed.
+// The homepage FAQ renders its own FAQPage data (features/marketing/landing/faqJsonLd).
+const STRUCTURED_DATA = [organizationJsonLd(DESCRIPTION), websiteJsonLd()];
 
 export default function Home() {
   return (
     <>
-      {/* eslint-disable-next-line react/no-danger -- static, non-user-derived JSON-LD */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_JSON_LD) }}
-      />
-      <Landing />
+      <JsonLd data={STRUCTURED_DATA} />
+      <SiteLanding />
     </>
   );
 }

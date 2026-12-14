@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import QueryProvider from "@/lib/providers/QueryProvider";
+import Script from "next/script";
+import { THEME_INIT_SCRIPT } from "@/features/marketing/theme";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://mboka.finance"),
@@ -9,6 +11,14 @@ export const metadata: Metadata = {
     template: "%s · Mboka",
   },
   description: "Move business money at internet speed",
+  // Search Console / Bing Webmaster ownership tokens (public values). Set the
+  // env vars in the deployment; unset → no tag is rendered.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.BING_SITE_VERIFICATION
+      ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
+      : undefined,
+  },
 };
 
 export const viewport: Viewport = {
@@ -27,18 +37,24 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // Public pages set data-theme / color-scheme on <html> before hydration
+    // (features/marketing/ThemeInitScript), so those attributes may differ.
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* v2 handoff type stack: Space Grotesk for headings/chrome, DM Sans
             for body and form text, DM Mono for balances and account numbers. */}
         <link
-          href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
           rel="stylesheet"
         />
       </head>
       <body>
+        {/* Public site light/dark before first paint (features/marketing/theme.ts). */}
+        <Script id="mboka-site-theme" strategy="beforeInteractive">
+          {THEME_INIT_SCRIPT}
+        </Script>
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

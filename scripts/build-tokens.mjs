@@ -169,9 +169,17 @@ ${block(":root", {
   ...cssVars(chart, "chart-"),
   ...cssVars(duration, "duration-"),
   ...cssVars(easing, "ease-"),
+  // Also real variables for CSS modules (SiteHeader, homepage): \`@theme inline\`
+  // below only inlines these into utilities and never emits them.
+  ...cssVars(fontFamily, "font-"),
+  ...cssVars(radius, "radius-"),
+  ...cssVars(shadow, "shadow-"),
 })}
 /* Lets Storybook / static pages switch theme with data-theme alone. */
 ${block(':root[data-theme="dark"]', cssVars(themes.dark), "  color-scheme: dark;\n")}
+/* Marketing site (homepage) palette: light by default, dark when <html data-theme="dark">. */
+${block(".landing-theme", cssVars(themes.landingLight))}
+${block(':root[data-theme="dark"] .landing-theme', cssVars(themes.landingDark))}
 /* Tailwind v4 theme. Defaults are wiped (--color-*: initial etc.) so ONLY
    brand tokens exist as utilities: bg-blue-500 / text-[13px]-style drift
    can't be expressed with a named class. Values reference the runtime vars,
