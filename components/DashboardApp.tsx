@@ -3440,10 +3440,9 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [QK.stablecoinAccounts] });
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
 
-      // A bridged confirm returns a job still in flight: keep where to poll
-      // it, and the polling effect takes it from there.
-      // Only bridged jobs (`cvj_…`) are pollable: a direct confirm is already
-      // final, and the aggregator answers 404 for its transfer id.
+      // Bridged confirm returns a job still in flight: keep where to poll it.
+      // Direct FX may also return `pending` (UI shows Converting, not Settled);
+      // only `cvj_*` ids are pollable — aggregator 404s raw transfer ids.
       const inFlight =
         route.kind === "ledger_fx" &&
         accepted.route === "bridged" &&

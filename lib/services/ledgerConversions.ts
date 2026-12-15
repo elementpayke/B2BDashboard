@@ -30,8 +30,12 @@ export type LedgerConversionPreview = {
 };
 
 /**
- * Public status of a conversion. A `direct` confirm comes back `completed`;
- * a `bridged` one comes back as a job (`cvj_…`) that walks these stages.
+ * Public status of a conversion.
+ *
+ * Direct confirm often returns `completed` when Nuvion settles immediately, but
+ * it can also return `pending` while the FX book-transfer is still open — never
+ * treat a missing or non-completed status as settled in the UI.
+ * Bridged confirm returns a job (`cvj_…`) that walks these stages.
  */
 export type ConversionJobStatus =
   | "pending"
@@ -52,6 +56,11 @@ export const TERMINAL_CONVERSION_STATUSES: readonly string[] = [
 
 export function isTerminalConversionStatus(status: string | null | undefined): boolean {
   return TERMINAL_CONVERSION_STATUSES.includes(String(status ?? "").toLowerCase());
+}
+
+/** True only when funds are confirmed landed — the Settled / Converted screen. */
+export function isCompletedConversionStatus(status: string | null | undefined): boolean {
+  return String(status ?? "").trim().toLowerCase() === "completed";
 }
 
 /** Short label per stage, for the progress list. `stage` carries the sentence. */
@@ -139,10 +148,13 @@ export function ledgerResultToConversionOut(
   result: LedgerConversionResult,
   fallback: ConversionOut,
 ): ConversionOut {
+  // Fail closed: a missing status is "still open", never invent "completed".
+  // The Settled screen must only show when status is explicitly completed.
+  const status = String(result.status || "pending").trim() || "pending";
   return {
     ...fallback,
     id: String(result.id || fallback.id),
-    status: String(result.status || "completed"),
+    status,
     source_amount: String(result.amount_from ?? fallback.source_amount),
     destination_amount:
       result.amount_to == null || result.amount_to === ""
@@ -156,11 +168,9 @@ export function ledgerResultToConversionOut(
     route: normalizeRoute(result.route) ?? fallback.route ?? null,
     rate_locked:
       typeof result.rate_locked === "boolean" ? result.rate_locked : fallback.rate_locked,
-    // A bridged amount stays an estimate until the job completes.
+    // Amount stays an estimate until the conversion is completed.
     destination_amount_estimated:
-      String(result.status || "").toLowerCase() === "completed"
-        ? false
-        : fallback.destination_amount_estimated,
+      isCompletedConversionStatus(status) ? false : fallback.destination_amount_estimated,
     fee_amount: result.fee == null ? fallback.fee_amount : String(result.fee),
     fee_status: result.fee_status == null ? fallback.fee_status : String(result.fee_status),
     stage: result.stage == null ? null : String(result.stage),

@@ -23,7 +23,11 @@ import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { describeConversionRate, formatConvertAmount, type ConversionOut } from "@/lib/services/conversions";
 import { isQuotableRoute, isStellarLeg, resolveConvertRoute, type ConvertRoute } from "@/lib/services/convertRoutes";
-import { CONVERSION_STAGE_LABELS, isTerminalConversionStatus } from "@/lib/services/ledgerConversions";
+import {
+  CONVERSION_STAGE_LABELS,
+  isCompletedConversionStatus,
+  isTerminalConversionStatus,
+} from "@/lib/services/ledgerConversions";
 import { cn } from "@/lib/utils";
 
 export type ConvertComposerProps = ConvertFlowProps & {
@@ -317,9 +321,11 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
   const arrives = arrival(p.route, source, dest);
 
   // ── Outcomes ──────────────────────────────────────────────────────────────
+  // Settled only when status is explicitly completed. Direct FX can return
+  // pending while Nuvion still processes — celebrating early caused "Done"
+  // then a failed activity row. Bridged and non-completed direct share JobStatus.
   if (p.done && q) {
-    const status = String(q.status || "").toLowerCase();
-    if (q.route === "bridged" && status !== "completed") {
+    if (!isCompletedConversionStatus(q.status)) {
       return (
         <Shell containerRef={containerRef} step={null} onClose={p.onDone} centered>
           <JobStatus quote={q} sourceLabel={source?.label} destLabel={dest?.label} note={p.progressNote} onDone={p.onDone} />
