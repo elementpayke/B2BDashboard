@@ -1,17 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import {
-  DesignPageView,
-  designPageMetadata,
-} from "@/features/marketing/DesignPageView";
-import {
-  ComparisonPageView,
-  comparisonMetadata,
-} from "@/features/marketing/ComparisonPageView";
-import {
-  COMPARISONS,
-  findComparison,
-} from "@/features/marketing/content/comparisons";
+import { DesignPageView, designPageMetadata } from "@/features/marketing/DesignPageView";
+import { ComparisonPageView, comparisonMetadata } from "@/features/marketing/ComparisonPageView";
+import { COMPARISONS, findComparison } from "@/features/marketing/content/comparisons";
 import { DESIGN_PAGES, findDesignPage } from "@/features/marketing/designPages";
 
 // Explicit instead of Next's generated global `PageProps`, which only exists
@@ -29,9 +20,7 @@ export const dynamicParams = false;
 export function generateStaticParams() {
   return [
     // /exchange-rates has its own route (live rates).
-    ...DESIGN_PAGES.filter(
-      (p) => !p.slug.includes("/") && p.slug !== "exchange-rates",
-    ).map((p) => ({ slug: p.slug })),
+    ...DESIGN_PAGES.filter((p) => !p.slug.includes("/") && p.slug !== "exchange-rates").map((p) => ({ slug: p.slug })),
     ...COMPARISONS.map((c) => ({ slug: c.slug })),
   ];
 }

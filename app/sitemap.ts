@@ -25,18 +25,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const languages = languageAlternates(p.path);
     return {
       url: absoluteUrl(p.path),
-      ...(languages
-        ? {
-            alternates: {
-              languages: Object.fromEntries(
-                Object.entries(languages).map(([k, v]) => [k, absoluteUrl(v)]),
-              ),
-            },
-          }
-        : {}),
       lastModified: CONTENT_UPDATED,
       changeFrequency: p.section === "Payouts" ? "daily" : "monthly",
       priority: p.path === "/" ? 1 : p.path.split("/").length === 2 ? 0.8 : 0.6,
+      ...(languages ? { alternates: { languages: absoluteLanguages(languages) } } : {}),
     };
   });
+}
+
+/** hreflang map with absolute URLs, as sitemaps require. */
+function absoluteLanguages(languages: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(languages).map(([lang, path]) => [lang, absoluteUrl(path)]));
 }
