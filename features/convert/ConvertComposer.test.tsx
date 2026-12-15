@@ -292,6 +292,28 @@ describe("ConvertComposer — what happens next", () => {
     expect(onDone).toHaveBeenCalled();
   });
 
+  it("does not show Settled when direct FX confirm is still pending", () => {
+    // Regression: confirm HTTP 201 with status pending used to paint Settled /
+    // "is in your USDT" while Nuvion could still fail the book-transfer.
+    render(
+      <ConvertComposer
+        {...props({
+          quote: quote({
+            status: "pending",
+            route: "direct",
+            id: "01M9WMM84JCGMT0WVYHQ0P027P",
+            destination_currency: "USDT",
+          }),
+          done: true,
+        })}
+      />,
+    );
+    expect(title()).toHaveTextContent("Converting");
+    expect(screen.queryByText("Settled")).not.toBeInTheDocument();
+    expect(screen.queryByText("Converted")).not.toBeInTheDocument();
+    expect(screen.getByText("01M9WMM84JCGMT0WVYHQ0P027P")).toBeInTheDocument();
+  });
+
   it("follows a multi-step conversion stage by stage, and can be closed", () => {
     render(
       <ConvertComposer
