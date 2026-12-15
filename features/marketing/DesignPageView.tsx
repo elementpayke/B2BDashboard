@@ -106,9 +106,12 @@ export function designPageMetadata(page: DesignPage): Metadata {
 export function DesignPageView({
   page,
   lang,
+  extraJsonLd = [],
 }: {
   page: DesignPage;
   lang?: string;
+  /** Page-specific structured data (e.g. live exchange rates). */
+  extraJsonLd?: JsonLdObject[];
 }) {
   const path = `/${page.slug}`;
   const crumbs = [
@@ -137,6 +140,7 @@ export function DesignPageView({
         ]
       : []),
     ...(faq.length ? [faqPageJsonLd(faq)] : []),
+    ...extraJsonLd,
   ];
 
   return (
