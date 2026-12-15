@@ -20,6 +20,7 @@ beforeEach(() => {
 import { ApiRequestError } from "@/lib/apiClient";
 import {
   describeLedgerConversionError,
+  isCompletedConversionStatus,
   isTerminalConversionStatus,
   ledgerPreviewToConversionOut,
   ledgerResultToConversionOut,
@@ -67,6 +68,34 @@ describe("ledgerResultToConversionOut", () => {
     expect(done.id).toBe("fx1");
     expect(done.status).toBe("completed");
     expect(done.destination_amount).toBe("4.20");
+  });
+
+  it("fails closed to pending when confirm omits status (never invent completed)", () => {
+    const quoted = ledgerPreviewToConversionOut(
+      {
+        preview_token: "ep_fx_prev_abc123456",
+        from_currency: "USD",
+        to_currency: "USDT",
+        amount_from: "2.00",
+        amount_to: "2.00",
+      },
+      { sourceAccountId: "1", destinationAccountId: "2" },
+    );
+    const out = ledgerResultToConversionOut({ id: "01ABC" }, quoted);
+    expect(out.status).toBe("pending");
+    expect(isCompletedConversionStatus(out.status)).toBe(false);
+    expect(out.destination_amount_estimated).toBe(false); // preview had no estimate flag
+  });
+});
+
+describe("isCompletedConversionStatus", () => {
+  it("is true only for completed", () => {
+    expect(isCompletedConversionStatus("completed")).toBe(true);
+    expect(isCompletedConversionStatus("COMPLETED")).toBe(true);
+    expect(isCompletedConversionStatus("pending")).toBe(false);
+    expect(isCompletedConversionStatus("failed")).toBe(false);
+    expect(isCompletedConversionStatus("")).toBe(false);
+    expect(isCompletedConversionStatus(null)).toBe(false);
   });
 });
 
