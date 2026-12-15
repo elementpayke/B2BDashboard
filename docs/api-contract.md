@@ -366,8 +366,11 @@ list, that transaction's own detail query, and the dashboard summary.
 - Quotable currencies are whatever the customer holds (Nuvion catalog + USDC/
   USDT). Nuvion decides pair pricing; unquotable → `422 pair_not_supported`.
 - Confirm uses an auto `idempotency_key` (from the preview token when omitted).
-  No user reference/narration field on Convert today — optional later if
-  activity labels need it; not required to settle.
+  That key is hashed into Nuvion `unique_reference` and **must stay unique per
+  conversion** — never reuse or truncate distinct keys into the same reference.
+  No user reference/narration field on Convert today; if one is added later it
+  must not be the sole uniqueness key (append a unique suffix, or keep
+  uniqueness on `idempotency_key` / `unique_reference` only).
 
 ## Africa → fiat VA fund (`/v1/funds/africa-to-fiat`)
 
