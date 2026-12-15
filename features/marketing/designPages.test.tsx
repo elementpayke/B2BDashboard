@@ -74,3 +74,17 @@ describe("design pages", () => {
     expect(isKnownPath("/blog/virtual-dollar-card-what-to-look-for")).toBe(false);
   });
 });
+
+describe("design page structured data", () => {
+  it("emits WebPage on every page and FinancialProduct on product pages", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { DesignPageView } = await import("./DesignPageView");
+    const types = (slug: string) => {
+      const html = renderToStaticMarkup(<DesignPageView page={findDesignPage(slug)!} />);
+      return [...html.matchAll(/"@type":"([A-Za-z]+)"/g)].map((m) => m[1]);
+    };
+    expect(types("about")).toContain("WebPage");
+    expect(types("about")).not.toContain("FinancialProduct");
+    expect(types("virtual-cards")).toEqual(expect.arrayContaining(["WebPage", "FinancialProduct", "BreadcrumbList"]));
+  });
+});
