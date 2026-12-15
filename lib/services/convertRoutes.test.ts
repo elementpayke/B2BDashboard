@@ -59,30 +59,41 @@ describe("route 1 — same currency goes to a book transfer", () => {
   });
 });
 
-describe("route 2 — fiat <-> stablecoin goes to the ramp", () => {
-  it("routes EUR -> USDC as an on-ramp", () => {
+describe("route 2 — fiat <-> stablecoin goes to ledger FX", () => {
+  // Own-account Convert used to send EUR/GBP/USD ↔ USDC|USDT through Mboka's
+  // ramp (`/v1/conversions/quote`). That hit aggregator order-router errors
+  // and ignored the user's USDT destination. Ledger FX is the Nuvion path.
+  it("routes EUR -> USDC on the ledger, not the ramp", () => {
     const route = resolveConvertRoute(fiat("EUR"), stable("USDC"));
-    expect(route.kind).toBe("ramp");
-    expect(route.summary).toContain("On-ramp");
+    expect(route.kind).toBe("ledger_fx");
+    expect(route.settlesVia).toBe("Ledger FX · same customer");
+    expect(route.summary).toContain("Converts on the ledger");
   });
 
-  it("routes USDT -> GBP as an off-ramp", () => {
+  it("routes USDT -> GBP on the ledger", () => {
     const route = resolveConvertRoute(stable("USDT"), fiat("GBP"));
-    expect(route.kind).toBe("ramp");
-    expect(route.summary).toContain("Off-ramp");
+    expect(route.kind).toBe("ledger_fx");
+    expect(route.settlesVia).toBe("Ledger FX · same customer");
   });
 
-  it.each(["EUR", "GBP", "USD"])("accepts %s against a stablecoin", (code) => {
-    expect(resolveConvertRoute(fiat(code), stable("USDC")).kind).toBe("ramp");
+  it.each(["EUR", "GBP", "USD"])("routes %s against a stablecoin on the ledger", (code) => {
+    expect(resolveConvertRoute(fiat(code), stable("USDC")).kind).toBe("ledger_fx");
+    expect(resolveConvertRoute(fiat(code), stable("USDT")).kind).toBe("ledger_fx");
   });
 
-  it.each(["NGN", "CAD", "GHS", "AED"])(
-    "sends %s against a stablecoin to the ledger, which prices it",
+  it("routes USD -> USDT (Polygon) on the ledger", () => {
+    const route = resolveConvertRoute(fiat("USD"), stable("USDT", "polygon"));
+    expect(route.kind).toBe("ledger_fx");
+    expect(isQuotableRoute(route)).toBe(true);
+  });
+
+  it.each(["NGN", "CAD", "GHS", "AED", "KES", "TZS", "ZAR"])(
+    "routes %s bank account against USDC/USDT on the ledger (not OnRamp)",
     (code) => {
-      // The ramp's resolve_pair only takes EUR/GBP/USD; the ledger conversion
-      // takes the rest, so fall through to it rather than refuse.
-      const route = resolveConvertRoute(fiat(code), stable("USDC"));
-      expect(route.kind).toBe("ledger_fx");
+      expect(resolveConvertRoute(fiat(code), stable("USDC")).kind).toBe("ledger_fx");
+      expect(resolveConvertRoute(fiat(code), stable("USDT", "polygon")).kind).toBe(
+        "ledger_fx",
+      );
     },
   );
 });
@@ -94,7 +105,7 @@ describe("route 3 — fiat <-> fiat goes to ledger FX", () => {
     expect(route.settlesVia).toBe("Ledger FX · same customer");
   });
 
-  it("takes the wider ledger set the ramp refuses", () => {
+  it("takes the wider ledger set", () => {
     expect(resolveConvertRoute(fiat("CAD"), fiat("NGN")).kind).toBe("ledger_fx");
     expect(resolveConvertRoute(fiat("AED"), fiat("GHS")).kind).toBe("ledger_fx");
   });
@@ -167,7 +178,7 @@ describe("route 5 — unsupported pairs are refused before the amount", () => {
 
 describe("Stellar USDC converts through the bridged ledger route", () => {
   // CONVERSIONS.md: a Stellar leg is bridged over CCTP via a Nuvion Base USDC
-  // account. The ramp has no bridge, so even EUR/GBP/USD pairs go to the ledger.
+  // account. Even EUR/GBP/USD pairs go to the ledger when a Stellar leg is present.
   it("detects a Stellar leg from the network", () => {
     expect(isStellarLeg(stable("USDC", "stellar"))).toBe(true);
     expect(isStellarLeg(stable("USDC", "STELLAR"))).toBe(true);
@@ -215,8 +226,10 @@ describe("Stellar USDC converts through the bridged ledger route", () => {
     expect(route.reason).toContain("Send");
   });
 
-  it("keeps a non-Stellar EUR/GBP/USD pair on the ramp", () => {
-    expect(resolveConvertRoute(stable("USDC", "base"), fiat("USD")).kind).toBe("ramp");
+  it("keeps a non-Stellar EUR/GBP/USD pair on ledger FX (not the ramp)", () => {
+    expect(resolveConvertRoute(stable("USDC", "base"), fiat("USD")).kind).toBe(
+      "ledger_fx",
+    );
   });
 
   it("still routes a non-Stellar stablecoin pair as direct ledger FX", () => {
@@ -243,9 +256,7 @@ describe("fiat ↔ fiat is not gated by a client-side currency list", () => {
     });
   }
 
-  it("sends a non-ramp fiat against a stablecoin to the ledger too", () => {
-    // The ramp takes only EUR/GBP/USD against a stablecoin, but the ledger
-    // conversion prices the rest, so nothing is refused for currency alone.
+  it("sends any fiat against a stablecoin to the ledger", () => {
     expect(resolveConvertRoute(fiat("KES"), stable("USDC")).kind).toBe("ledger_fx");
   });
 });
