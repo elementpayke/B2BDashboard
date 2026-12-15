@@ -73,7 +73,7 @@ rejects string-literal keys.
 | Send money ("by country" tab) | `POST /v1/orders/quote`, `POST /v1/orders/{quote_id}/accept`, `GET /v1/supported/catalog` | OffRamp payout flow. See mapping notes below. |
 | Send money ("Stablecoin" tab) | `GET /v1/entities`, `GET /v1/entities/{id}/accounts`, `GET /v1/collect/cctp/supported-chains`, `POST /v1/accounts/{account_id}/sends/preview`, `POST /v1/accounts/{account_id}/sends` | Phase 4 account-native send. **USDC** sources from the Element Stellar home; dest chips are Collect-supported EVM chains + Stellar (`0x…` or `G…`). **USDT** remains same-chain Base/Polygon. Preview → confirm with **required** `Idempotency-Key`. No CCTP jargon in UI. See Account-send mapping notes below. |
 | Add money (`features/deposit/DepositFlow.tsx`) — mobile money / bank | `POST /v1/orders/quote` (`order_type: OnRamp`), `POST /v1/orders/{quote_id}/accept` | Fiat-in top-up to the business treasury wallet. Shows `payment_instructions` after accept (momo STK prompt or bank coordinates). Reuses `GET /v1/supported/catalog` for OnRamp provider `networkId`, `useOrderStatus` for post-accept polling, and `Idempotency-Key` on quote. See OnRamp mapping notes below. |
-| Convert (intra FX) | Ramp: `POST /v1/conversions/quote` → accept → `GET /v1/conversions/{id}`. Ledger (incl. Stellar): `POST …/accounts/{id}/conversions/preview` → confirm → poll `GET …/conversions/{cvj_*}` when `route: bridged`. Stellar swaps: `POST /v1/stellar/swaps/quote\|confirm` | **Own-account Convert only** (credits the user’s fiat VA — not remittance OffRamp). Pair routing in `lib/services/convertRoutes.ts`: same-currency → book transfer; EUR/GBP/USD ↔ non-Stellar USDC/USDT → ramp; any Stellar USDC leg → **bridged ledger FX** (CCTP staging, minutes; poll `cvj_*`). Destinations are user-owned accounts. **Convertible currencies** = every fiat the customer can hold (Nuvion catalog incl. KES/TZS/ZAR, plus fiats opened on their entity) + USDC/USDT; no client-side list (`lib/services/conversions.ts` keeps none). A junk code → `422` + `data.supported` (live set), rendered by `describeLedgerConversionError`; a pair Nuvion won't price → `422 pair_not_supported`. **Stellar USDC → owned fiat**: preview ensures the internal Base USDC staging account (reused if it exists, created otherwise — the user never opens it), confirm starts `cvj_*`, CCTP mints to staging, ledger FX credits the held destination. Reverse for owned fiat → Stellar USDC. Fiat ↔ fiat is direct ledger FX, no staging. While staging is still opening → `409 bridge_account_pending` (show "setup in progress", retry). The user must already hold the destination account. UI copy says Convert / account names, never CCTP. OffRamp remains the external payout path. Min amount **1.00**. |
+| Convert (intra FX) | Ledger: `POST …/accounts/{id}/conversions/preview` → confirm → poll `GET …/conversions/{cvj_*}` when `route: bridged`. Stellar swaps: `POST /v1/stellar/swaps/quote\|confirm`. Legacy Phase-3 `POST /v1/conversions/quote` is **not** used for own-account Convert. | **Own-account Convert only** (credits another of the user’s accounts — not remittance OnRamp/OffRamp). Pair routing in `lib/services/convertRoutes.ts`: same-currency fiat → book transfer; **every** other cross-currency pair of owned accounts (any bank fiat ↔ USDC/USDT, fiat↔fiat, USDC↔USDT) → **ledger FX**; any Stellar USDC leg → **bridged ledger FX** (CCTP staging, minutes; poll `cvj_*`). Destinations are user-owned accounts. **Convertible currencies** = every fiat the customer can hold (Nuvion catalog incl. NGN/KES/TZS/ZAR, plus fiats opened on their entity) + USDC/USDT; no client-side list. A junk code → `422` + `data.supported` (live set), rendered by `describeLedgerConversionError`; a pair Nuvion won't price → `422 pair_not_supported`. **Stellar USDC → owned fiat**: preview ensures the internal Base USDC staging account (reused if it exists, created otherwise — the user never opens it), confirm starts `cvj_*`, CCTP mints to staging, ledger FX credits the held destination. Reverse for owned fiat → Stellar USDC. Fiat ↔ fiat is direct ledger FX, no staging. While staging is still opening → `409 bridge_account_pending` (show "setup in progress", retry). The user must already hold the destination account. UI copy says Convert / account names, never CCTP. OnRamp/OffRamp remain the external corridor paths. Min amount **1.00**. No user reference/narration required (confirm uses auto `idempotency_key`). |
 | Cards | `GET/POST /v1/entities/{entity_id}/accounts/{account_id}/cards`, freeze/unfreeze, `GET …/cards/{card_id}/transactions`, `GET …/card-transactions`, **SSE** `GET …/card-transactions/watch` | **Active fiat USD only**. Local-first spend on Mboka (lazy Aggregator backfill when empty). Live spend via SSE `card.transaction` / `card.status` (`useCardTransactionsLive`). PAN/CVV on create/credentials only. |
 | Support / Help | `POST /v1/support/issues` | Help modal (sidebar + More sheet) shows public channels `info@elementpay.net` and WhatsApp `+254 720 752314`, plus an authenticated issue form. Mboka emails `SUPPORT_ADMIN_EMAILS` (env, comma-separated) with session context and Reply-To set to the customer. |
 | Receive (fiat tab) | `GET /v1/iban/accounts` | Shows real IBAN/bank deposit coordinates from issued currency accounts (Track 3). No balances — coordinates only. |
@@ -354,22 +354,23 @@ the order is terminal (`completed`/`failed`/`refunded`/`canceled`) or frozen
 frozen order to later resolve). On terminal it invalidates the transactions
 list, that transaction's own detail query, and the dashboard summary.
 
-## Convert mapping notes (`lib/services/conversions.ts`)
+## Convert mapping notes (`lib/services/convertRoutes.ts`, `ledgerConversions.ts`)
 
-- Partner ledger FX supports **fiat ↔ USDC|USDT** (EUR / GBP / USD). There is
-  no direct EUR↔USD rail.
-- Dashboard modes:
-  - **Fiat → Stablecoin** / **Stablecoin → Fiat**: one quote → accept (USDC or USDT).
-  - **EUR ↔ USD**, and the other pairs among the three supported fiat
-    currencies (EUR↔GBP, GBP↔USD): two hops via a ready USDC
-    FinancialAccount — hop 1 source fiat→USDC, hop 2 USDC→destination fiat.
-    Hop 1 settles before hop 2 is quoted, so the UI pins itself to hop 2
-    first — a failed hop-2 quote stays retryable from the USDC bridge.
-- Quote/accept go through `POST /v1/conversions/quote` and
-  `POST /v1/conversions/{quote_id}/accept` (Mboka Phase 3). Requires locally
-  synced `FinancialAccount` IDs (populated when listing IBAN / entity
-  accounts). Accept defaults its `Idempotency-Key` to the quote id, so a user
-  retry after a timeout cannot settle the same conversion twice.
+- **Convert ≠ OnRamp/OffRamp.** Own-account Convert always uses customer ledger
+  FX (`POST …/accounts/{id}/conversions/preview` → confirm). Corridor top-ups
+  and payouts stay on `orders/quote`. Legacy Phase-3 `POST /v1/conversions/quote`
+  is not selected by Convert routing.
+- Pair routing: same-currency fiat → book transfer; every other owned-account
+  pair (any bank fiat ↔ USDC/USDT, fiat↔fiat, USDC↔USDT) → ledger FX; Stellar
+  USDC leg → bridged ledger FX (`cvj_*`).
+- Quotable currencies are whatever the customer holds (Nuvion catalog + USDC/
+  USDT). Nuvion decides pair pricing; unquotable → `422 pair_not_supported`.
+- Confirm uses an auto `idempotency_key` (from the preview token when omitted).
+  That key is hashed into Nuvion `unique_reference` and **must stay unique per
+  conversion** — never reuse or truncate distinct keys into the same reference.
+  No user reference/narration field on Convert today; if one is added later it
+  must not be the sole uniqueness key (append a unique suffix, or keep
+  uniqueness on `idempotency_key` / `unique_reference` only).
 
 ## Africa → fiat VA fund (`/v1/funds/africa-to-fiat`)
 

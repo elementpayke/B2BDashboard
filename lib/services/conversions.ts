@@ -113,20 +113,12 @@ export function describeConversionRate(quote: ConversionOut): string {
  */
 
 /**
- * Fiat currencies convertible *to or from a stablecoin*.
+ * Fiats Mboka's legacy `/v1/conversions/quote` ramp accepts against USDC|USDT.
  *
- * Narrower than what the ledger converts because the two routes do not share a
- * backend. Fiat↔fiat (and stablecoin↔stablecoin) go to the aggregator's
- * ledger-conversion endpoint, which accepts every fiat the customer holds.
- * Fiat↔stablecoin goes to Mboka's `/v1/conversions/quote`, whose
- * `resolve_pair` accepts only `EUR/GBP/USD ↔ USDC|USDT` and 422s anything
- * else:
- *
- *   "conversions support only EUR/GBP/USD ↔ USDC|USDT"
- *
- * Offering NGN on the ramp produced exactly that error — after the user had
- * chosen a pair and typed an amount. Widen this only when Mboka's
- * `FIAT_CURRENCIES` widens with it.
+ * Own-account Convert no longer routes through that ramp — every cross-currency
+ * pair uses ledger FX (`convertRoutes.ts` → customer conversions/preview). Kept
+ * for the still-exported `conversionsApi` helpers and any caller that talks to
+ * the ramp API directly.
  */
 export const RAMP_FIAT_CURRENCIES = ["EUR", "GBP", "USD"] as const;
 
