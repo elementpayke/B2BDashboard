@@ -390,7 +390,6 @@ import BookTransferModal from "@/components/wallets/BookTransferModal";
 import FundPaymentRequestModal from "@/components/wallets/FundPaymentRequestModal";
 import FundStablecoinModal from "@/components/wallets/FundStablecoinModal";
 import PayoutModal from "@/components/wallets/PayoutModal";
-import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -2674,8 +2673,14 @@ export default function DashboardApp(props: Props = {}) {
         guardScreenNav("payouts")();
       }
     : guardMoneyModal("bulk");
-  const openSelectedAccountSend = () => {
+  /** Send from the open account. A fiat account is preselected as the
+   *  unified-send source (the amount step's pay-from picker honours it). */
+  const openSelectedAccountSend = (fiatAccountId?: string) => {
     guardMoneyModal("send")();
+    if (fiatAccountId) {
+      setState({ sendAccountId: fiatAccountId, sendGroup: "country" });
+      return;
+    }
     if (
       state.selectedAcctKind === "stablecoin" &&
       state.selectedAcctKey.startsWith("stablecoin:")
@@ -6610,11 +6615,12 @@ export default function DashboardApp(props: Props = {}) {
       setState({ ...base, fundFiatLockedId: target.id });
     }
   }}
-  onSend={
-    selectedDepositAccount &&
-    fiatSendOpensBankPayout(String(selectedDepositAccount.currency || ""))
-      ? guardMoneyModal("payout")
-      : openSelectedAccountSend
+  onSend={() =>
+    // Unified sends pay from any account, so fiat Send uses the new SendFlow
+    // with this account preselected. "Bank payout" (⋯ menu) keeps PayoutModal.
+    openSelectedAccountSend(
+      selectedDepositAccount ? String(selectedDepositAccount.id || "") : undefined,
+    )
   }
   onConvert={openConvert}
   onMove={

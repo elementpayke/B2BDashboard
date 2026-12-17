@@ -13,9 +13,8 @@ import { isValidBic, isValidIban, isValidRoutingNumber, looksLikeIban } from "@/
  * - `GET  /v1/sends/{send_id}` one status shape, with failure reason and refund
  *
  * The backend picks the money path (direct, or through a stablecoin account);
- * this module never sees legs. Everything here is behind
- * `NEXT_PUBLIC_UNIFIED_SENDS` so the composer keeps its existing order /
- * account-send wiring wherever the new routes are not live yet.
+ * this module never sees legs. The composer keeps its older order /
+ * account-send wiring only as a fallback when `/v1/sends/options` fails.
  */
 
 export type SendOptions = MbokaSchema<"SendOptionsOut">;
@@ -29,9 +28,11 @@ export type SendMoney = MbokaSchema<"Money">;
 
 export type UnifiedSendOutcome = "sending" | "processing" | "delivered" | "failed" | "refunded";
 
-/** True when the composer should price and send through `/v1/sends`. */
+/** The composer always prices and sends through `/v1/sends`. When
+ *  `/v1/sends/options` is unavailable it falls back to the order /
+ *  account-send wiring (see `unifiedSendsLive` in DashboardApp). */
 export function unifiedSendsEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_UNIFIED_SENDS === "true";
+  return true;
 }
 
 /** Fail closed: a success envelope with no `data` is an error, never a null price. */
