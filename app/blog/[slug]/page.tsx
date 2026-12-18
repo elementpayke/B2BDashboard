@@ -5,6 +5,8 @@ import { JsonLd } from "@/features/marketing/JsonLd";
 import { MarketingShell } from "@/features/marketing/MarketingShell";
 import { LinkGrid, PageIntro, Section } from "@/features/marketing/PageParts";
 import { BLOG_POSTS, findBlogPost } from "@/features/marketing/content/blog";
+import { DesignPageView, designPageMetadata } from "@/features/marketing/DesignPageView";
+import { designBlogPosts, findDesignPage } from "@/features/marketing/designPages";
 import { articleJsonLd, breadcrumbJsonLd } from "@/features/marketing/jsonLd";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -12,13 +14,19 @@ type Props = { params: Promise<{ slug: string }> };
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return BLOG_POSTS.map((p) => ({ slug: p.slug }));
+  // Hand-written posts (content/blog.ts) win; the rest come from the site design.
+  const own = new Set(BLOG_POSTS.map((p) => p.slug));
+  const design = designBlogPosts().map((p) => p.slug.slice("blog/".length));
+  return [...own, ...design.filter((slug) => !own.has(slug))].map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const post = findBlogPost(slug);
-  if (!post) return {};
+  if (!post) {
+    const design = findDesignPage(`blog/${slug}`);
+    return design ? designPageMetadata(design) : {};
+  }
   const path = `/blog/${post.slug}`;
   return {
     title: post.title,
@@ -39,7 +47,11 @@ const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", y
 export default async function BlogPostPage({ params }: Props) {
   const { slug } = await params;
   const post = findBlogPost(slug);
-  if (!post) notFound();
+  if (!post) {
+    const design = findDesignPage(`blog/${slug}`);
+    if (!design) notFound();
+    return <DesignPageView page={design} />;
+  }
   const path = `/blog/${post.slug}`;
   const crumbs = [
     { name: "Home", path: "/" },

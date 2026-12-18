@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { loadPayoutCountriesOrEmpty } from "@/features/marketing/coverage";
 import { designPublicPages } from "@/features/marketing/designPages";
 import { payoutPages, staticPublicPages } from "@/features/marketing/pages";
+import { languageAlternates } from "@/features/marketing/languageAlternates";
 import { CONTENT_UPDATED, absoluteUrl } from "@/features/marketing/site";
 
 // Per request so an outage is never cached as the listing; the catalog
@@ -20,10 +21,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...designPublicPages(),
     ...payoutPages(await loadPayoutCountriesOrEmpty()),
   ];
-  return pages.map((p) => ({
-    url: absoluteUrl(p.path),
-    lastModified: CONTENT_UPDATED,
-    changeFrequency: p.section === "Payouts" ? "daily" : "monthly",
-    priority: p.path === "/" ? 1 : p.path.split("/").length === 2 ? 0.8 : 0.6,
-  }));
+  return pages.map((p) => {
+    const languages = languageAlternates(p.path);
+    return {
+      url: absoluteUrl(p.path),
+      lastModified: CONTENT_UPDATED,
+      changeFrequency: p.section === "Payouts" ? "daily" : "monthly",
+      priority: p.path === "/" ? 1 : p.path.split("/").length === 2 ? 0.8 : 0.6,
+      ...(languages ? { alternates: { languages: absoluteLanguages(languages) } } : {}),
+    };
+  });
+}
+
+/** hreflang map with absolute URLs, as sitemaps require. */
+function absoluteLanguages(languages: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(languages).map(([lang, path]) => [lang, absoluteUrl(path)]));
 }

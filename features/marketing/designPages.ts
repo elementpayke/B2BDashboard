@@ -1,5 +1,6 @@
 import raw from "./content/designPages.json";
 import type { FaqEntry } from "./jsonLd";
+import { BLOG_POSTS } from "./content/blog";
 import { staticPublicPages, type PublicPage } from "./pages";
 
 /**
@@ -19,9 +20,16 @@ export type DesignPage = {
   crumbs: string[];
   hasContactForm: boolean;
   main: DesignNode[];
+  /** Blog posts only: the design's datePublished (YYYY-MM-DD). */
+  published?: string;
 };
 
 export const DESIGN_PAGES = raw as DesignPage[];
+
+/** Design blog posts, served at /blog/<slug> by app/blog/[slug]. */
+export function designBlogPosts(): DesignPage[] {
+  return DESIGN_PAGES.filter((p) => p.slug.startsWith("blog/"));
+}
 
 export function findDesignPage(slug: string): DesignPage | undefined {
   return DESIGN_PAGES.find((p) => p.slug === slug);
@@ -92,5 +100,12 @@ export function designH1(page: DesignPage): string {
 
 /** The design pages as sitemap / llms.txt entries. */
 export function designPublicPages(): PublicPage[] {
-  return DESIGN_PAGES.map((p) => ({ path: `/${p.slug}`, title: p.title, summary: p.description, section: "Site" as const }));
+  // A design blog post already covered by a hand-written one isn't listed twice.
+  const own = new Set(BLOG_POSTS.map((b) => `blog/${b.slug}`));
+  return DESIGN_PAGES.filter((p) => !own.has(p.slug)).map((p) => ({
+    path: `/${p.slug}`,
+    title: p.title,
+    summary: p.description,
+    section: "Site" as const,
+  }));
 }

@@ -118,6 +118,30 @@ export function articleJsonLd(input: { title: string; description: string; path:
   };
 }
 
+/**
+ * The page itself: its language and when its copy was last reviewed, tied to
+ * the site and the organisation so answer engines can attribute and date it.
+ */
+export function webPageJsonLd(input: {
+  title: string;
+  description: string;
+  path: string;
+  inLanguage: string;
+  dateModified: string;
+}): JsonLdObject {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: input.title,
+    description: input.description,
+    url: absoluteUrl(input.path),
+    inLanguage: input.inLanguage,
+    dateModified: input.dateModified,
+    isPartOf: { "@type": "WebSite", url: SITE_URL, name: SITE_NAME },
+    publisher: { "@id": ORG_ID },
+  };
+}
+
 export function faqPageJsonLd(entries: FaqEntry[]): JsonLdObject {
   return {
     "@context": "https://schema.org",
