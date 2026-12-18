@@ -1,5 +1,4 @@
 import {
-  ApiRequestError,
   apiDownloadBlob,
   apiEnvelope,
   apiUpload,
@@ -7,10 +6,12 @@ import {
 } from "@/lib/apiClient";
 import { isValidIsoCountryCode } from "@/lib/data/isoCountries";
 import { newIdempotencyKey } from "@/lib/services/orders";
+import { parseKybError } from "./kybErrors";
+import { businessNameProblem, cleanPhone, identifierProblem, phoneProblem, websiteProblem } from "./kybFieldQuality";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** E.164: + then 7–15 digits, first digit non-zero. */
-const E164_RE = /^\+[1-9]\d{6,14}$/;
+/** E.164 as the backend checks it: + then 8–15 digits, first digit non-zero. */
+const E164_RE = /^\+[1-9]\d{7,14}$/;
 const NAME_RE = /^[\p{L}][\p{L}\s'.-]{0,78}$/u;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -56,33 +57,10 @@ function isValidHttpUrl(raw: string): boolean {
   }
 }
 
-function missingFieldsFromErrorData(data: unknown): string[] {
-  if (!data || typeof data !== "object") return [];
-  const record = data as Record<string, unknown>;
-  if (Array.isArray(record.missing)) {
-    return record.missing.map((item) => String(item)).filter(Boolean);
-  }
-  return [];
-}
 
+/** One readable line for a failed KYB request (see parseKybError for field-level detail). */
 export function formatKybServiceError(err: unknown): string {
-  if (err instanceof ApiRequestError) {
-    if (err.status === 422) {
-      const missing = missingFieldsFromErrorData(err.data);
-      if (missing.length > 0) {
-        return `Missing required items: ${missing.join(", ")}.`;
-      }
-    }
-    if (err.status === 502 || /aggregator returned 502/i.test(err.message)) {
-      return "Verification service is temporarily unavailable. Your details were saved — please try again in a few minutes.";
-    }
-    if (err.status >= 500) {
-      return "Verification service error. Your details were saved — please try again shortly.";
-    }
-    return err.message;
-  }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong. Please try again.";
+  return parseKybError(err).message;
 }
 
 export type KybStatus = "pending" | "submitted" | "approved" | "rejected" | "expired";
@@ -731,7 +709,15 @@ export function validateBusinessStep(draft: KybWizardProfileDraft): string | nul
   if (!draft.legalName.trim() || draft.legalName.trim().length < 2) {
     return "Legal business name is required.";
   }
+  const nameProblem = businessNameProblem(draft.legalName);
+  if (nameProblem) return nameProblem;
   if (!draft.registrationNumber.trim()) return "Registration number is required.";
+  const regProblem = identifierProblem(draft.registrationNumber, "registration number");
+  if (regProblem) return regProblem;
+  if (draft.taxId.trim()) {
+    const taxProblem = identifierProblem(draft.taxId, "tax ID");
+    if (taxProblem) return taxProblem;
+  }
   if (!isValidIsoCountryCode(draft.country)) {
     return "Select a valid business country from the list.";
   }
@@ -755,6 +741,8 @@ export function validateBusinessStep(draft: KybWizardProfileDraft): string | nul
   if (!isValidHttpUrl(draft.website) || !draft.website.trim().toLowerCase().startsWith("https://")) {
     return "Website must be a valid URL starting with https://";
   }
+  const siteProblem = websiteProblem(draft.website);
+  if (siteProblem) return siteProblem;
   if (!draft.sourceOfFunds) return "Select source of funds.";
   return null;
 }
@@ -804,7 +792,7 @@ export function validateAddressUboStep(
     if (!associate.email.trim() || !EMAIL_RE.test(associate.email.trim())) {
       return `A valid email is required for ${who}.`;
     }
-    if (!associate.phoneNumber.trim() || !E164_RE.test(associate.phoneNumber.trim())) {
+    if (!associate.phoneNumber.trim() || !E164_RE.test(cleanPhone(associate.phoneNumber))) {
       return `Phone for ${who} must be E.164 format, e.g. +254700000000.`;
     }
     const ownership = Number(associate.ownershipPercentage);
@@ -832,6 +820,8 @@ export function validateAddressUboStep(
     if (!associate.idNumber.trim() || associate.idNumber.trim().length < 4) {
       return `Enter a valid government ID number for ${who}.`;
     }
+    const idProblem = identifierProblem(associate.idNumber, "ID number");
+    if (idProblem) return `${idProblem.replace(/\.$/, "")} for ${who}.`;
     if (taxCountry === "NG") {
       const bvn = associate.bvn.replace(/\D/g, "");
       const nin = associate.nin.replace(/\D/g, "");
@@ -888,7 +878,19 @@ export function kybFieldErrors(
   const e: KybFieldErrors = {};
   if (section === "business") {
     if (draft.legalName.trim().length < 2) e.legalName = "Enter your business’s legal name.";
+    else {
+      const p = businessNameProblem(draft.legalName);
+      if (p) e.legalName = p;
+    }
     if (!draft.registrationNumber.trim()) e.registrationNumber = "Enter your registration number.";
+    else {
+      const p = identifierProblem(draft.registrationNumber, "registration number");
+      if (p) e.registrationNumber = p;
+    }
+    if (draft.taxId.trim()) {
+      const p = identifierProblem(draft.taxId, "tax ID");
+      if (p) e.taxId = p;
+    }
     if (!isValidIsoCountryCode(draft.country)) e.country = "Choose a country.";
     const inc = normalizeDateOfBirth(draft.incorporationDate);
     if (!inc) {
@@ -910,6 +912,9 @@ export function kybFieldErrors(
     if (!site) e.website = "Enter your business website.";
     else if (!isValidHttpUrl(site) || !site.toLowerCase().startsWith("https://")) {
       e.website = "Enter a full address that starts with https://";
+    } else {
+      const p = websiteProblem(site);
+      if (p) e.website = p;
     }
     if (!draft.sourceOfFunds) e.sourceOfFunds = "Choose where your money comes from.";
   }
@@ -937,7 +942,8 @@ export function kybFieldErrors(
         else if (age > 120) e[k("dateOfBirth")] = "Check the year.";
       }
       if (!EMAIL_RE.test(a.email.trim())) e[k("email")] = "Enter a valid email address.";
-      if (!E164_RE.test(a.phoneNumber.trim())) e[k("phoneNumber")] = "Include the country code, for example +254712345678.";
+      const phone = phoneProblem(a.phoneNumber);
+      if (phone) e[k("phoneNumber")] = phone;
       const own = Number(a.ownershipPercentage);
       if (!a.ownershipPercentage.trim() || !Number.isFinite(own) || own < KYB_MIN_UBO_OWNERSHIP || own > 100) {
         e[k("ownershipPercentage")] = `Enter a number from ${KYB_MIN_UBO_OWNERSHIP} to 100.`;
@@ -946,6 +952,10 @@ export function kybFieldErrors(
       if (!isValidIsoCountryCode(tax)) e[k("country")] = "Choose a country.";
       if (!a.idType) e[k("idType")] = "Choose an ID type.";
       if (a.idNumber.trim().length < 4) e[k("idNumber")] = "Enter the ID number.";
+      else {
+        const p = identifierProblem(a.idNumber, "ID number");
+        if (p) e[k("idNumber")] = p;
+      }
       if (tax === "NG") {
         if (a.bvn.replace(/\D/g, "").length !== 11) e[k("bvn")] = "BVN is 11 digits.";
         if (a.nin.replace(/\D/g, "").length !== 11) e[k("nin")] = "NIN is 11 digits.";
@@ -1017,7 +1027,7 @@ export function buildProfilePayload(draft: KybWizardProfileDraft): KybProfileInp
       },
       date_of_birth: dob,
       email: associate.email.trim() || undefined,
-      phone_number: associate.phoneNumber.trim() || undefined,
+      phone_number: cleanPhone(associate.phoneNumber) || undefined,
       tax_residence_country: taxCountry,
       ...(taxCountry === "NG" && bvn ? { bvn } : {}),
       ...(taxCountry === "NG" && nin ? { nin } : {}),

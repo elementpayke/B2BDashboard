@@ -395,7 +395,12 @@ describe("useKybWizard restore + submit poll", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.error).toMatch(/identity.*tax_id/i);
+      // The missing document is pointed at its card (and the wizard goes back to Documents),
+      // the missing field at its input.
+      expect(result.current.error).toBe("Tax ID: This is required. One document still needs to be uploaded.");
+      expect(result.current.serverFieldErrors).toEqual({ taxId: "This is required." });
+      expect(result.current.step).toBe(3);
+      expect(result.current.docRows.find((r) => r.requirementType === "identity")?.error).toMatch(/Compliance needs this document/);
       expect(result.current.submitted).toBe(false);
     });
   });
@@ -697,6 +702,27 @@ describe("useKybWizard keeps progress across reloads", () => {
     });
     expect(ok).toBe(false);
     expect(result.current.error).toMatch(/already registered/);
+  });
+
+  it("puts the backend's field reasons on the fields, and clears one when it's edited", async () => {
+    patchProfile.mockRejectedValueOnce(
+      new ApiRequestError("Validation error", 422, {
+        errors: [{ loc: "body.website", msg: "Value error, Website must be a full URL, e.g. https://company.com." }],
+      }),
+    );
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    await act(async () => {
+      await result.current.saveProgress("activity");
+    });
+    expect(result.current.error).toBe("Website: Website must be a full URL, e.g. https://company.com.");
+    expect(result.current.serverFieldErrors).toEqual({ website: "Website must be a full URL, e.g. https://company.com." });
+    act(() => {
+      result.current.patchDraft({ website: "https://acme.co.ke" });
+    });
+    expect(result.current.serverFieldErrors).toEqual({});
   });
 
   it("restores answers typed before a reload, without storing ID numbers", async () => {

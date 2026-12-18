@@ -32,6 +32,8 @@ import {
   mergeKybDrafts,
   saveLocalKybDraft,
 } from "@/lib/services/kybDraftStore";
+import { parseKybError, type KybErrorScope } from "@/lib/services/kybErrors";
+import type { KybFieldErrors } from "@/lib/services/kyb";
 
 export type UseKybWizardOptions = {
   businessId: number | null | undefined;
@@ -175,6 +177,8 @@ export function useKybWizard(opts: UseKybWizardOptions) {
   const [shareholderId, setShareholderId] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [submitOutcome, setSubmitOutcome] = useState<KybSubmitOutcome>("submitted");
+  /** The backend's reasons, per field, from the last failed save or submit. */
+  const [serverFieldErrors, setServerFieldErrors] = useState<KybFieldErrors>({});
   /** Bumped when the saved profile has finished loading after (re)opening. */
   const [resumeVersion, setResumeVersion] = useState(0);
 
@@ -305,6 +309,14 @@ export function useKybWizard(opts: UseKybWizardOptions) {
     })();
   }, [opts.enabled, opts.businessId, opts.kybSummary, opts.business, opts.kybStatus]);
 
+  /** Show a failed request: the backend's reason under each field, and one summary line. */
+  const reportError = useCallback((err: unknown, scope: KybErrorScope = "profile", documentTypes?: string[]) => {
+    const parsed = parseKybError(err, { scope, documentTypes });
+    setServerFieldErrors(parsed.fields);
+    setError(parsed.message);
+    return parsed;
+  }, []);
+
   // Keep unsaved answers through a reload (sessionStorage, no ID numbers / BVN / NIN).
   useEffect(() => {
     if (!opts.enabled || !opts.businessId || submitted) return;
@@ -333,18 +345,30 @@ export function useKybWizard(opts: UseKybWizardOptions) {
         } else {
           await kybApi.createProfile(opts.businessId, payload);
         }
+        setServerFieldErrors({});
         setBusy(false);
         return true;
       } catch (err) {
         setBusy(false);
-        setError(formatKybServiceError(err));
+        reportError(err, "profile");
         return false;
       }
     },
-    [draft, opts.businessId],
+    [draft, opts.businessId, reportError],
   );
 
+  /** Editing a field clears the backend's complaint about it. */
+  const clearServerErrors = useCallback((keys: string[]) => {
+    setServerFieldErrors((prev) => {
+      if (!keys.some((k) => k in prev)) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  }, []);
+
   const patchDraft = useCallback((patch: Partial<KybWizardProfileDraft>) => {
+    clearServerErrors(Object.keys(patch).filter((k) => k !== "associates"));
     setDraft((prev) => {
       const next = { ...prev, ...patch };
       if (patch.country && patch.country !== prev.country) {
@@ -357,14 +381,15 @@ export function useKybWizard(opts: UseKybWizardOptions) {
       }
       return next;
     });
-  }, []);
+  }, [clearServerErrors]);
 
   const patchAssociate = useCallback((index: number, patch: Partial<KybWizardProfileDraft["associates"][0]>) => {
+    clearServerErrors(Object.keys(patch).map((k) => `owners.${index}.${k}`));
     setDraft((prev) => ({
       ...prev,
       associates: prev.associates.map((a, i) => (i === index ? { ...a, ...patch } : a)),
     }));
-  }, []);
+  }, [clearServerErrors]);
 
   const setUboCount = useCallback((count: number) => {
     setDraft((prev) => ({
@@ -389,6 +414,8 @@ export function useKybWizard(opts: UseKybWizardOptions) {
     }
     setBusy(true);
     setError("");
+    // Which call failed decides how the backend's field paths are read.
+    let scope: KybErrorScope = "profile";
     try {
       const payload = buildProfilePayload(draft);
       const summary = await kybApi.summary(opts.businessId);
@@ -397,15 +424,17 @@ export function useKybWizard(opts: UseKybWizardOptions) {
       } else {
         await kybApi.createProfile(opts.businessId, payload);
       }
+      scope = "address";
       await kybApi.upsertAddress(opts.businessId, payload.registered_address!);
+      setServerFieldErrors({});
       setBusy(false);
       return true;
     } catch (err) {
       setBusy(false);
-      setError(formatKybServiceError(err));
+      reportError(err, scope);
       return false;
     }
-  }, [draft, opts.businessId, requirements]);
+  }, [draft, opts.businessId, reportError, requirements]);
 
   const prepareDocuments = useCallback(async (): Promise<boolean> => {
     if (!opts.businessId) return false;
@@ -557,7 +586,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
                   ...r,
                   file,
                   uploading: false,
-                  error: formatKybServiceError(err),
+                  error: parseKybError(err, { scope: "document" }).message,
                 }
               : r,
           ),
@@ -634,10 +663,21 @@ export function useKybWizard(opts: UseKybWizardOptions) {
       return true;
     } catch (err) {
       setBusy(false);
-      setError(formatKybServiceError(err));
+      const parsed = reportError(err, "submit", docRows.map((r) => r.requirementType));
+      if (parsed.documents.length) {
+        // Point at the exact documents: mark their cards and go back to Documents.
+        setDocRows((rows) =>
+          rows.map((r) =>
+            parsed.documents.includes(r.requirementType)
+              ? { ...r, submitted: false, error: "Compliance needs this document. Upload it to continue." }
+              : r,
+          ),
+        );
+        setStep(3);
+      }
       return false;
     }
-  }, [draft, opts, pollAfterSubmit]);
+  }, [docRows, draft, opts, pollAfterSubmit, reportError]);
 
   const openDocument = useCallback(
     async (index: number, mode: "view" | "download") => {
@@ -784,6 +824,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
     nextStep,
     backStep,
     saveProgress,
+    serverFieldErrors,
     resumeVersion,
     // Exposed for tests / advanced flows
     ensureShareholderRegistered,

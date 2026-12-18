@@ -102,6 +102,7 @@ export function fakeWizard(over: Partial<KybWizardView> = {}): KybWizardView {
     backStep: noop,
     saveProgress: async () => true,
     resumeVersion: 0,
+    serverFieldErrors: {},
     ...over,
   };
 }

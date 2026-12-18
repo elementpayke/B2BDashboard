@@ -205,7 +205,7 @@ describe("validateProfileDraft", () => {
     draft.country = "US";
     draft.taxId = "";
     expect(validateBusinessStep(draft)).toMatch(/tax id|ein/i);
-    draft.taxId = "12-3456789";
+    draft.taxId = "84-2617391";
     expect(validateBusinessStep(draft)).toBeNull();
   });
 
@@ -284,7 +284,7 @@ describe("validateProfileDraft", () => {
       city: "Nairobi",
       postCode: "00200",
       idType: "NationalIDCard",
-      idNumber: "12345678",
+      idNumber: "29384756",
     };
     expect(validateAddressUboStep(draft)).toMatch(/100%/);
   });
@@ -385,7 +385,7 @@ describe("formatKybServiceError", () => {
       formatKybServiceError(
         new ApiRequestError("Incomplete package", 422, { missing: ["website", "tax_id", "identity"] }),
       ),
-    ).toMatch(/website.*tax_id.*identity/i);
+    ).toBe("Fix 2 fields: Website, Tax ID. Still missing: identity.");
   });
 });
 
