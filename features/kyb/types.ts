@@ -25,6 +25,7 @@ export type KybWizardView = Pick<
   | "backStep"
   | "saveProgress"
   | "resumeVersion"
+  | "serverFieldErrors"
 >;
 
 export type KybFlowProps = {
