@@ -115,6 +115,22 @@ function labelOf(options: readonly { value: string; label: string }[], value: st
   return options.find((o) => o.value === value)?.label ?? "—";
 }
 
+const SECTION_KEYS: Record<KybFormSection, string[]> = {
+  business: ["legalName", "registrationNumber", "country", "taxId", "incorporationDate", "businessType"],
+  activity: ["industry", "website", "estimatedEmployees", "annualRevenueRange", "sourceOfFunds"],
+  address: ["street", "street2", "city", "postCode", "state", "addressCountry"],
+  owners: ["ownershipRemainderNote", "ownershipTotal"],
+};
+
+/** Which screen a field error belongs to. */
+function sectionOfKey(key: string): KybFormSection | null {
+  if (key.startsWith("owners.")) return "owners";
+  for (const [section, keys] of Object.entries(SECTION_KEYS)) {
+    if (keys.includes(key)) return section as KybFormSection;
+  }
+  return null;
+}
+
 function firstIndexOfHook(hook: number): number {
   return STEPS.findIndex((s) => s.hook === hook);
 }
@@ -250,7 +266,14 @@ export default function KybFlow({ wizard: w, onClose, initialScreen, changesRequ
     if (!w.registeredPostalRequired) delete e.postCode;
     return e;
   };
-  const errors: KybFieldErrors = section && attempted[section] ? errorsFor(section) : {};
+  // The backend's reasons for this screen's fields win over the browser's own checks.
+  const serverErrors = Object.fromEntries(
+    Object.entries(w.serverFieldErrors).filter(([k]) => section && sectionOfKey(k) === section),
+  );
+  const errors: KybFieldErrors = {
+    ...(section && attempted[section] ? errorsFor(section) : {}),
+    ...serverErrors,
+  };
 
   const focusFirstError = () => {
     requestAnimationFrame(() => {
@@ -350,6 +373,21 @@ export default function KybFlow({ wizard: w, onClose, initialScreen, changesRequ
     setOpenOwner(0);
     setConfirmRemove(null);
   };
+
+  // When the backend rejects a field on another screen, take the user there.
+  React.useEffect(() => {
+    const first = Object.keys(w.serverFieldErrors)[0];
+    if (!first) return;
+    const target = STEPS.findIndex((s) => s.key === sectionOfKey(first));
+    const owner = first.match(/^owners\.(\d+)\./);
+    const t = window.setTimeout(() => {
+      if (owner) setOpenOwner(Number(owner[1]));
+      if (target >= 0 && target !== ui) editStep(target);
+      focusFirstError();
+    }, 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when new backend errors arrive
+  }, [w.serverFieldErrors]);
 
   /* ───────────────────────── Submitted ───────────────────────── */
   if (w.submitted) {

@@ -240,6 +240,42 @@ describe("KybFlow", () => {
     expect(heading().textContent).toBe("What does your business do?");
   });
 
+  it("shows the backend's reason under the field, not a bare 'Validation error'", () => {
+    render(
+      <KybFlow
+        wizard={fakeWizard({
+          step: 1,
+          draft: filledDraft(),
+          serverFieldErrors: { website: "Website must be a full URL, e.g. https://company.com." },
+          error: "Website: Website must be a full URL, e.g. https://company.com.",
+        })}
+        onClose={() => {}}
+        initialScreen="activity"
+      />,
+    );
+    const site = screen.getByRole("textbox", { name: "Website" });
+    expect(site.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getAllByText(/Website must be a full URL/).length).toBe(2);
+  });
+
+  it("takes the user to the screen with the rejected field", async () => {
+    vi.useFakeTimers();
+    render(
+      <KybFlow
+        wizard={fakeWizard({ step: 1, draft: filledDraft(), serverFieldErrors: { registrationNumber: "Already registered." } })}
+        onClose={() => {}}
+        initialScreen="activity"
+      />,
+    );
+    expect(heading().textContent).toBe("What does your business do?");
+    await act(async () => {
+      vi.runAllTimers();
+    });
+    expect(heading().textContent).toBe("Tell us about your business");
+    expect(screen.getByText("Already registered.")).toBeTruthy();
+    vi.useRealTimers();
+  });
+
   it("closes on Escape", () => {
     const onClose = vi.fn();
     render(<KybFlow wizard={fakeWizard()} onClose={onClose} />);
