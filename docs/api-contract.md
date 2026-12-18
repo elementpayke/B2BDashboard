@@ -192,11 +192,13 @@ rejects string-literal keys.
   generic amount/recipient summary line since the 409 response doesn't
   carry the original accept payload.
 
-## Unified sends (`lib/services/unifiedSends.ts`) — behind `NEXT_PUBLIC_UNIFIED_SENDS`
+## Unified sends (`lib/services/unifiedSends.ts`) — always on
 
 Source: local checkout `../Mboka-Backend` (branch `feat/unified-sends`, `app/routes/unified_sends.py`, `app/schema/unified_sends.py`); types generated from its OpenAPI spec.
 
-With `NEXT_PUBLIC_UNIFIED_SENDS=true` the Send composer prices and sends every method through one contract. With the flag unset it keeps the order (`/v1/orders/quote` → accept) and account-send (`/v1/accounts/{id}/sends`) wiring described above and below.
+The Send composer prices and sends every method through one contract; there is no env flag (`NEXT_PUBLIC_UNIFIED_SENDS` is no longer read). Only when `GET /v1/sends/options` fails does it fall back to the order (`/v1/orders/quote` → accept) and account-send (`/v1/accounts/{id}/sends`) wiring described above and below.
+
+**Send from an account page:** the Send button opens this composer; on a fiat account that account is preselected as the pay-from source (`sendAccountId`). The overflow menu's "Bank payout" still opens the legacy bank payout form (`PayoutModal`).
 
 | Step | Call | Used for |
 |------|------|----------|

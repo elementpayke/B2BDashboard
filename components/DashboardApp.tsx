@@ -182,6 +182,7 @@ import {
   recipientExtraFields,
   sendSourceLabel,
   findWalletDestination,
+  isFinalSend,
   isQuoteExpired as isUnifiedQuoteExpired,
   moneyText as unifiedMoneyText,
   refundText as unifiedRefundText,
@@ -390,7 +391,6 @@ import BookTransferModal from "@/components/wallets/BookTransferModal";
 import FundPaymentRequestModal from "@/components/wallets/FundPaymentRequestModal";
 import FundStablecoinModal from "@/components/wallets/FundStablecoinModal";
 import PayoutModal from "@/components/wallets/PayoutModal";
-import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -2377,6 +2377,18 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [key] });
     }
   };
+  // A unified send settles after confirm, so balances refresh again once its
+  // status is final (the order path does this in useOrderStatus). Once per send.
+  const refreshedUnifiedSendRef = useRef<string | null>(null);
+  const unifiedSendData = unifiedSendQuery.data;
+  useEffect(() => {
+    const id = unifiedSendData?.send_id;
+    if (!id || refreshedUnifiedSendRef.current === id || !isFinalSend(unifiedSendData)) return;
+    refreshedUnifiedSendRef.current = id;
+    refreshMoneyViews();
+    queryClient.invalidateQueries({ queryKey: [QK.sendOptions] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshMoneyViews is recreated each render; keyed on the send.
+  }, [unifiedSendData]);
 
   const closeModal = () => {
     // Escape reaches every open modal through this shared function — block
@@ -2676,8 +2688,14 @@ export default function DashboardApp(props: Props = {}) {
         guardScreenNav("payouts")();
       }
     : guardMoneyModal("bulk");
-  const openSelectedAccountSend = () => {
+  /** Send from the open account. A fiat account is preselected as the
+   *  unified-send source (the amount step's pay-from picker honours it). */
+  const openSelectedAccountSend = (fiatAccountId?: string) => {
     guardMoneyModal("send")();
+    if (fiatAccountId) {
+      setState({ sendAccountId: fiatAccountId, sendGroup: "country" });
+      return;
+    }
     if (
       state.selectedAcctKind === "stablecoin" &&
       state.selectedAcctKey.startsWith("stablecoin:")
@@ -4311,7 +4329,9 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      // A country send keeps the account it was opened from (e.g. Send on a
+      // USD account) as the pay-from choice; stablecoin sends pick their own.
+      sendAccountId: m === "crypto" ? "" : state.sendAccountId,
       sendAsset: "usdc",
     };
     if (m === "crypto") {
@@ -6612,11 +6632,12 @@ export default function DashboardApp(props: Props = {}) {
       setState({ ...base, fundFiatLockedId: target.id });
     }
   }}
-  onSend={
-    selectedDepositAccount &&
-    fiatSendOpensBankPayout(String(selectedDepositAccount.currency || ""))
-      ? guardMoneyModal("payout")
-      : openSelectedAccountSend
+  onSend={() =>
+    // Unified sends pay from any account, so fiat Send uses the new SendFlow
+    // with this account preselected. "Bank payout" (⋯ menu) keeps PayoutModal.
+    openSelectedAccountSend(
+      selectedDepositAccount ? String(selectedDepositAccount.id || "") : undefined,
+    )
   }
   onConvert={openConvert}
   onMove={
