@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildProfilePayload,
+  buildSectionPayload,
   buildShareholderPayload,
   buildUploadFormData,
   canOpenKybWizard,
@@ -21,9 +22,16 @@ import {
   validateProfileDraft,
   validateSubmitStep,
   type KybDocumentRequirements,
+  type KybSaveSection,
   type KybWizardAssociateDraft,
   type KybWizardProfileDraft,
 } from "@/lib/services/kyb";
+import {
+  clearLocalKybDraft,
+  loadLocalKybDraft,
+  mergeKybDrafts,
+  saveLocalKybDraft,
+} from "@/lib/services/kybDraftStore";
 
 export type UseKybWizardOptions = {
   businessId: number | null | undefined;
@@ -167,6 +175,8 @@ export function useKybWizard(opts: UseKybWizardOptions) {
   const [shareholderId, setShareholderId] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [submitOutcome, setSubmitOutcome] = useState<KybSubmitOutcome>("submitted");
+  /** Bumped when the saved profile has finished loading after (re)opening. */
+  const [resumeVersion, setResumeVersion] = useState(0);
 
   /** Only full-reset when business changes, first open, or status becomes editable again. */
   const sessionBusinessIdRef = useRef<number | null | undefined>(undefined);
@@ -218,8 +228,10 @@ export function useKybWizard(opts: UseKybWizardOptions) {
     setShareholderId(null);
     vaultEnrolledRef.current = false;
 
+    // Unsaved answers from before a reload (this tab only), read before anything overwrites them.
+    const localDraft = businessId ? loadLocalKybDraft(businessId) : null;
     const cachedDraft = profileDraftFromSummary(opts.kybSummary, business);
-    setDraft(cachedDraft);
+    setDraft(mergeKybDrafts(cachedDraft, localDraft));
     setStep(
       inferWizardStartStep({
         profile: opts.kybSummary?.profile ?? null,
@@ -237,7 +249,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
         const summary = await kybApi.summary(businessId);
         if (loadId !== resumeLoadIdRef.current) return;
         summaryProfile = (summary.profile as Record<string, unknown> | null) ?? null;
-        setDraft(profileDraftFromSummary(summary, business));
+        setDraft(mergeKybDrafts(profileDraftFromSummary(summary, business), localDraft));
       } catch {
         // Keep cached draft when summary fetch fails.
       }
@@ -289,8 +301,48 @@ export function useKybWizard(opts: UseKybWizardOptions) {
           hasUploadedDocuments,
         }),
       );
+      setResumeVersion((v) => v + 1);
     })();
   }, [opts.enabled, opts.businessId, opts.kybSummary, opts.business, opts.kybStatus]);
+
+  // Keep unsaved answers through a reload (sessionStorage, no ID numbers / BVN / NIN).
+  useEffect(() => {
+    if (!opts.enabled || !opts.businessId || submitted) return;
+    const businessId = opts.businessId;
+    const t = setTimeout(() => saveLocalKybDraft(businessId, draft), 300);
+    return () => clearTimeout(t);
+  }, [draft, opts.enabled, opts.businessId, submitted]);
+
+  /**
+   * Save one screen's answers to the backend (create the profile on first save,
+   * PATCH after). Called on Continue so a reload or another device picks up here.
+   */
+  const saveProgress = useCallback(
+    async (section: KybSaveSection): Promise<boolean> => {
+      if (!opts.businessId) {
+        setError("No business is linked to this session.");
+        return false;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        const payload = buildSectionPayload(draft, section);
+        const summary = await kybApi.summary(opts.businessId);
+        if (summary.profile) {
+          await kybApi.patchProfile(opts.businessId, payload);
+        } else {
+          await kybApi.createProfile(opts.businessId, payload);
+        }
+        setBusy(false);
+        return true;
+      } catch (err) {
+        setBusy(false);
+        setError(formatKybServiceError(err));
+        return false;
+      }
+    },
+    [draft, opts.businessId],
+  );
 
   const patchDraft = useCallback((patch: Partial<KybWizardProfileDraft>) => {
     setDraft((prev) => {
@@ -577,6 +629,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
       }
       setSubmitted(true);
       setBusy(false);
+      clearLocalKybDraft(opts.businessId);
       opts.onSubmitted?.();
       return true;
     } catch (err) {
@@ -648,6 +701,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
         return;
       }
       setError("");
+      if (!(await saveProgress("activity"))) return;
       setStep(2);
       return;
     }
@@ -695,7 +749,7 @@ export function useKybWizard(opts: UseKybWizardOptions) {
       return;
     }
     await submitForReview();
-  }, [docRows, draft, prepareDocuments, requirements, saveProfile, step, submitForReview, uploadDocumentRow]);
+  }, [docRows, draft, prepareDocuments, requirements, saveProfile, saveProgress, step, submitForReview, uploadDocumentRow]);
 
   const backStep = useCallback(() => {
     setError("");
@@ -729,6 +783,8 @@ export function useKybWizard(opts: UseKybWizardOptions) {
     registeredPostalRequired: isRegisteredPostalRequired(requirements),
     nextStep,
     backStep,
+    saveProgress,
+    resumeVersion,
     // Exposed for tests / advanced flows
     ensureShareholderRegistered,
   };
