@@ -65,6 +65,7 @@ Pick a size by **role**; no other sizes exist:
 | `text-amount` | 24 | amount input |
 | `text-hero` | 32 | hero amount (`leading-tight tracking-display`) |
 
+- **Form labels.** Dense panels use the uppercase `text-label` overline. Long forms (business verification, onboarding) use `<Field labelStyle="form">`: a sentence-case `text-lead` semibold label, with hints and errors in `text-body` so they're easy to read on a phone. Mark optional fields with `optional` ("(optional)"), not required ones with asterisks.
 - **Line height:** `leading-tight` 1.05 (display) · `heading` 1.2 · `snug` 1.35 · `body` 1.55 · `relaxed` 1.6.
 - **Tracking:** `tracking-display` −0.04em · `heading` −0.02em (page titles) · `title` −0.01em (card/modal titles) · `label` 0.06em (uppercase labels) · `overline` 0.12em (document overlines).
 
