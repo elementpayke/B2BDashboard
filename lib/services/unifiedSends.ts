@@ -1,6 +1,7 @@
 import { ApiRequestError } from "@/lib/apiClient";
 import { mboka, type MbokaSchema } from "@/lib/api/mboka";
 import { isValidBic, isValidIban, isValidRoutingNumber, looksLikeIban } from "@/lib/bankChecks";
+import { ISO_COUNTRIES } from "@/lib/data/isoCountries";
 import type { AmountLimits } from "@/lib/services/transferTerms";
 
 /**
@@ -331,6 +332,7 @@ const BUSINESS_IDENTIFICATION_TYPE = "L";
 
 const EXTRA_FIELD_OPTIONS: Record<string, SendExtraFieldOption[]> = {
   identification_type: IDENTIFICATION_TYPES,
+  identification_issuing_country: ISO_COUNTRIES.map((c) => ({ value: c.code, label: c.name })),
 };
 
 const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string; hint?: string }> = {
@@ -347,15 +349,14 @@ const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string; 
   beneficiary_address_line_1: { label: "Recipient street address", placeholder: "e.g. 350 5th Ave, Suite 400" },
   beneficiary_city: { label: "Recipient city" },
   beneficiary_postal_code: { label: "Recipient postal code" },
-  sort_code: { label: "Sort code", placeholder: "6 digits, e.g. 12-34-56" },
+  sort_code: { label: "Sort code", placeholder: "12-34-56", hint: "6 digits" },
   identification_type: { label: "Recipient ID type" },
   identification_number: {
     label: "Recipient ID number",
     hint: "Exactly as printed on their ID or business licence",
   },
   identification_issuing_country: {
-    label: "ID issuing country (2-letter code)",
-    placeholder: "e.g. CN",
+    label: "ID issuing country",
     hint: "The country that issued the ID",
   },
 };

@@ -77,6 +77,18 @@ describe("China recipient fields", () => {
     expect(fields.find((f) => f.key === "identification_issuing_country")?.hint).toMatch(/issued/i);
   });
 
+  it("picks the ID issuing country from a list of countries", () => {
+    const country = recipientExtraFields(cnyWire).find((f) => f.key === "identification_issuing_country");
+    expect(country?.label).toBe("ID issuing country");
+    expect(country?.options?.find((o) => o.value === "CN")?.label).toBe("China");
+  });
+
+  it("gives the sort code an example placeholder and its rule as a hint", () => {
+    const sort = recipientExtraFields(fps).find((f) => f.key === "sort_code");
+    expect(sort?.placeholder).toBe("12-34-56");
+    expect(sort?.hint).toBe("6 digits");
+  });
+
   it("asks a wallet rail for no bank fields", () => {
     expect(recipientExtraFields(alipay).map((f) => f.key)).toEqual(ID_FIELDS);
     expect(recipientExtraFields(zelle)).toEqual([]);
