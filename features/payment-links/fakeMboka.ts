@@ -1,0 +1,173 @@
+/**
+ * Storybook-only stand-in for Mboka's payment-link endpoints (business
+ * `/api/mboka/v1/entities/{id}/payment-links` and the public `/api/pay/...`
+ * BFF), mirroring docs/api-contract.md (Payment links). Never imported by app
+ * code.
+ */
+
+type Row = Record<string, unknown>;
+
+export type FakeLinkOptions = {
+  /** Business list call fails. */
+  failList?: boolean;
+  /** Start with no links. */
+  empty?: boolean;
+  /** Public link overrides (status, currency, methods…). */
+  publicLink?: Row;
+  /** Public link call fails with this message. */
+  publicError?: string;
+  /** Status the payer's payment reports. */
+  paymentStatus?: "pending" | "paid" | "failed" | "expired";
+  paymentMethod?: "open_banking" | "interac";
+};
+
+const ok = (data: unknown, status = 200) =>
+  new Response(JSON.stringify({ status: "success", message: "ok", data }), { status, headers: { "Content-Type": "application/json" } });
+const fail = (message: string, status = 400) =>
+  new Response(JSON.stringify({ status: "error", message, data: null }), { status, headers: { "Content-Type": "application/json" } });
+
+const BASE = "https://app.mboka.co/pay/";
+
+function seed(): Row[] {
+  return [
+    {
+      id: "pl_Q7mJx2bVt9KdLr4WzA1sYp3",
+      url: `${BASE}pl_Q7mJx2bVt9KdLr4WzA1sYp3`,
+      title: "Invoice INV-0042",
+      description: "Shipment of 40 cartons",
+      amount: "1250.00",
+      currency: "EUR",
+      kind: "one_time",
+      status: "paid",
+      methods: ["open_banking"],
+      account_id: "acct_eur",
+      paid_count: 1,
+      paid_total: "1250.00",
+      created_at: "2026-12-18T09:12:00Z",
+    },
+    {
+      id: "pl_H2nKc8pXw5TfGq1VbM7eRz0",
+      url: `${BASE}pl_H2nKc8pXw5TfGq1VbM7eRz0`,
+      title: "Workshop seat",
+      description: null,
+      amount: "150.00",
+      currency: "GBP",
+      kind: "reusable",
+      status: "active",
+      methods: ["open_banking"],
+      account_id: "acct_gbp",
+      paid_count: 7,
+      paid_total: "1050.00",
+      created_at: "2026-12-12T14:30:00Z",
+    },
+    {
+      id: "pl_Z9yTr3LmQ6WpXs8KdN2cVb4",
+      url: `${BASE}pl_Z9yTr3LmQ6WpXs8KdN2cVb4`,
+      title: "Monthly retainer",
+      description: null,
+      amount: "2400.00",
+      currency: "CAD",
+      kind: "one_time",
+      status: "paused",
+      methods: ["interac"],
+      account_id: "acct_cad",
+      paid_count: 0,
+      paid_total: "0.00",
+      created_at: "2026-12-02T08:00:00Z",
+    },
+  ];
+}
+
+export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void {
+  const links = opts.empty ? [] : seed();
+  const original = window.fetch.bind(window);
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]!;
+    const method = (init?.method || "GET").toUpperCase();
+    const body = init?.body ? (JSON.parse(String(init.body)) as Row) : {};
+
+    if (path.startsWith("/api/pay/")) {
+      await new Promise((r) => setTimeout(r, 350));
+      if (opts.publicError) return fail(opts.publicError, 404);
+      const [, , , , payments, paymentId] = path.split("/");
+      if (!payments) {
+        return ok({
+          id: "pl_H2nKc8pXw5TfGq1VbM7eRz0",
+          business_name: "Kilimo Exports Ltd",
+          title: "Invoice INV-0042",
+          description: "Shipment of 40 cartons, delivered 16 Dec",
+          amount: "1250.00",
+          currency: "EUR",
+          status: "active",
+          methods: ["open_banking"],
+          ...opts.publicLink,
+        });
+      }
+      if (method === "POST") {
+        const m = String(body.method);
+        return ok({ id: "plp_story000000000000000000", method: m, status: "pending", next: m === "interac" ? "interac_email" : "none" }, 201);
+      }
+      return ok({
+        id: paymentId,
+        method: opts.paymentMethod ?? "open_banking",
+        status: opts.paymentStatus ?? "pending",
+        next: "none",
+      });
+    }
+
+    if (!path.startsWith("/api/mboka/")) return original(input, init);
+    await new Promise((r) => setTimeout(r, 450));
+    const m = /\/v1\/entities\/[^/]+\/payment-links(?:\/([^/]+))?$/.exec(path.slice("/api/mboka".length));
+    if (!m) return fail(`Not faked in Storybook: ${method} ${path}`, 404);
+    if (!m[1]) {
+      if (method === "POST") {
+        const id = `pl_story${Math.random().toString(36).slice(2, 18).padEnd(16, "0")}`;
+        const currency = String(body.account_id).includes("cad") ? "CAD" : String(body.account_id).includes("gbp") ? "GBP" : "EUR";
+        const link = {
+          id,
+          url: `${BASE}${id}`,
+          title: body.title,
+          description: body.description ?? null,
+          amount: body.amount,
+          currency,
+          kind: body.kind,
+          status: "active",
+          methods: [currency === "CAD" ? "interac" : "open_banking"],
+          account_id: body.account_id,
+          paid_count: 0,
+          paid_total: "0.00",
+          created_at: new Date().toISOString(),
+        };
+        links.unshift(link);
+        return ok(link, 201);
+      }
+      if (opts.failList) return fail("Couldn’t load payment links. Try again.", 503);
+      return ok({ payment_links: links });
+    }
+    const link = links.find((l) => l.id === m[1]);
+    if (!link) return fail("Payment link not found.", 404);
+    if (method === "PATCH") {
+      link.status = body.status;
+      return ok(link);
+    }
+    const paid = Number(link.paid_count);
+    return ok({
+      ...link,
+      payments: Array.from({ length: Math.min(paid, 4) }, (_, i) => ({
+        id: `plp_story${String(i).padStart(20, "0")}`,
+        method: (link.methods as string[])[0],
+        status: "paid",
+        amount: link.amount,
+        currency: link.currency,
+        payer_name: ["Anna Schmidt", "Tom Baker", "Léa Martin", "Sam Okafor"][i],
+        payer_email: null,
+        created_at: "2026-12-19T11:20:00Z",
+      })),
+    });
+  };
+  return () => {
+    window.fetch = original;
+  };
+}
