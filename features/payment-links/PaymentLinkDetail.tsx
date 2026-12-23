@@ -1,5 +1,6 @@
 "use client";
 
+import { Notice } from "@/components/patterns/flow";
 import { Amount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -60,7 +61,7 @@ export default function PaymentLinkDetail({
             tone="error"
             title="We couldn’t load this link"
             description={link.error.message}
-            action={<Button onClick={() => link.refetch()}>Try again</Button>}
+            action={<Button variant="secondary" onClick={() => link.refetch()}>Try again</Button>}
           />
         ) : data && status ? (
           <div className="flex flex-col gap-4">
@@ -79,11 +80,7 @@ export default function PaymentLinkDetail({
               ) : null}
             </section>
 
-            {setStatus.isError ? (
-              <p role="alert" className="rounded-md bg-destructive-tint px-3.5 py-2.5 text-body font-semibold text-destructive-text">
-                {setStatus.error.message}
-              </p>
-            ) : null}
+            {setStatus.isError ? <Notice tone="danger">{setStatus.error.message}</Notice> : null}
 
             <section aria-label="Payments" className="flex flex-col gap-2">
               <h3 className="text-label font-bold uppercase tracking-label text-subtle-foreground">
@@ -117,11 +114,7 @@ function PaymentRow({ payment }: { payment: PaymentLinkPayment }) {
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
-        {payment.amount && payment.currency ? (
-          <Amount value={payment.amount} currency={payment.currency} direction="in" size="sm" />
-        ) : (
-          <span className="font-mono text-body">—</span>
-        )}
+        <Amount value={payment.amount ?? null} currency={payment.currency ?? ""} direction="in" size="sm" />
         <Badge tone={view.tone}>{view.label}</Badge>
       </span>
     </li>

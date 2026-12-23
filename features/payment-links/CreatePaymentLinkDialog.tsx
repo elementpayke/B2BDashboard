@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Notice } from "@/components/patterns/flow";
 import { Amount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
 import ChoicePicker from "@/components/ui/ChoicePicker";
@@ -138,7 +139,14 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
         <Field
           label={`Amount (${currency || "—"})`}
           error={touched ? errors.amount : undefined}
-          hint={limits ? `From ${limits.min} to ${Number(limits.max).toLocaleString("en-US")} ${currency}` : undefined}
+          hint={
+            limits ? (
+              <>
+                From <Amount value={limits.min} currency={currency} size="sm" /> to{" "}
+                <Amount value={limits.max} currency={currency} size="sm" />
+              </>
+            ) : undefined
+          }
         >
           <Input value={amount} inputMode="decimal" mono onChange={(e) => setAmount(e.target.value)} placeholder="250.00" />
         </Field>
@@ -176,11 +184,7 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
           </p>
         ) : null}
 
-        {create.isError ? (
-          <p role="alert" className="rounded-md bg-destructive-tint px-3.5 py-2.5 text-body font-semibold text-destructive-text">
-            {create.error.message}
-          </p>
-        ) : null}
+        {create.isError ? <Notice tone="danger">{create.error.message}</Notice> : null}
       </form>
     </DialogContent>
   );

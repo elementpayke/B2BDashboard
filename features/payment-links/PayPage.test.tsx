@@ -103,6 +103,15 @@ describe("PayPage", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/api/pay/${LINK_ID}/payments/${PAY_ID}/checkout`));
   });
 
+  it("labels the bank country picker with a real label", async () => {
+    api.link.mockResolvedValue(EUR_LINK);
+    const { container } = renderPage();
+    await screen.findByLabelText("Your name");
+    const label = container.querySelector('label[for="pay-bank-country"]');
+    expect(label).toHaveTextContent("Your bank’s country");
+    expect(label).not.toHaveAttribute("aria-hidden");
+  });
+
   it("tells an Interac payer to check their email and polls until paid", async () => {
     api.link.mockResolvedValue(CAD_LINK);
     api.start.mockResolvedValue({ id: PAY_ID, method: "interac", status: "pending", next: "interac_email" });
