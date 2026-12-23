@@ -103,6 +103,23 @@ describe("PayPage", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/api/pay/${LINK_ID}/payments/${PAY_ID}/checkout`));
   });
 
+  it("frees the pay button when the payer comes back from their bank with Back", async () => {
+    api.link.mockResolvedValue(EUR_LINK);
+    api.start.mockResolvedValue({ id: PAY_ID, method: "open_banking", status: "pending", next: "checkout" });
+    const navigate = vi.fn();
+    renderPage({ navigate });
+    await screen.findByLabelText("Your name");
+    fillPayer();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to your bank" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: /Continue to your bank/ })).toBeDisabled();
+
+    const restored = new Event("pageshow");
+    Object.defineProperty(restored, "persisted", { value: true });
+    window.dispatchEvent(restored);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue to your bank" })).toBeEnabled());
+  });
+
   it("labels the bank country picker with a real label", async () => {
     api.link.mockResolvedValue(EUR_LINK);
     const { container } = renderPage();

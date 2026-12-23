@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import { Notice } from "@/components/patterns/flow";
 import { Amount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
@@ -160,11 +161,10 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
                 type="button"
                 aria-pressed={kind === k.value}
                 onClick={() => setKind(k.value)}
-                className={
-                  kind === k.value
-                    ? "flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border border-primary bg-accent px-3.5 py-2.5 text-left outline-none focus-visible:shadow-focus"
-                    : "flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border border-border bg-card px-3.5 py-2.5 text-left outline-none hover:bg-muted focus-visible:shadow-focus"
-                }
+                className={cn(
+                  "flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border px-3.5 py-2.5 text-left outline-none focus-visible:shadow-focus",
+                  kind === k.value ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted",
+                )}
               >
                 <span className="font-display text-body-lg font-semibold">{k.label}</span>
                 <span className="text-caption text-muted-foreground">{k.hint}</span>

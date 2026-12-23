@@ -91,9 +91,19 @@ export default function PaymentLinksScreen({
 
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading payment links">
+    <div
+      className="overflow-hidden rounded-2xl border border-border bg-card"
+      aria-busy="true"
+      aria-label="Loading payment links"
+    >
       {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-18 w-full rounded-2xl" />
+        <div key={i} className="flex min-h-18 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0">
+          <span className="flex flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-1/2 rounded-sm" />
+            <Skeleton className="h-3 w-1/3 rounded-sm" />
+          </span>
+          <Skeleton className="h-5 w-24 rounded-sm" />
+        </div>
       ))}
     </div>
   );

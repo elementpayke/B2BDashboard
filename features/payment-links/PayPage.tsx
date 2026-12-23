@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import MbokaLogo from "@/components/brand/MbokaLogo";
 import { Notice } from "@/components/patterns/flow";
 import { Amount } from "@/components/ui/Amount";
@@ -127,7 +127,18 @@ function PayerForm({
   const [country, setCountry] = useState<string>(EUR_BANK_COUNTRIES[0]);
   const [touched, setTouched] = useState(false);
   const start = useStartPayment(link.id);
+  const { reset } = start;
   const errors = payerErrors({ name, email });
+
+  // Back from the bank can restore this page from the back/forward cache with
+  // the hand-off still "in progress"; let the payer start again.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [reset]);
   const isBank = method === "open_banking";
   const handingOff = start.isSuccess && start.data.next === "checkout";
 
