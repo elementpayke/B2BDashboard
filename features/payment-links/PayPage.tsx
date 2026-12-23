@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import MbokaLogo from "@/components/brand/MbokaLogo";
+import { Notice } from "@/components/patterns/flow";
 import { Amount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -11,7 +12,6 @@ import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { countryName } from "@/lib/data/isoCountries";
-import { cn } from "@/lib/utils";
 import {
   EUR_BANK_COUNTRIES,
   methodLabel,
@@ -78,9 +78,9 @@ export default function PayPage({
             onRestart={() => remember(null)}
           />
         ) : data.status === "paid" ? (
-          <Notice title="This link has already been paid">Nothing more to pay. If you think this is wrong, contact {data.businessName}.</Notice>
+          <Notice tone="neutral" role="status" title="This link has already been paid">Nothing more to pay. If you think this is wrong, contact {data.businessName}.</Notice>
         ) : data.status !== "active" || data.methods.length === 0 ? (
-          <Notice title="This link isn’t taking payments right now">Contact {data.businessName} for another way to pay.</Notice>
+          <Notice tone="neutral" role="status" title="This link isn’t taking payments right now">Contact {data.businessName} for another way to pay.</Notice>
         ) : (
           <PayerForm link={data} onStarted={remember} navigate={navigate} />
         )}
@@ -109,18 +109,6 @@ function LinkSummary({ link }: { link: PublicLink }) {
       <Amount value={link.amount} currency={link.currency} size="hero" />
       {link.description ? <p className="text-lead text-muted-foreground">{link.description}</p> : null}
     </header>
-  );
-}
-
-function Notice({ title, tone = "neutral", children, action }: { title: string; tone?: "neutral" | "success" | "danger" | "warning"; children: ReactNode; action?: ReactNode }) {
-  const surface =
-    tone === "success" ? "bg-success-tint" : tone === "danger" ? "bg-destructive-tint" : tone === "warning" ? "bg-warning-tint" : "bg-muted";
-  return (
-    <div role="status" className={cn("flex flex-col gap-2 rounded-xl p-4", surface)}>
-      <h2 className="font-display text-title font-bold">{title}</h2>
-      <p className="text-body-lg text-muted-foreground">{children}</p>
-      {action ? <div className="pt-1">{action}</div> : null}
-    </div>
   );
 }
 
@@ -190,27 +178,18 @@ function PayerForm({
         <Input value={email} type="email" autoComplete="email" inputMode="email" maxLength={254} onChange={(e) => setEmail(e.target.value)} />
       </Field>
       {isBank && link.currency === "EUR" ? (
-        <div className="flex flex-col gap-1.5">
-          <span aria-hidden="true" className="text-lead font-semibold leading-snug text-foreground">
-            Your bank’s country
-          </span>
-          <ChoicePicker
-            id="pay-bank-country"
-            label="Your bank’s country"
-            title="Where is your bank?"
-            value={country}
-            options={COUNTRY_OPTIONS}
-            onChange={setCountry}
-            searchable
-            hideLabel
-          />
-        </div>
+        <ChoicePicker
+          id="pay-bank-country"
+          label="Your bank’s country"
+          labelStyle="form"
+          title="Where is your bank?"
+          value={country}
+          options={COUNTRY_OPTIONS}
+          onChange={setCountry}
+          searchable
+        />
       ) : null}
-      {start.isError ? (
-        <p role="alert" className="rounded-md bg-destructive-tint px-3.5 py-2.5 text-body font-semibold text-destructive-text">
-          {start.error.message}
-        </p>
-      ) : null}
+      {start.isError ? <Notice tone="danger">{start.error.message}</Notice> : null}
       <Button type="submit" block loading={start.isPending || handingOff}>
         {isBank ? "Continue to your bank" : "Send me the Interac request"}
       </Button>
@@ -249,7 +228,7 @@ function PaymentProgress({
       <Notice
         title="We couldn’t check your payment"
         tone="danger"
-        action={<Button onClick={() => payment.refetch()}>Check again</Button>}
+        action={<Button variant="secondary" onClick={() => payment.refetch()}>Check again</Button>}
       >
         {payment.error.message}
       </Notice>
@@ -259,7 +238,7 @@ function PaymentProgress({
   const p = payment.data;
   if (p.status === "paid") {
     return (
-      <Notice title="Payment received" tone="success">
+      <Notice title="Payment received" tone="success" role="status">
         {link.businessName} has your payment. You can close this page.
       </Notice>
     );
@@ -273,24 +252,24 @@ function PaymentProgress({
   }
   if (p.status === "expired") {
     return (
-      <Notice title="This payment request expired" action={again}>
+      <Notice title="This payment request expired" tone="neutral" role="status" action={again}>
         Start again to get a new one.
       </Notice>
     );
   }
   if (bankUnavailable && p.method === "open_banking") {
     return (
-      <Notice title="We couldn’t open your bank" tone="warning" action={again}>
+      <Notice title="We couldn’t open your bank" tone="warning" role="status" action={again}>
         Start again to go back to your bank.
       </Notice>
     );
   }
   return p.method === "interac" ? (
-    <Notice title="Check your email" tone="warning">
+    <Notice title="Check your email" tone="warning" role="status">
       We sent an Interac e-Transfer request to the email you entered. Accept it in your banking app and this page updates on its own.
     </Notice>
   ) : (
-    <Notice title="Waiting for your bank" tone="warning">
+    <Notice title="Waiting for your bank" tone="warning" role="status">
       Your bank is confirming the payment. This usually takes a minute, and this page updates on its own.
     </Notice>
   );

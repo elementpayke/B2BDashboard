@@ -28,6 +28,8 @@ export type ChoicePickerProps = {
   triggerClassName?: string;
   /** Hide the visible field label; `label` still feeds aria / sheet title. */
   hideLabel?: boolean;
+  /** Match `<Field labelStyle>`: "overline" (legacy default) or "form" for single-column forms. */
+  labelStyle?: "overline" | "form";
   /** Shorter mobile bottom sheet (currency / small lists). */
   compactSheet?: boolean;
 };
@@ -91,6 +93,7 @@ export default function ChoicePicker({
   className,
   triggerClassName,
   hideLabel = false,
+  labelStyle = "overline",
   compactSheet = false,
 }: ChoicePickerProps) {
   const compact = useCompactPicker();
@@ -304,7 +307,10 @@ export default function ChoicePicker({
   return (
     <div className={rootClass}>
       {hideLabel ? null : (
-        <label className="ep-money-label" htmlFor={id}>
+        <label
+          className={labelStyle === "form" ? "text-lead font-semibold leading-snug text-foreground" : "ep-money-label"}
+          htmlFor={id}
+        >
           {label}
         </label>
       )}

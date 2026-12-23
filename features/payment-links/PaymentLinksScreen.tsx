@@ -25,11 +25,12 @@ export default function PaymentLinksScreen({
   onRetryAccounts?: () => void;
 }) {
   const entityId = accounts[0]?.entityId ?? null;
+  const entityAccounts = accounts.filter((a) => a.entityId === entityId);
   const links = useLinks(entityId);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const canCreate = accounts.length > 0;
+  const canCreate = entityAccounts.length > 0;
 
   return (
     <div data-slot="payment-links" className="flex flex-col gap-5">
@@ -50,7 +51,7 @@ export default function PaymentLinksScreen({
           tone="error"
           title="We couldn’t load your accounts"
           description="Payment links need your CAD, EUR or GBP account. Try again in a moment."
-          action={onRetryAccounts ? <Button onClick={onRetryAccounts}>Try again</Button> : undefined}
+          action={onRetryAccounts ? <Button variant="secondary" onClick={onRetryAccounts}>Try again</Button> : undefined}
         />
       ) : !canCreate ? (
         <EmptyState
@@ -64,13 +65,13 @@ export default function PaymentLinksScreen({
           tone="error"
           title="We couldn’t load your payment links"
           description={links.error.message}
-          action={<Button onClick={() => links.refetch()}>Try again</Button>}
+          action={<Button variant="secondary" onClick={() => links.refetch()}>Try again</Button>}
         />
       ) : links.data.length === 0 ? (
         <EmptyState
           title="No payment links yet"
           description="Create a link for an invoice, a deposit or a product, then share it by email or chat."
-          action={<Button onClick={() => setCreating(true)}>Create your first link</Button>}
+          action={<Button variant="secondary" onClick={() => setCreating(true)}>Create your first link</Button>}
         />
       ) : (
         <section aria-label="Payment links" className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -80,8 +81,10 @@ export default function PaymentLinksScreen({
         </section>
       )}
 
-      <CreatePaymentLinkDialog open={creating} onOpenChange={setCreating} accounts={accounts} />
-      {entityId ? <PaymentLinkDetail entityId={entityId} linkId={openId} onClose={() => setOpenId(null)} /> : null}
+      <CreatePaymentLinkDialog open={creating} onOpenChange={setCreating} accounts={entityAccounts} />
+      {entityId ? (
+        <PaymentLinkDetail key={openId ?? ""} entityId={entityId} linkId={openId} onClose={() => setOpenId(null)} />
+      ) : null}
     </div>
   );
 }

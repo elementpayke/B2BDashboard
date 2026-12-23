@@ -14,6 +14,7 @@ vi.mock("@/lib/services/paymentLinks", async (importOriginal) => {
 
 const EUR: LinkAccount = { entityId: "pcus_1", accountId: "acct_eur", currency: "EUR", label: "EUR account" };
 const CAD: LinkAccount = { entityId: "pcus_1", accountId: "acct_cad", currency: "CAD", label: "CAD account" };
+const GBP_OTHER: LinkAccount = { entityId: "pcus_2", accountId: "acct_gbp", currency: "GBP", label: "GBP account" };
 
 const LINK: PaymentLink = {
   id: "pl_abcdefghijklmnopqrstuvwx",
@@ -168,5 +169,48 @@ describe("PaymentLinksScreen", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Pause link" }));
     await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith("pcus_1", LINK.id, "paused"));
+  });
+
+  it("only offers accounts from the entity whose links it lists", async () => {
+    api.list.mockResolvedValue([]);
+    renderScreen([EUR, GBP_OTHER]);
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Paid into your EUR account.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Paid into/ })).toBeNull();
+    expect(api.list).toHaveBeenCalledWith("pcus_1");
+  });
+
+  it("doesn't carry one link's pause error into another link", async () => {
+    const other = { ...LINK, id: "pl_zzzzzzzzzzzzzzzzzzzzzzzz", title: "Deposit" };
+    api.list.mockResolvedValue([LINK, other]);
+    api.get.mockImplementation(async (_e: string, id: string) => ({ ...(id === LINK.id ? LINK : other), payments: [] }));
+    api.setStatus.mockRejectedValue(new Error("Couldn’t pause this link."));
+    renderScreen();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Invoice INV-0042/ }));
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Pause link" }));
+    expect(await within(dialog).findByText("Couldn’t pause this link.")).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: /Deposit/ }));
+    dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: "Pause link" });
+    expect(within(dialog).queryByText("Couldn’t pause this link.")).toBeNull();
+  });
+
+  it("shows an unknown payment amount as a dash through Amount", async () => {
+    api.list.mockResolvedValue([LINK]);
+    api.get.mockResolvedValue({
+      ...LINK,
+      payments: [{ id: "plp_bbbbbbbbbbbbbbbbbbbbbbbb", method: "interac", status: "pending", amount: null, currency: null, payer_name: null, payer_email: null, created_at: null }],
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: /Invoice INV-0042/ }));
+    const dialog = await screen.findByRole("dialog");
+    const row = (await within(dialog).findByText("Customer")).closest("li")!;
+    expect(row.querySelector('[data-slot="amount"]')).toHaveTextContent("—");
   });
 });
