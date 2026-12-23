@@ -82,8 +82,20 @@ export type Transaction = {
   fee_currency?: string | null;
   /** Fee lifecycle for account-ledger rows, e.g. `final` / `pending_confirm`. */
   fee_status?: string | null;
-  /** EURC/USDT sold when this row is a Collect swap. */
+  /** EURC/USDT sold when this row is a Collect swap; KES etc. on a fiat deposit. */
   source_currency?: string | null;
+  /**
+   * Fiat-account deposit rows (`source: africa_fund_orchestration`): one row
+   * for "mobile money → EUR" carrying each leg. `stage` is
+   * `paying` / `converting` / `settled` / `failed`.
+   */
+  route?: "direct" | "bridged" | null;
+  merchant_order_id?: number | null;
+  source_amount?: string | null;
+  stable_amount?: string | null;
+  stable_currency?: string | null;
+  destination_amount?: string | null;
+  destination_currency?: string | null;
   created_at: string;
   updated_at: string;
 };
