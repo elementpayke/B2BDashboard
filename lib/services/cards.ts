@@ -339,6 +339,39 @@ export function formatCardPan(number: string | null | undefined): string {
   return digits.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
 }
 
+export type CardExpiry = { month: string; year: string };
+
+/** Disposable cards need an explicit expiry; default to the month after `now`. */
+export function defaultDisposableExpiry(now: Date = new Date()): CardExpiry {
+  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return {
+    month: String(next.getMonth() + 1).padStart(2, "0"),
+    year: String(next.getFullYear()),
+  };
+}
+
+/** Returns an error message, or null when month/year is a valid, non-past expiry. */
+export function disposableExpiryError(
+  month: string,
+  year: string,
+  now: Date = new Date(),
+): string | null {
+  const mm = month.trim();
+  const yyyy = year.trim();
+  if (!/^\d{1,2}$/.test(mm) || Number(mm) < 1 || Number(mm) > 12) {
+    return "Choose an expiry month.";
+  }
+  if (!/^\d{4}$/.test(yyyy)) {
+    return "Choose an expiry year.";
+  }
+  const expiry = Number(yyyy) * 12 + (Number(mm) - 1);
+  const current = now.getFullYear() * 12 + now.getMonth();
+  if (expiry < current) {
+    return "Expiry can’t be in the past.";
+  }
+  return null;
+}
+
 export function formatCardExpiry(
   month: string | null | undefined,
   year: string | null | undefined,
