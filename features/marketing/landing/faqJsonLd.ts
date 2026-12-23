@@ -82,7 +82,7 @@ export const HOME_FAQ_JSON_LD: JsonLdObject = {
       "name": "Can I pay suppliers in China or Europe?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "You can pay European suppliers from your EUR account and suppliers in other markets from your USD or GBP account. If your money is in a local currency, convert it first at a locked quote, then send. The rate and every fee are shown before you confirm."
+        "text": "Yes. Pay suppliers in China by bank transfer in CNY, or in USD over SWIFT. With a CNY account, a CNY payment can come from your USD balance: it is converted into CNY first, and the rate and every fee are shown before you confirm. Pay European suppliers from your EUR account and suppliers in other markets from your USD or GBP account."
       }
     },
     {

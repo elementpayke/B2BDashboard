@@ -161,9 +161,13 @@ export type SendFlowProps = {
     lead?: boolean;
     /** Why the typed value cannot be right (bad routing number, BIC …). */
     error?: string | null;
+    /** A fixed list to pick from (the recipient's ID type) instead of free text. */
+    options?: { value: string; label: string }[];
   }[];
   /** Why the account box cannot be right (an IBAN that fails its checksum). */
   sendRecipientError?: string | null;
+  /** Replaces the account box's default hint (a wallet rail's email-or-phone help). */
+  sendRecipientHint?: string;
   setSendExtraField?: (key: string, value: string) => void;
   sendRecipient: string;
   /** The account exactly as the user entered it (sendRecipient may have been

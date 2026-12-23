@@ -230,25 +230,40 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const providerPicked =
     picked.provider || (p.sendIsCrypto ? chains.length === 1 : providers.length <= 1);
 
-  const isPhone = /phone|mobile/i.test(p.sendRecipientLabel || "");
+  // "Email or mobile number" (wallet rails) takes either, so not a phone keypad.
+  const isPhone =
+    /phone|mobile/i.test(p.sendRecipientLabel || "") && !/email/i.test(p.sendRecipientLabel || "");
   // Mobile money: the country code is fixed by the corridor, so collect it for
   // the user and check the number as they type — not at the quote step.
   const dialCode = !p.sendIsCrypto && p.sendIsMobileRail ? p.sendDialCode : undefined;
   const phoneError = dialCode ? mobileNumberError(p.sendRecipient, dialCode) : null;
   const recipientError = p.sendRecipientError || phoneError;
   const extraFields = p.sendExtraFields || [];
-  const renderExtraField = (f: (typeof extraFields)[number]) => (
-    <Field key={f.key} label={f.label} error={f.error || undefined}>
-      <Input
-        className="h-14"
+  const renderExtraField = (f: (typeof extraFields)[number]) =>
+    f.options ? (
+      <ChoicePicker
+        key={f.key}
+        id={`send-extra-${f.key}`}
+        label={f.label}
+        title={f.label}
         value={f.value}
-        onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
-        placeholder={f.placeholder}
-        autoComplete="off"
-        spellCheck={false}
+        options={f.options}
+        onChange={(value) => p.setSendExtraField?.(f.key, value)}
+        placeholder="Select…"
+        compactSheet
       />
-    </Field>
-  );
+    ) : (
+      <Field key={f.key} label={f.label} error={f.error || undefined}>
+        <Input
+          className="h-14"
+          value={f.value}
+          onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
+          placeholder={f.placeholder}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </Field>
+    );
   const accountReady =
     Boolean(p.sendRecipient.trim()) &&
     (p.sendIsCrypto || Boolean(p.sendRecipientName.trim())) &&
@@ -954,11 +969,13 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
           hint={
             p.sendIsCrypto
               ? `Check it accepts ${p.sendAssetCode} on ${p.sendChainLabel}.`
-              : dialCode
-                ? "Type the number without the country code — a leading 0 is dropped."
-                : isPhone
-                  ? "Local numbers like 07… switch to international format when you leave the field."
-                  : "Check the number with the recipient."
+              : p.sendRecipientHint
+                ? p.sendRecipientHint
+                : dialCode
+                  ? "Type the number without the country code — a leading 0 is dropped."
+                  : isPhone
+                    ? "Local numbers like 07… switch to international format when you leave the field."
+                    : "Check the number with the recipient."
           }
         >
           {dialCode && p.setSendRecipientValue ? (
