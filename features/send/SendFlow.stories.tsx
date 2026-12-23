@@ -79,3 +79,65 @@ export const OnItsWayMobileMoney: Story = {
     />
   ),
 };
+
+const china = {
+  sendCountryChips: [{ idx: 0, name: "China", code: "CNY", flagUrl: "https://flagcdn.com/w40/cn.png" }],
+  sendDestinationSummary: "China · Bank",
+  sendCountryName: "China",
+  sendCountryFlagUrl: "https://flagcdn.com/w40/cn.png",
+  sendCurrencyCode: "CNY",
+  sendCurrencyName: "Chinese Yuan",
+  sendProviderIsRail: true,
+  sendProviderOptions: ["China bank transfer", "Alipay", "SWIFT"],
+  sendRecipientName: "Shenzhen Supplier Co Ltd",
+  sendRecipient: "6222020200112233445",
+  sendArrivalText: "Usually arrives in 1–3 business days",
+  sendRefundWalletOptions: [
+    { value: "cny1", label: "CNY Balance · Available 0.00 CNY" },
+    { value: "usd1", label: "USD Balance · Available 5,000.00 USD · converted to CNY" },
+  ],
+  sendRefundWalletId: "usd1",
+  sendExtraFields: [
+    { key: "swift_bic", label: "SWIFT / BIC", placeholder: "e.g. CHASUS33", lead: true, value: "ICBKCNBJ" },
+    { key: "bank_name", label: "Bank name", value: "ICBC" },
+    {
+      key: "identification_type",
+      label: "Recipient ID type",
+      value: "L",
+      options: [
+        { value: "L", label: "Business licence (company)" },
+        { value: "P", label: "Passport" },
+        { value: "N", label: "National ID card" },
+        { value: "D", label: "Driving licence" },
+        { value: "T", label: "Tax ID" },
+      ],
+    },
+    { key: "identification_number", label: "Recipient ID number", placeholder: "As printed on the document", value: "" },
+    { key: "identification_issuing_country", label: "ID issuing country (2-letter code)", placeholder: "e.g. CN", value: "CN" },
+  ],
+};
+
+/** Paying a supplier in China: rail choice, ID details, paying CNY from USD. */
+export const ChinaSupplier: Story = { render: () => <SendFlow {...baseProps(china)} /> };
+
+/** Alipay takes an email or mobile number in the account box. */
+export const ChinaAlipay: Story = {
+  render: () => (
+    <SendFlow
+      {...baseProps({
+        ...china,
+        sendProviderIdx: 1,
+        sendArrivalText: "Usually arrives the same day",
+        sendRecipientLabel: "Alipay email or mobile number",
+        sendRecipientPlaceholder: "name@example.com or +86…",
+        sendRecipientHint:
+          "Use the email or mobile number on the recipient’s Alipay account. Mobile numbers need the country code.",
+        sendRecipient: "li.wei@example.com",
+        sendRecipientName: "Li Wei",
+        sendExtraFields: china.sendExtraFields.slice(2).map((f) =>
+          f.key === "identification_type" ? { ...f, value: "P" } : f,
+        ),
+      })}
+    />
+  ),
+};

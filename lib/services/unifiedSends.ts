@@ -1,6 +1,7 @@
 import { ApiRequestError } from "@/lib/apiClient";
 import { mboka, type MbokaSchema } from "@/lib/api/mboka";
 import { isValidBic, isValidIban, isValidRoutingNumber, looksLikeIban } from "@/lib/bankChecks";
+import type { AmountLimits } from "@/lib/services/transferTerms";
 
 /**
  * Unified sends — one contract for bank, mobile money and stablecoin sends.
@@ -290,6 +291,8 @@ export function payoutSource(
   return options.sources.find((s) => ids.includes(s.account_id)) ?? null;
 }
 
+export type SendExtraFieldOption = { value: string; label: string };
+
 export type SendExtraField = {
   /** Key sent in `recipient.details`. */
   key: string;
@@ -299,10 +302,34 @@ export type SendExtraField = {
   lead?: boolean;
   /** The rail's country, when it pins one (US for ACH and wire). */
   country?: string | null;
+  /** A fixed list to pick from instead of free text. */
+  options?: SendExtraFieldOption[];
+  /** Personal data that is sent with the payment but never saved with a recipient. */
+  secret?: boolean;
 };
 
 /** Identifiers that say which bank is being paid; asked first. */
-const LEAD_FIELDS = new Set(["routing_number", "swift_bic"]);
+const LEAD_FIELDS = new Set(["routing_number", "swift_bic", "sort_code"]);
+
+/** Fields sent with a payment but never kept in the saved-recipients book. */
+export const SECRET_DETAIL_KEYS: ReadonlySet<string> = new Set(["identification_number"]);
+
+/**
+ * Recipient ID documents CNY payouts need. A business licence makes the
+ * recipient a business (paid under its registered name); the rest are people.
+ */
+const IDENTIFICATION_TYPES: SendExtraFieldOption[] = [
+  { value: "L", label: "Business licence (company)" },
+  { value: "P", label: "Passport" },
+  { value: "N", label: "National ID card" },
+  { value: "D", label: "Driving licence" },
+  { value: "T", label: "Tax ID" },
+];
+const BUSINESS_IDENTIFICATION_TYPE = "L";
+
+const EXTRA_FIELD_OPTIONS: Record<string, SendExtraFieldOption[]> = {
+  identification_type: IDENTIFICATION_TYPES,
+};
 
 const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string }> = {
   routing_number: { label: "Routing number", placeholder: "9 digits" },
@@ -318,6 +345,10 @@ const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string }
   beneficiary_address_line_1: { label: "Recipient street address", placeholder: "e.g. 350 5th Ave, Suite 400" },
   beneficiary_city: { label: "Recipient city" },
   beneficiary_postal_code: { label: "Recipient postal code" },
+  sort_code: { label: "Sort code", placeholder: "6 digits, e.g. 12-34-56" },
+  identification_type: { label: "Recipient ID type" },
+  identification_number: { label: "Recipient ID number", placeholder: "As printed on the document" },
+  identification_issuing_country: { label: "ID issuing country (2-letter code)", placeholder: "e.g. CN" },
 };
 
 /**
@@ -338,13 +369,16 @@ export function recipientExtraFields(
     const key = names[0];
     if (key === "country" && (destination?.country || bicGivesCountry)) continue;
     const copy = EXTRA_FIELD_LABELS[key];
-    out.push({
+    const field: SendExtraField = {
       key,
       label: copy?.label ?? key.replace(/_/g, " "),
       placeholder: copy?.placeholder,
       lead: LEAD_FIELDS.has(key),
       country: destination?.country ?? null,
-    });
+    };
+    if (EXTRA_FIELD_OPTIONS[key]) field.options = EXTRA_FIELD_OPTIONS[key];
+    if (SECRET_DETAIL_KEYS.has(key)) field.secret = true;
+    out.push(field);
   }
   // Bank identifier first, then the rest in the order the rail lists them.
   return [...out.filter((f) => f.lead), ...out.filter((f) => !f.lead)];
@@ -358,7 +392,17 @@ export function missingExtraField(
   return fields.find((f) => !String(values?.[f.key] ?? "").trim()) ?? null;
 }
 
-/** `recipient.details` for the quote: only this rail's fields, trimmed. */
+/** The form a detail is sent in: codes upper-cased, sort codes as bare digits. */
+function normalizeDetail(key: string, value: string): string {
+  if (key === "identification_type" || key === "identification_issuing_country") return value.toUpperCase();
+  if (key === "sort_code") return value.replace(/[\s-]/g, "");
+  return value;
+}
+
+/**
+ * `recipient.details` for the quote: only this rail's fields, trimmed. A
+ * business licence marks the recipient as a business, paid under its name.
+ */
 export function recipientDetails(
   fields: SendExtraField[],
   values: Record<string, string> | null | undefined,
@@ -366,8 +410,9 @@ export function recipientDetails(
   const out: Record<string, string> = {};
   for (const field of fields) {
     const value = String(values?.[field.key] ?? "").trim();
-    if (value) out[field.key] = value;
+    if (value) out[field.key] = normalizeDetail(field.key, value);
   }
+  if (out.identification_type === BUSINESS_IDENTIFICATION_TYPE) out.beneficiary_type = "business";
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -411,6 +456,18 @@ export function extraFieldError(
   if (key === "iban" && !isValidIban(text)) {
     return "That IBAN is not valid. Check it against the recipient’s details.";
   }
+  if (key === "sort_code" && !/^[0-9]{6}$/.test(text.replace(/[\s-]/g, ""))) {
+    return "A sort code is 6 digits, like 12-34-56.";
+  }
+  if (key === "identification_type" && !IDENTIFICATION_TYPES.some((t) => t.value === text.toUpperCase())) {
+    return "Choose the recipient’s ID type.";
+  }
+  if (key === "identification_issuing_country" && !/^[A-Za-z]{2}$/.test(text)) {
+    return "Use the 2-letter country code, like CN.";
+  }
+  if (key === "identification_number" && !/^[A-Za-z0-9-]{4,40}$/.test(text)) {
+    return "Check the ID number: 4 to 40 letters or digits, as printed on the document.";
+  }
   return null;
 }
 
@@ -434,10 +491,62 @@ export function accountBoxError(
   fields: SendExtraField[],
   account: string | null | undefined,
 ): string | null {
-  if (!fields.some((f) => f.key === "swift_bic")) return null;
   const text = String(account ?? "").trim();
-  if (!text || !looksLikeIban(text)) return null;
+  if (!text) return null;
+  if (fields.some((f) => f.key === "sort_code")) {
+    return /^[0-9]{8}$/.test(text.replace(/\s/g, "")) ? null : "A UK account number is 8 digits.";
+  }
+  if (!fields.some((f) => f.key === "swift_bic")) return null;
+  if (!looksLikeIban(text)) return null;
   return isValidIban(text) ? null : "That IBAN is not valid. Check it against the recipient’s details.";
+}
+
+// ---------------------------------------------------------------------------
+// Wallet rails (Alipay, WeChat Pay, Zelle): paid to an email or phone number
+// ---------------------------------------------------------------------------
+
+/** Country calling code a wallet rail's phone numbers start with. */
+const WALLET_DIAL_CODES: Record<string, string> = { CN: "86", US: "1" };
+
+export function isWalletRail(destination: SendDestination | null | undefined): boolean {
+  return destination?.account_field?.type === "wallet_identifier";
+}
+
+/** Label, placeholder and hint for the account box on a wallet rail; null otherwise. */
+export function payoutAccountCopy(
+  destination: SendDestination | null | undefined,
+): { label: string; placeholder: string; hint: string } | null {
+  if (!destination || !isWalletRail(destination)) return null;
+  const dial = WALLET_DIAL_CODES[(destination.country ?? "").toUpperCase()];
+  return {
+    label: `${destination.name} email or mobile number`,
+    placeholder: dial ? `name@example.com or +${dial}…` : "name@example.com or +…",
+    hint: `Use the email or mobile number on the recipient’s ${destination.name} account. Mobile numbers need the country code.`,
+  };
+}
+
+/** Why a wallet id cannot be right, or null. Empty is not an error here. */
+export function walletAccountError(
+  destination: SendDestination | null | undefined,
+  value: string | null | undefined,
+): string | null {
+  if (!isWalletRail(destination)) return null;
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  if (text.includes("@")) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text)
+      ? null
+      : "Enter a full email address, like name@example.com.";
+  }
+  const digits = text.replace(/[\s()-]/g, "");
+  if (!/^\+[1-9][0-9]{6,14}$/.test(digits)) {
+    return "Enter the mobile number with its country code, like +86 138 0013 8000.";
+  }
+  const country = (destination?.country ?? "").toUpperCase();
+  if (country === "US" && !/^\+1[0-9]{10}$/.test(digits)) {
+    return `${destination?.name ?? "This rail"} needs a US number: +1 and 10 digits.`;
+  }
+  return null;
 }
 
 /**
@@ -478,6 +587,85 @@ export function eligibleSendSources(
   const sources = options?.sources ?? [];
   const ids = destination?.source_account_ids ?? [];
   return ids.length > 0 ? sources.filter((s) => ids.includes(s.account_id)) : sources;
+}
+
+/**
+ * Balances that can pay a rail: the ones it names (a CNY balance for a CNY
+ * bank transfer) first, then the business's other fiat balances, which the
+ * backend converts into the named balance before paying out. Stablecoin
+ * wallets cannot pay these rails.
+ */
+export function payoutRailSources(
+  options: SendOptions | null | undefined,
+  destination: SendDestination | null | undefined,
+): SendSource[] {
+  const ids = destination?.source_account_ids ?? [];
+  if (!options || ids.length === 0) return [];
+  const direct = options.sources.filter((s) => ids.includes(s.account_id));
+  const converted = options.sources.filter((s) => !ids.includes(s.account_id) && !s.network);
+  return [...direct, ...converted];
+}
+
+/** True when paying the rail from this balance converts it first. */
+export function sourceConverts(
+  destination: SendDestination | null | undefined,
+  source: SendSource | null | undefined,
+): boolean {
+  const ids = destination?.source_account_ids ?? [];
+  return Boolean(source) && ids.length > 0 && !ids.includes(source!.account_id);
+}
+
+/**
+ * The amount and currency to quote a payout rail with. The backend takes
+ * either the paying balance's currency or the rail's, so a figure typed in
+ * anything else cannot be priced. Null means "ask for it in the rail's
+ * currency".
+ */
+export function payoutQuoteAmount(input: {
+  typedAmount: string;
+  typedCurrency: string;
+  usdAmount: string | null;
+  payCurrency: string;
+  sourceCurrency: string;
+}): { amount: string; currency: string } | null {
+  const typed = input.typedCurrency.trim().toUpperCase();
+  const pay = input.payCurrency.trim().toUpperCase();
+  const source = input.sourceCurrency.trim().toUpperCase();
+  if (typed === pay && pay !== "USD") {
+    return input.typedAmount.trim() ? { amount: input.typedAmount.trim(), currency: pay } : null;
+  }
+  if (typed === "USD" && (pay === "USD" || isUsdLike(source)) && input.usdAmount) {
+    return { amount: input.usdAmount, currency: "USD" };
+  }
+  return null;
+}
+
+/** The rail's amount limits, in its own currency; null when it publishes none. */
+export function destinationLimits(destination: SendDestination | null | undefined): AmountLimits | null {
+  const limits = destination?.limits;
+  if (!limits) return null;
+  const toNum = (value: string | null | undefined) => {
+    const n = Number(String(value ?? "").trim());
+    return String(value ?? "").trim() && Number.isFinite(n) ? n : null;
+  };
+  const min = toNum(limits.min);
+  const max = toNum(limits.max);
+  if (min === null && max === null) return null;
+  return { min, max, currency: limits.currency.toUpperCase() };
+}
+
+/**
+ * How long a rail usually takes, where it is known: wallets pay out the same
+ * day; China bank transfers and SWIFT take 1–3 business days. Null leaves the
+ * corridor's own timing in place.
+ */
+export function payoutRailArrival(destination: SendDestination | null | undefined): string | null {
+  if (!destination) return null;
+  if (isWalletRail(destination)) return "Usually arrives the same day";
+  if (destination.currency.toUpperCase() === "CNY" || /swift/i.test(destination.name)) {
+    return "Usually arrives in 1–3 business days";
+  }
+  return null;
 }
 
 /**
