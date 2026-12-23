@@ -1,5 +1,4 @@
 import {
-  ApiRequestError,
   apiDownloadBlob,
   apiEnvelope,
   apiUpload,
@@ -7,10 +6,12 @@ import {
 } from "@/lib/apiClient";
 import { isValidIsoCountryCode } from "@/lib/data/isoCountries";
 import { newIdempotencyKey } from "@/lib/services/orders";
+import { parseKybError } from "./kybErrors";
+import { businessNameProblem, cleanPhone, identifierProblem, phoneProblem, websiteProblem } from "./kybFieldQuality";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** E.164: + then 7–15 digits, first digit non-zero. */
-const E164_RE = /^\+[1-9]\d{6,14}$/;
+/** E.164 as the backend checks it: + then 8–15 digits, first digit non-zero. */
+const E164_RE = /^\+[1-9]\d{7,14}$/;
 const NAME_RE = /^[\p{L}][\p{L}\s'.-]{0,78}$/u;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -56,33 +57,10 @@ function isValidHttpUrl(raw: string): boolean {
   }
 }
 
-function missingFieldsFromErrorData(data: unknown): string[] {
-  if (!data || typeof data !== "object") return [];
-  const record = data as Record<string, unknown>;
-  if (Array.isArray(record.missing)) {
-    return record.missing.map((item) => String(item)).filter(Boolean);
-  }
-  return [];
-}
 
+/** One readable line for a failed KYB request (see parseKybError for field-level detail). */
 export function formatKybServiceError(err: unknown): string {
-  if (err instanceof ApiRequestError) {
-    if (err.status === 422) {
-      const missing = missingFieldsFromErrorData(err.data);
-      if (missing.length > 0) {
-        return `Missing required items: ${missing.join(", ")}.`;
-      }
-    }
-    if (err.status === 502 || /aggregator returned 502/i.test(err.message)) {
-      return "Verification service is temporarily unavailable. Your details were saved — please try again in a few minutes.";
-    }
-    if (err.status >= 500) {
-      return "Verification service error. Your details were saved — please try again shortly.";
-    }
-    return err.message;
-  }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong. Please try again.";
+  return parseKybError(err).message;
 }
 
 export type KybStatus = "pending" | "submitted" | "approved" | "rejected" | "expired";
@@ -363,9 +341,9 @@ export function kybStatusPresentation(
 export const KYB_DOCUMENT_TYPE_LABELS: Record<string, string> = {
   certificate_of_incorporation: "Certificate of incorporation",
   memorandum_of_association: "Memorandum of association",
-  proof_of_address: "Business proof of address",
-  identity: "Officer photo ID",
-  address: "Officer proof of address",
+  proof_of_address: "Proof of business address",
+  identity: "Photo ID",
+  address: "Proof of home address",
   power_of_attorney: "Power of attorney",
   corporate_structure: "Corporate structure",
   director_structure: "Director structure",
@@ -382,13 +360,13 @@ export const KYB_DOCUMENT_TYPE_LABELS: Record<string, string> = {
 
 export const KYB_DOCUMENT_TYPE_HELP: Record<string, string> = {
   certificate_of_incorporation:
-    "Formation / registration certificate. PDF preferred.",
+    "The certificate you got when the business was registered.",
   memorandum_of_association:
-    "Memorandum & articles, bylaws, or operating agreement.",
+    "Your memorandum and articles of association, bylaws or operating agreement.",
   proof_of_address:
-    "Business address proof dated within 3 months (utility bill or bank letter).",
-  identity: "Passport, national ID, or driver's license for a director / UBO.",
-  address: "Officer residential proof of address (last 3 months).",
+    "A utility bill or bank letter showing the business address, from the last 3 months.",
+  identity: "A passport, national ID or driver’s licence. Make sure all four corners are visible.",
+  address: "A utility bill or bank statement showing their home address, from the last 3 months.",
 };
 
 export function labelForDocumentType(type: string): string {
@@ -510,7 +488,13 @@ export function inferWizardStartStep(input: InferWizardStartStepInput): 1 | 2 | 
   const registration =
     String(profile?.registration_number || input.business?.registration_number || "").trim();
   const hasBusinessBasics = !!(legalName && registration && profile?.business_type);
-  if (!hasBusinessBasics) return 1;
+  // Business details and activity are both step 1; resume there until activity is saved too.
+  const hasActivity = !!(
+    String(profile?.industry || "").trim() &&
+    String(profile?.website || "").trim() &&
+    profile?.source_of_funds
+  );
+  if (!hasBusinessBasics || !hasActivity) return 1;
 
   const addr = profile?.registered_address;
   const hasAddress = !!(addr && String(addr.street || "").trim() && String(addr.city || "").trim());
@@ -725,7 +709,15 @@ export function validateBusinessStep(draft: KybWizardProfileDraft): string | nul
   if (!draft.legalName.trim() || draft.legalName.trim().length < 2) {
     return "Legal business name is required.";
   }
+  const nameProblem = businessNameProblem(draft.legalName);
+  if (nameProblem) return nameProblem;
   if (!draft.registrationNumber.trim()) return "Registration number is required.";
+  const regProblem = identifierProblem(draft.registrationNumber, "registration number");
+  if (regProblem) return regProblem;
+  if (draft.taxId.trim()) {
+    const taxProblem = identifierProblem(draft.taxId, "tax ID");
+    if (taxProblem) return taxProblem;
+  }
   if (!isValidIsoCountryCode(draft.country)) {
     return "Select a valid business country from the list.";
   }
@@ -749,8 +741,8 @@ export function validateBusinessStep(draft: KybWizardProfileDraft): string | nul
   if (!isValidHttpUrl(draft.website) || !draft.website.trim().toLowerCase().startsWith("https://")) {
     return "Website must be a valid URL starting with https://";
   }
-  if (!draft.estimatedEmployees) return "Select estimated employees.";
-  if (!draft.annualRevenueRange) return "Select annual revenue range.";
+  const siteProblem = websiteProblem(draft.website);
+  if (siteProblem) return siteProblem;
   if (!draft.sourceOfFunds) return "Select source of funds.";
   return null;
 }
@@ -800,7 +792,7 @@ export function validateAddressUboStep(
     if (!associate.email.trim() || !EMAIL_RE.test(associate.email.trim())) {
       return `A valid email is required for ${who}.`;
     }
-    if (!associate.phoneNumber.trim() || !E164_RE.test(associate.phoneNumber.trim())) {
+    if (!associate.phoneNumber.trim() || !E164_RE.test(cleanPhone(associate.phoneNumber))) {
       return `Phone for ${who} must be E.164 format, e.g. +254700000000.`;
     }
     const ownership = Number(associate.ownershipPercentage);
@@ -828,6 +820,8 @@ export function validateAddressUboStep(
     if (!associate.idNumber.trim() || associate.idNumber.trim().length < 4) {
       return `Enter a valid government ID number for ${who}.`;
     }
+    const idProblem = identifierProblem(associate.idNumber, "ID number");
+    if (idProblem) return `${idProblem.replace(/\.$/, "")} for ${who}.`;
     if (taxCountry === "NG") {
       const bvn = associate.bvn.replace(/\D/g, "");
       const nin = associate.nin.replace(/\D/g, "");
@@ -864,10 +858,134 @@ export function validateProfileDraft(
   return validateBusinessStep(draft) ?? validateAddressUboStep(draft, requirements);
 }
 
+/** The screens of the KYB flow that collect profile fields. */
+export type KybFormSection = "business" | "activity" | "address" | "owners";
+
+/**
+ * Field → message for one screen, so the UI can show each error under its
+ * own field. Keys are draft field names; owner fields are `owners.<i>.<field>`.
+ * Mirrors validateBusinessStep / validateAddressUboStep (an empty result for
+ * every section means those pass too — kyb.test.ts checks this).
+ */
+export type KybFieldErrors = Record<string, string>;
+
+export function kybFieldErrors(
+  draft: KybWizardProfileDraft,
+  section: KybFormSection,
+  requirements?: KybDocumentRequirements | null,
+  now = new Date(),
+): KybFieldErrors {
+  const e: KybFieldErrors = {};
+  if (section === "business") {
+    if (draft.legalName.trim().length < 2) e.legalName = "Enter your business’s legal name.";
+    else {
+      const p = businessNameProblem(draft.legalName);
+      if (p) e.legalName = p;
+    }
+    if (!draft.registrationNumber.trim()) e.registrationNumber = "Enter your registration number.";
+    else {
+      const p = identifierProblem(draft.registrationNumber, "registration number");
+      if (p) e.registrationNumber = p;
+    }
+    if (draft.taxId.trim()) {
+      const p = identifierProblem(draft.taxId, "tax ID");
+      if (p) e.taxId = p;
+    }
+    if (!isValidIsoCountryCode(draft.country)) e.country = "Choose a country.";
+    const inc = normalizeDateOfBirth(draft.incorporationDate);
+    if (!inc) {
+      e.incorporationDate = draft.incorporationDate.trim()
+        ? "Enter a real date."
+        : "Enter the date your business was registered.";
+    } else {
+      const year = Number(inc.slice(0, 4));
+      if (year < 1900 || year > now.getUTCFullYear()) e.incorporationDate = "Enter a date that isn’t in the future.";
+    }
+    if (!draft.businessType) e.businessType = "Choose a business type.";
+    if (draft.country.trim().toUpperCase() === "US" && !draft.taxId.trim()) {
+      e.taxId = "Enter your EIN. It’s required for US businesses.";
+    }
+  }
+  if (section === "activity") {
+    if (!draft.industry.trim()) e.industry = "Tell us what your business does.";
+    const site = draft.website.trim();
+    if (!site) e.website = "Enter your business website.";
+    else if (!isValidHttpUrl(site) || !site.toLowerCase().startsWith("https://")) {
+      e.website = "Enter a full address that starts with https://";
+    } else {
+      const p = websiteProblem(site);
+      if (p) e.website = p;
+    }
+    if (!draft.sourceOfFunds) e.sourceOfFunds = "Choose where your money comes from.";
+  }
+  if (section === "address") {
+    if (draft.street.trim().length < 3) e.street = "Enter the street address.";
+    const city = draft.city.trim();
+    if (!city) e.city = "Enter the city.";
+    else if (/^(kenya|nigeria|uganda|ghana|tanzania|south africa)$/i.test(city)) {
+      e.city = "That’s a country. Enter the city, for example Nairobi.";
+    }
+    if (isRegisteredPostalRequired(requirements) && !draft.postCode.trim()) e.postCode = "Enter the postal code.";
+    if (!isValidIsoCountryCode(draft.addressCountry)) e.addressCountry = "Choose a country.";
+  }
+  if (section === "owners") {
+    let sum = 0;
+    draft.associates.forEach((a, i) => {
+      const k = (f: string) => `owners.${i}.${f}`;
+      if (!NAME_RE.test(a.firstName.trim())) e[k("firstName")] = "Enter a first name (letters only).";
+      if (!NAME_RE.test(a.lastName.trim())) e[k("lastName")] = "Enter a last name (letters only).";
+      const dob = normalizeDateOfBirth(a.dateOfBirth);
+      if (!dob) e[k("dateOfBirth")] = a.dateOfBirth.trim() ? "Enter a real date." : "Enter their date of birth.";
+      else {
+        const age = ageYearsUtc(dob, now);
+        if (age < 18) e[k("dateOfBirth")] = "Owners must be 18 or older.";
+        else if (age > 120) e[k("dateOfBirth")] = "Check the year.";
+      }
+      if (!EMAIL_RE.test(a.email.trim())) e[k("email")] = "Enter a valid email address.";
+      const phone = phoneProblem(a.phoneNumber);
+      if (phone) e[k("phoneNumber")] = phone;
+      const own = Number(a.ownershipPercentage);
+      if (!a.ownershipPercentage.trim() || !Number.isFinite(own) || own < KYB_MIN_UBO_OWNERSHIP || own > 100) {
+        e[k("ownershipPercentage")] = `Enter a number from ${KYB_MIN_UBO_OWNERSHIP} to 100.`;
+      } else sum += own;
+      const tax = (a.country || draft.addressCountry).trim().toUpperCase();
+      if (!isValidIsoCountryCode(tax)) e[k("country")] = "Choose a country.";
+      if (!a.idType) e[k("idType")] = "Choose an ID type.";
+      if (a.idNumber.trim().length < 4) e[k("idNumber")] = "Enter the ID number.";
+      else {
+        const p = identifierProblem(a.idNumber, "ID number");
+        if (p) e[k("idNumber")] = p;
+      }
+      if (tax === "NG") {
+        if (a.bvn.replace(/\D/g, "").length !== 11) e[k("bvn")] = "BVN is 11 digits.";
+        if (a.nin.replace(/\D/g, "").length !== 11) e[k("nin")] = "NIN is 11 digits.";
+      }
+      if (a.street.trim().length < 3) e[k("street")] = "Enter their street address.";
+      if (!a.city.trim()) e[k("city")] = "Enter their city.";
+    });
+    sum = Math.round(sum * 100) / 100;
+    if (sum > 100) e.ownershipTotal = `Ownership adds up to ${sum}%. It can’t be more than 100%.`;
+    const allValid = !draft.associates.some((_, i) => e[`owners.${i}.ownershipPercentage`]);
+    if (allValid && sum < 100 && !draft.ownershipRemainderNote.trim()) {
+      e.ownershipRemainderNote = "Tell us who owns the rest.";
+    }
+  }
+  return e;
+}
+
+/** Sum of the owners' valid ownership percentages, rounded to 2 dp. */
+export function kybOwnershipTotal(draft: KybWizardProfileDraft): number {
+  const sum = draft.associates.reduce((s, a) => {
+    const n = Number(a.ownershipPercentage);
+    return s + (Number.isFinite(n) && a.ownershipPercentage.trim() ? n : 0);
+  }, 0);
+  return Math.round(sum * 100) / 100;
+}
+
 export function validateKybDocumentFile(file: File): string | null {
   if (file.size <= 0) return "Uploaded file is empty.";
   if (file.size > KYB_MAX_DOCUMENT_BYTES) {
-    return "Document exceeds the 4 MB upload limit. Compress the PDF (or export a smaller scan) and try again.";
+    return "This file is over 4 MB. Compress it or scan at a lower resolution, then try again.";
   }
   const type = (file.type || "").toLowerCase();
   const name = file.name.toLowerCase();
@@ -909,13 +1027,14 @@ export function buildProfilePayload(draft: KybWizardProfileDraft): KybProfileInp
       },
       date_of_birth: dob,
       email: associate.email.trim() || undefined,
-      phone_number: associate.phoneNumber.trim() || undefined,
+      phone_number: cleanPhone(associate.phoneNumber) || undefined,
       tax_residence_country: taxCountry,
       ...(taxCountry === "NG" && bvn ? { bvn } : {}),
       ...(taxCountry === "NG" && nin ? { nin } : {}),
       residential_address: {
-        street: associate.street.trim(),
-        street2: associate.street2.trim() || undefined,
+        // The backend's owner address (AssociateAddressIn) has no street2 and drops
+        // unknown fields, so the apartment / building line goes on the street line.
+        street: [associate.street.trim(), associate.street2.trim()].filter(Boolean).join(", ").slice(0, 200),
         city: associate.city.trim(),
         post_code: associate.postCode.trim() || undefined,
         state: associate.state.trim() || undefined,
@@ -951,6 +1070,43 @@ export function buildProfilePayload(draft: KybWizardProfileDraft): KybProfileInp
     registered_address,
     associates,
   };
+}
+
+/** Wizard screens whose answers are saved to the backend as soon as the user continues. */
+export type KybSaveSection = "business" | "activity" | "address";
+
+/**
+ * The fields one screen collected, as a partial profile for POST (create) or
+ * PATCH (update) /businesses/{id}/kyb/profile. Both accept any subset of
+ * fields, and PATCH only changes what is sent, so progress is kept across
+ * reloads and devices without waiting for the owners step. Owners are never
+ * included here: the backend replaces the whole owners list on every save.
+ */
+export function buildSectionPayload(
+  draft: KybWizardProfileDraft,
+  section: KybSaveSection,
+): Partial<KybProfileInput> {
+  const full = buildProfilePayload(draft);
+  if (section === "business") {
+    return {
+      legal_name: full.legal_name,
+      registration_number: full.registration_number,
+      country: full.country,
+      tax_id: full.tax_id,
+      incorporation_date: full.incorporation_date,
+      business_type: full.business_type,
+    };
+  }
+  if (section === "activity") {
+    return {
+      industry: full.industry,
+      website: full.website,
+      estimated_employees: full.estimated_employees,
+      annual_revenue_range: full.annual_revenue_range,
+      source_of_funds: full.source_of_funds,
+    };
+  }
+  return { registered_address: full.registered_address };
 }
 
 export function buildShareholderPayload(associate: KybWizardAssociateDraft): Record<string, unknown> {

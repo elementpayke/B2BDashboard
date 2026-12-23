@@ -433,9 +433,10 @@ import {
 } from "@/lib/services/depositRampDestination";
 import DepositFlow from "@/features/deposit/DepositFlow";
 import ReceiveModal from "@/components/deposit/ReceiveModal";
-import VerificationScreen from "@/components/verification/VerificationScreen";
-import KybWizardModal from "@/components/verification/KybWizardModal";
-import KybGateBanner from "@/components/verification/KybGateBanner";
+import KybStatusPanel from "@/features/kyb/KybStatusPanel";
+import KybFlow from "@/features/kyb/KybFlow";
+import { clearAllLocalKybDrafts } from "@/lib/services/kybDraftStore";
+import KybHomeBanner from "@/features/kyb/KybHomeBanner";
 import { useKybWizard } from "@/lib/hooks/useKybWizard";
 import {
   canOpenKybWizard,
@@ -1453,6 +1454,7 @@ export default function DashboardApp(props: Props = {}) {
       await authApi.logout();
     } finally {
       queryClient.clear();
+      clearAllLocalKybDrafts();
       router.push("/login");
     }
   };
@@ -6445,7 +6447,7 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 
 {!kybStatusLoading && !kybApproved ? (
-<KybGateBanner verificationStatus={kybStatus} reviewerNotes={kybReviewerNotes} showAction={canOpenKybWizard(kybStatus)} actionLabel={kybActionLabel} onStartVerification={() => { goVerification(); openModalKyb(); }} />
+<KybHomeBanner status={kybStatus} reviewFindings={kybReviewFindings} actionLabel={kybActionLabel} onStart={() => { goVerification(); openModalKyb(); }} onSeeChanges={goVerification} />
 ) : null}
 
 {mfaShouldRemind ? (
@@ -6855,10 +6857,10 @@ export default function DashboardApp(props: Props = {}) {
 </>) : null}
 
 {(isVerification) ? (<>
-<VerificationScreen
+<KybStatusPanel
   status={kybStatus}
   loading={kybStatusLoading}
-  onStartKyb={openModalKyb}
+  onStart={canOpenKybWizard(kybStatus) ? openModalKyb : undefined}
   actionLabel={kybActionLabel}
   reviewerNotes={kybReviewerNotes}
   reviewFindings={kybReviewFindings}
@@ -7553,6 +7555,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   }}
   onHelp={() => openHelp({ category: "deposit" })}
 />
+) : isModalKyb ? (
+<KybFlow
+  wizard={kybWizard}
+  onClose={closeModal}
+  changesRequested={kybStatus === "rejected" ? { notes: kybReviewerNotes, findings: kybReviewFindings } : null}
+/>
 ) : isConvertFlow ? (
 <ConvertComposer
   containerRef={modalRef}
@@ -8103,32 +8111,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 </>) : null}
 </>) : null}
 
-{(isModalKyb) ? (<>
-<KybWizardModal
-  step={kybWizard.step}
-  stepDots={kybWizard.stepDots}
-  stepLabels={kybWizard.stepLabels}
-  draft={kybWizard.draft}
-  patchDraft={kybWizard.patchDraft}
-  patchAssociate={kybWizard.patchAssociate}
-  setUboCount={kybWizard.setUboCount}
-  error={kybWizard.error}
-  busy={kybWizard.busy}
-  docRows={kybWizard.docRows}
-  setDocumentFile={kybWizard.setDocumentFile}
-  uploadDocumentRow={kybWizard.uploadDocumentRow}
-  openDocument={kybWizard.openDocument}
-  replaceDocumentRow={kybWizard.replaceDocumentRow}
-  docsComplete={kybWizard.docsComplete}
-  docsUploading={kybWizard.docsUploading}
-  submitted={kybWizard.submitted}
-  submitOutcome={kybWizard.submitOutcome}
-  registeredPostalRequired={kybWizard.registeredPostalRequired}
-  nextStep={kybWizard.nextStep}
-  backStep={kybWizard.backStep}
-  closeModal={closeModal}
-/>
-</>) : null}
+
 
 {(isModalMfaSetup) ? (
   <TotpEnrollment onComplete={onMfaSetupComplete} onCancel={closeModal} />
