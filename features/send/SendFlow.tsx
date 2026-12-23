@@ -234,25 +234,20 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const extraFields = p.sendExtraFields || [];
   const renderExtraField = (f: (typeof extraFields)[number]) =>
     f.options ? (
-      <div key={f.key} className="flex flex-col gap-1.5">
-        <ChoicePicker
-          id={`send-extra-${f.key}`}
-          label={f.label}
-          title={f.label}
-          value={f.value}
-          options={f.options}
-          onChange={(value) => p.setSendExtraField?.(f.key, value)}
-          placeholder="Select…"
-          compactSheet
-        />
-        {f.error ? (
-          <p role="alert" className="text-caption font-semibold text-destructive-text">
-            {f.error}
-          </p>
-        ) : f.hint ? (
-          <p className="text-caption text-subtle-foreground">{f.hint}</p>
-        ) : null}
-      </div>
+      <ChoicePicker
+        key={f.key}
+        id={`send-extra-${f.key}`}
+        label={f.label}
+        title={f.label}
+        value={f.value}
+        options={f.options}
+        onChange={(value) => p.setSendExtraField?.(f.key, value)}
+        placeholder="Select…"
+        searchable={f.options.length > 8}
+        compactSheet={f.options.length <= 8}
+        hint={f.hint}
+        error={f.error}
+      />
     ) : (
       <Field key={f.key} label={f.label} error={f.error || undefined} hint={f.hint}>
         <Input

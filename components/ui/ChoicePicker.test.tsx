@@ -23,6 +23,20 @@ afterEach(() => {
 });
 
 describe("ChoicePicker", () => {
+  it("ties an error or a hint to the trigger", () => {
+    const { rerender } = render(
+      <ChoicePicker id="idt" label="ID type" value="" options={OPTIONS} onChange={() => {}} hint="On the document" />,
+    );
+    const trigger = screen.getByRole("button", { name: /^ID type:/ });
+    expect(document.getElementById(trigger.getAttribute("aria-describedby")!)).toHaveTextContent("On the document");
+
+    rerender(
+      <ChoicePicker id="idt" label="ID type" value="" options={OPTIONS} onChange={() => {}} hint="On the document" error="Choose an ID type." />,
+    );
+    expect(document.getElementById(trigger.getAttribute("aria-describedby")!)).toHaveTextContent("Choose an ID type.");
+    expect(screen.queryByText("On the document")).toBeNull();
+  });
+
   it("opens a list and reports the chosen value", async () => {
     setViewport(1280);
     const onChange = vi.fn();

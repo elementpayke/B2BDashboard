@@ -120,10 +120,13 @@ const china = {
     },
     {
       key: "identification_issuing_country",
-      label: "ID issuing country (2-letter code)",
-      placeholder: "e.g. CN",
+      label: "ID issuing country",
       hint: "The country that issued the ID",
       value: "CN",
+      options: [
+        { value: "CN", label: "China" },
+        { value: "HK", label: "Hong Kong" },
+      ],
     },
   ],
 };
