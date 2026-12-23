@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cardholderPrefillFromKybProfile,
   clearIssuedCardLivePatches,
+  defaultDisposableExpiry,
+  disposableExpiryError,
   describeCardStatus,
   describeUsdFunding,
   describeUsdFundingIssueNote,
@@ -126,6 +128,27 @@ describe("newCardReference", () => {
     const b = newCardReference("Marketing Ads");
     expect(a).toMatch(/^card-marketing-ads-[a-z0-9]+$/i);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("disposable expiry", () => {
+  const now = new Date(2026, 11, 23);
+
+  it("defaults to the month after now, rolling the year", () => {
+    expect(defaultDisposableExpiry(now)).toEqual({ month: "01", year: "2027" });
+    expect(defaultDisposableExpiry(new Date(2026, 4, 31))).toEqual({ month: "06", year: "2026" });
+  });
+
+  it("accepts the current month and later", () => {
+    expect(disposableExpiryError("12", "2026", now)).toBeNull();
+    expect(disposableExpiryError("3", "2028", now)).toBeNull();
+  });
+
+  it("rejects past, missing, or malformed values", () => {
+    expect(disposableExpiryError("11", "2026", now)).toMatch(/past/);
+    expect(disposableExpiryError("", "2027", now)).toMatch(/month/);
+    expect(disposableExpiryError("13", "2027", now)).toMatch(/month/);
+    expect(disposableExpiryError("01", "27", now)).toMatch(/year/);
   });
 });
 
