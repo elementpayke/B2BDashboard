@@ -15,11 +15,14 @@ import { useLinks } from "./usePaymentLinks";
 
 export default function PaymentLinksScreen({
   accounts,
-  accountsLoading = false,
+  accountsStatus = "ready",
+  onRetryAccounts,
 }: {
   /** CAD, EUR and GBP accounts that can take payments (`linkAccounts`). */
   accounts: LinkAccount[];
-  accountsLoading?: boolean;
+  /** Whether `accounts` is known yet; "error" never falls through to "open an account". */
+  accountsStatus?: "loading" | "error" | "ready";
+  onRetryAccounts?: () => void;
 }) {
   const entityId = accounts[0]?.entityId ?? null;
   const links = useLinks(entityId);
@@ -40,8 +43,15 @@ export default function PaymentLinksScreen({
         }
       />
 
-      {accountsLoading ? (
+      {accountsStatus === "loading" ? (
         <ListSkeleton />
+      ) : accountsStatus === "error" ? (
+        <EmptyState
+          tone="error"
+          title="We couldn’t load your accounts"
+          description="Payment links need your CAD, EUR or GBP account. Try again in a moment."
+          action={onRetryAccounts ? <Button onClick={onRetryAccounts}>Try again</Button> : undefined}
+        />
       ) : !canCreate ? (
         <EmptyState
           title="Open a CAD, EUR or GBP account first"
