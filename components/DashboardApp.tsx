@@ -242,6 +242,7 @@ import {
   friendlyDepositAcceptError,
   friendlySendAcceptError,
   friendlySendQuoteError,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailBlockedByMissingNetworkId,
   sendRailHasChoice as railHasChoice,
@@ -482,8 +483,14 @@ export default function DashboardApp(props: Props = {}) {
     sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendDone: false, sendAsset: "usdc", sendChain: "stellar",
     sendQuote: null as any, sendUnifiedQuote: null as any, sendUnified: null as any, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null as any, sendAccepting: false, sendAcceptError: "",
     sendPreview: null as any, sendConfirm: null as any, sendAccountId: "",
-    /** Fiat account send: corridor currency to select once the catalog loads. */
-    sendPresetCurrency: null as string | null,
+    /** The account a send was started from (account screen Send). It stays
+     *  the payer, and steers the corridor / stablecoin, across method changes. */
+    sendOrigin: null as null | {
+      accountId: string;
+      kind: "fiat" | "stablecoin";
+      currency: string;
+      chain?: string;
+    },
     depositStep: 1, depositGroup: "country", depositSub: "country", depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositPhone: "", depositAmount: "", depositAmountLock: "local", depositPromptSent: false, depositAsset: "usdc", depositNetwork: "stellar",
     depositQuote: null as any, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null as any, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -992,38 +999,6 @@ export default function DashboardApp(props: Props = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sendCatalogQuery.data, sendOptionsQuery.data, state.sendCountryIdx, state.sendRailIdx, setState]);
 
-  // A send opened from a fiat account lands on that currency's corridor and
-  // its bank rail. Unified corridors depend on the send options too, so wait
-  // for both before matching; clear the preset if there is no such corridor.
-  useEffect(() => {
-    const currency = state.sendPresetCurrency;
-    if (state.modal !== "send" || !currency) return;
-    if (!sendCatalogSettled) return;
-    if (unifiedSendsLive() && !sendOptionsQuery.isFetched) return;
-    const countries = sendCountriesFromCatalog(sendCatalogQuery.data);
-    const idx = countries.findIndex((c) => c.code.toUpperCase() === currency);
-    if (idx < 0) {
-      setState({ sendPresetCurrency: null });
-      return;
-    }
-    setState({
-      sendPresetCurrency: null,
-      sendCountryIdx: idx,
-      sendRailIdx: railIndexForMethod(countries[idx].rails, "bank"),
-      sendProviderIdx: 0,
-    });
-    // sendCountriesFromCatalog reads the send options listed here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    state.modal,
-    state.sendPresetCurrency,
-    sendCatalogSettled,
-    sendCatalogQuery.data,
-    sendOptionsQuery.data,
-    sendOptionsQuery.isFetched,
-    setState,
-  ]);
-
   useEffect(() => {
     const countries = sendCountriesFromCatalog(sendCatalogQuery.data);
     if (!countries.length) return;
@@ -1524,7 +1499,7 @@ export default function DashboardApp(props: Props = {}) {
   const moneyFlowReset = {
     sendStep: 1, sendDone: false, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendGroup: "country", sendMethod: null,
     sendQuote: null, sendUnifiedQuote: null, sendUnified: null, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null, sendAccepting: false, sendAcceptError: "",
-    sendPreview: null, sendConfirm: null, sendAccountId: "", sendPresetCurrency: null, sendAsset: "usdc", sendChain: "stellar",
+    sendPreview: null, sendConfirm: null, sendAccountId: "", sendOrigin: null, sendAsset: "usdc", sendChain: "stellar",
     bulkLoaded: false, bulkDone: false, depositStep: 1, depositPromptSent: false, depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositGroup: "country", depositSub: "country",
     depositAmount: "", depositAmountLock: "local", depositQuote: null, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -2702,21 +2677,23 @@ export default function DashboardApp(props: Props = {}) {
     }
     setState({ modal: "kyb" });
   };
-  const guardMoneyModal = (name: string) => () => {
+  /** Returns whether the modal opened (false while /auth/me loads or KYB is pending). */
+  const guardMoneyModal = (name: string) => (): boolean => {
     // Wait for /auth/me before treating KYB as pending — otherwise approved
     // businesses get bounced to verification while the profile is still loading.
-    if (meQuery.isLoading || meQuery.isPending) return;
+    if (meQuery.isLoading || meQuery.isPending) return false;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
     if (!isKybApproved(status)) {
       goVerification();
       if (canOpenKybWizard(status)) openModalKyb();
-      return;
+      return false;
     }
     if (name === "send" || name === "deposit" || name === "receive" || name === "convert") {
       openMoneyFlow(name)();
-      return;
+      return true;
     }
     openModal(name)();
+    return true;
   };
   /** Same KYB gate as guardMoneyModal, but navigates to a screen instead of
    * opening a modal/money-flow overlay. */
@@ -2737,40 +2714,42 @@ export default function DashboardApp(props: Props = {}) {
         guardScreenNav("payouts")();
       }
     : guardMoneyModal("bulk");
+  /** Account screen Send: the global Send flow with this account paying. */
   const openSelectedAccountSend = () => {
-    guardMoneyModal("send")();
     if (
-      state.selectedAcctKind === "stablecoin" &&
-      state.selectedAcctKey.startsWith("stablecoin:")
+      state.selectedAcctKind !== "stablecoin" ||
+      !state.selectedAcctKey.startsWith("stablecoin:")
     ) {
-      const accountId = state.selectedAcctKey.slice("stablecoin:".length);
-      const account =
-        resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
-        (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
-      if (account) {
-        setState({
-          sendAsset: account.currency.trim().toLowerCase(),
-          sendChain: toUiNetworkKey(account.network),
-          sendAccountId: account.id,
-          sendGroup: "crypto",
-          sendMethod: "crypto",
-          sendStep: 2,
-        });
-      }
+      guardMoneyModal("send")();
+      return;
     }
+    const accountId = state.selectedAcctKey.slice("stablecoin:".length);
+    const account =
+      resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
+      (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
+    if (!guardMoneyModal("send")() || !account) return;
+    const asset = account.currency.trim().toLowerCase();
+    const chain = toUiNetworkKey(account.network);
+    setState({
+      sendOrigin: { accountId: account.id, kind: "stablecoin", currency: asset, chain },
+      sendAccountId: account.id,
+      sendAsset: asset,
+      sendChain: chain,
+    });
   };
 
-  /** Send from a fiat account: the global composer, on the account's corridor
-   *  with that balance paying. The corridor is picked once the catalog loads. */
   const openFiatAccountSend =
     (account: { id?: string | number | null; currency?: string | null }) => () => {
-      guardMoneyModal("send")();
-      const currency = String(account.currency || "").trim().toUpperCase();
+      if (!guardMoneyModal("send")()) return;
+      const accountId = String(account.id ?? "");
+      if (!accountId) return;
       setState({
-        sendGroup: "country",
-        sendMethod: "bank",
-        sendAccountId: String(account.id ?? ""),
-        sendPresetCurrency: currency || null,
+        sendOrigin: {
+          accountId,
+          kind: "fiat",
+          currency: String(account.currency || "").trim().toUpperCase(),
+        },
+        sendAccountId: accountId,
       });
     };
 
@@ -2802,7 +2781,7 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      sendAccountId: state.sendOrigin?.accountId || "",
     });
   };
   const openConvert = openMoneyFlow("convert");
@@ -4390,6 +4369,7 @@ export default function DashboardApp(props: Props = {}) {
       openInternalTransfer();
       return;
     }
+    const origin = state.sendOrigin;
     const common = {
       sendMethod: m,
       sendStep: 1,
@@ -4405,16 +4385,23 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      sendAccountId: origin?.accountId || "",
       sendAsset: "usdc",
     };
     if (m === "crypto") {
-      setState({ ...common, sendGroup: "crypto" });
+      const fromWallet = origin?.kind === "stablecoin" ? origin : null;
+      setState({
+        ...common,
+        sendGroup: "crypto",
+        ...(fromWallet ? { sendAsset: fromWallet.currency, sendChain: fromWallet.chain } : {}),
+      });
       return;
     }
-    const prefer = m === "mobile" ? "mobile" : "bank";
-    const countryIdx = sendCountries.findIndex((c) => c.rails.some((r) => r.type === prefer));
-    const idx = countryIdx >= 0 ? countryIdx : 0;
+    const idx = countryIndexForMethod(
+      sendCountries,
+      m === "mobile" ? "mobile" : "bank",
+      origin?.kind === "fiat" ? origin.currency : null,
+    );
     setState({
       ...common,
       sendGroup: "country",
