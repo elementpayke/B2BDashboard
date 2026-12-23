@@ -362,7 +362,7 @@ import MobileBottomNav from "@/components/navigation/MobileBottomNav";
 import MoreSheet from "@/components/navigation/MoreSheet";
 import SupportHelpModal from "@/components/support/SupportHelpModal";
 import type { SupportCategory } from "@/lib/services/support";
-import TransactionsScreen from "@/components/transactions/TransactionsScreen";
+import TransactionsScreen from "@/features/transactions/TransactionsScreen";
 import TxDetailModal from "@/components/transactions/TxDetailModal";
 import WalletsScreen from "@/components/wallets/WalletsScreen";
 import CreateAccountModal from "@/components/wallets/CreateAccountModal";
@@ -6726,34 +6726,18 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 </>) : null}
 
-{(isTransactions) ? (<>
-{(MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (
-<div className="ep-txn-filters" role="group" aria-label="Switch between payments and disbursement batches" style={{ marginBottom: "4px" }}>
-  <button
-    type="button"
-    onClick={() => setState({ txView: "payments" })}
-    className={`ep-txn-filter${s.txView !== "batches" ? " ep-txn-filter--active" : ""}`}
-    aria-pressed={s.txView !== "batches"}
-  >
-    Payments
-  </button>
-  <button
-    type="button"
-    onClick={() => setState({ txView: "batches" })}
-    className={`ep-txn-filter${s.txView === "batches" ? " ep-txn-filter--active" : ""}`}
-    aria-pressed={s.txView === "batches"}
-  >
-    Batches
-  </button>
-</div>
-) : null}
-{(s.txView === "batches" && (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED)) ? (
-<DisbursementBatchHistory
-  sourceAccounts={bulkPayoutSourceAccounts}
-  onDone={() => setState({ txView: "payments" })}
-/>
-) : (
+{(isTransactions) ? (
 <TransactionsScreen
+  batches={(MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? {
+    view: s.txView === "batches" ? "batches" : "payments",
+    onViewChange: (view) => setState({ txView: view }),
+    content: (
+      <DisbursementBatchHistory
+        sourceAccounts={bulkPayoutSourceAccounts}
+        onDone={() => setState({ txView: "payments" })}
+      />
+    ),
+  } : undefined}
   txFilters={txFilters}
   filteredTransactions={filteredTransactions}
   emptyLabel={
@@ -6780,8 +6764,7 @@ export default function DashboardApp(props: Props = {}) {
   onDateRangeChange={(value) => setState({ txDateRange: value })}
   usesLatestFifty={txUsesLatestFifty}
 />
-) }
-</>) : null}
+) : null}
 
 {(isPayouts) ? (
 <div data-screen-label="Payouts">
