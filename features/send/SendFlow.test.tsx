@@ -1002,3 +1002,53 @@ describe("Interac", () => {
     expect(heading("Send money")).toBeInTheDocument();
   });
 });
+
+describe("SendFlow — China rails", () => {
+  const idFields = [
+    {
+      key: "identification_type",
+      label: "Recipient ID type",
+      value: "",
+      options: [
+        { value: "L", label: "Business licence (company)" },
+        { value: "P", label: "Passport" },
+      ],
+    },
+    { key: "identification_number", label: "Recipient ID number", value: "" },
+  ];
+
+  it("picks the recipient's ID type from a list", () => {
+    const setExtra = vi.fn();
+    render(<SendFlow {...baseProps({ sendExtraFields: idFields, setSendExtraField: setExtra })} />);
+    toBankAccount();
+    choose(/^Recipient ID type:/, "Business licence (company)");
+    expect(setExtra).toHaveBeenCalledWith("identification_type", "L");
+    expect(screen.getByLabelText("Recipient ID number")).toBeInTheDocument();
+  });
+
+  it("shows the ID type's error and the ID number's hint", () => {
+    const fields = [
+      { ...idFields[0], error: "Choose the recipient’s ID type." },
+      { ...idFields[1], hint: "As printed on the ID or business licence" },
+    ];
+    render(<SendFlow {...baseProps({ sendExtraFields: fields })} />);
+    toBankAccount();
+    expect(screen.getByText("Choose the recipient’s ID type.")).toBeInTheDocument();
+    expect(screen.getByText("As printed on the ID or business licence")).toBeInTheDocument();
+  });
+
+  it("takes an Alipay email or phone with the wallet's own hint and a text keypad", () => {
+    render(
+      <SendFlow
+        {...baseProps({
+          sendRecipientLabel: "Alipay email or mobile number",
+          sendRecipientHint: "Use the email or mobile number on the recipient’s Alipay account.",
+        })}
+      />,
+    );
+    toBankAccount();
+    const box = screen.getByLabelText("Alipay email or mobile number");
+    expect(box).not.toHaveAttribute("inputmode", "tel");
+    expect(screen.getByText("Use the email or mobile number on the recipient’s Alipay account.")).toBeInTheDocument();
+  });
+});

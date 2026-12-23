@@ -175,11 +175,17 @@ import {
   isUsdLike,
   missingExtraField,
   payableCorridors,
+  destinationLimits,
+  payoutAccountCopy,
+  payoutQuoteAmount,
+  payoutRailArrival,
   payoutRailDestinations,
-  payoutSource,
+  payoutRailSources,
   recipientDetails,
   recipientExtraFields,
   sendSourceLabel,
+  sourceConverts,
+  walletAccountError,
   findWalletDestination,
   isQuoteExpired as isUnifiedQuoteExpired,
   moneyText as unifiedMoneyText,
@@ -926,10 +932,13 @@ export default function DashboardApp(props: Props = {}) {
     const rails = payoutRailDestinations(sendOptionsQuery.data, country.code);
     if (rails.length === 0) return null;
     const destination = rails[Math.min(Math.max(providerIdx, 0), rails.length - 1)];
+    // The rail's own balance first; another fiat balance is converted into it.
+    const sources = payoutRailSources(sendOptionsQuery.data, destination);
     return {
       rails,
       destination,
-      source: payoutSource(sendOptionsQuery.data, destination),
+      sources,
+      source: defaultSendSource(sources, state.sendAccountId),
       fields: recipientExtraFields(destination),
     };
   };
@@ -1574,7 +1583,8 @@ export default function DashboardApp(props: Props = {}) {
         state.sendProviderIdx,
       );
       if (payoutCtx) {
-        // Paid from the held balance: no provider id and no stablecoin wallet.
+        // Paid from a fiat balance (converted first when it is another
+        // currency): no provider id and no stablecoin wallet.
         const patch = {
           sendStep: 2,
           sendQuoteError: payoutCtx.source
@@ -1755,30 +1765,37 @@ export default function DashboardApp(props: Props = {}) {
             throw new Error(`Enter the ${missing.label.toLowerCase()} to continue.`);
           }
           const invalid = invalidExtraField(payoutCtx.fields, state.sendRecipientDetails);
-          const accountError = accountBoxError(payoutCtx.fields, state.sendRecipient);
+          const accountError =
+            walletAccountError(payoutCtx.destination, state.sendRecipient) ||
+            accountBoxError(payoutCtx.fields, state.sendRecipient);
           if (invalid || accountError) {
             throw new Error(invalid?.message || accountError || "Check the bank details.");
           }
-          // A rail pays out the currency it is funded in, so the amount is
-          // that currency as typed — never a converted figure.
-          const typedCcy = amountRate ? state.sendAmountCurrency : "USD";
-          const payoutAmount =
-            payCcy === "USD" ? usdAmount : typedCcy === payCcy ? state.sendAmount.trim() : null;
-          if (!payoutAmount) {
+          // Quoted in the rail's currency or the paying balance's, as typed —
+          // never a figure converted here.
+          const sourceCcy = payoutCtx.source.currency.toUpperCase();
+          const payout = payoutQuoteAmount({
+            typedAmount: state.sendAmount.replace(/,/g, ""),
+            typedCurrency: typedAmountCcy,
+            usdAmount,
+            payCurrency: payCcy,
+            sourceCurrency: sourceCcy,
+          });
+          if (!payout) {
             throw new Error(`Enter the amount in ${payCcy}.`);
           }
-          if (payoutCtx.source.available != null) {
+          if (payoutCtx.source.available != null && payout.currency === sourceCcy) {
             assertSufficientBalance({
-              amount: payoutAmount,
-              balance: { available: payoutCtx.source.available, currency: payCcy },
-              currency: payCcy,
+              amount: payout.amount,
+              balance: { available: payoutCtx.source.available, currency: sourceCcy },
+              currency: sourceCcy,
             });
           }
           const unifiedQuote = await unifiedSendsApi.quote({
             destination_id: payoutCtx.destination.id,
             source_account_id: payoutCtx.source.account_id,
-            amount: payoutAmount,
-            amount_currency: payCcy,
+            amount: payout.amount,
+            amount_currency: payout.currency,
             recipient: {
               name: state.sendRecipientName.trim(),
               account: state.sendRecipient.trim(),
@@ -2787,18 +2804,19 @@ export default function DashboardApp(props: Props = {}) {
       patch.sendRecipient = toE164(String(r.accountNumber || ""), country.dialCode);
     }
     if (r.provider && state.sendGroup === "country") {
-      const catalogProviders = offRampProvidersForRail(
-        sendCatalogQuery.data,
-        country.iso,
-        rail.type,
-        country.code,
-      );
-      const options = providerNamesFromCatalog(catalogProviders);
+      const payoutCtx = sendPayoutContext(countryIdx, railIdx, 0);
+      const options = payoutCtx
+        ? payoutCtx.rails.map((d) => d.name)
+        : providerNamesFromCatalog(
+            offRampProvidersForRail(sendCatalogQuery.data, country.iso, rail.type, country.code),
+          );
       const idx = options.findIndex(
         (name) => name.toLowerCase() === String(r.provider).toLowerCase(),
       );
       if (idx >= 0) patch.sendProviderIdx = idx;
     }
+    // Saved rail details (SWIFT/BIC, ID type …); an ID number is never saved.
+    patch.sendRecipientDetails = { ...(r.details ?? {}) };
     setState(patch);
   };
   const saveCurrentRecipientDetails = async () => {
@@ -2849,6 +2867,10 @@ export default function DashboardApp(props: Props = {}) {
         currency: state.sendGroup === "country" ? country.code : state.sendAsset.toUpperCase(),
         provider,
         network: state.sendGroup === "crypto" ? state.sendChain : undefined,
+        // The client keeps only saveable keys, so an ID number is never sent.
+        details: savePayoutCtx
+          ? recipientDetails(savePayoutCtx.fields, state.sendRecipientDetails)
+          : undefined,
       });
       await queryClient.invalidateQueries({ queryKey: [QK.savedRecipients] });
       setSaveRecipientMessage("Recipient saved. You can pick them next time from saved details.");
@@ -5503,13 +5525,21 @@ export default function DashboardApp(props: Props = {}) {
     : s.sendAccept?.merchant_order_id != null
       ? String(s.sendAccept.merchant_order_id)
       : null;
-  const sendRecipientLabel = s.sendGroup === "crypto" ? "Recipient wallet address" : sendRail.field;
+  const sendPayoutCtx = sendIsCountry
+    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+    : null;
+  // Wallet rails (Alipay, Zelle …) take an email or phone in the account box.
+  const sendWalletCopy = payoutAccountCopy(sendPayoutCtx?.destination);
+  const sendRecipientLabel =
+    s.sendGroup === "crypto" ? "Recipient wallet address" : sendWalletCopy?.label ?? sendRail.field;
   const sendRecipientPlaceholder =
     s.sendGroup === "crypto"
       ? sendCryptoRecipientPlaceholder(s.sendChain)
-      : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
-        ? `+${sendCountry.dialCode}712345678`
-        : sendRail.placeholder;
+      : sendWalletCopy
+        ? sendWalletCopy.placeholder
+        : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
+          ? `+${sendCountry.dialCode}712345678`
+          : sendRail.placeholder;
   // USDC + USDT chips and Base/Polygon/Stellar chains come from live sendable
   // wallets (bootstrap + /entities accounts) — never mock Ethereum/Solana.
   const sendableAccountsForPicker = mergeSendableAccounts(
@@ -5781,19 +5811,22 @@ export default function DashboardApp(props: Props = {}) {
     String(sendPreview.total_debit).trim()
       ? `${String(sendPreview.total_debit).trim()} ${sendFeeCurrency}`
       : null;
-  const sendLimits = sendIsCountry ? providerLimits(sendCatalogProviders, sendProvider, sendCountry.code) : null;
   // Same wallet the submit handler settles from — resolved here too so the
   // balance check below reflects what Next would actually reject.
-  // Unified payout rails are paid from the held balance, so that balance is
+  // Unified payout rails are paid from a fiat balance, so that balance is
   // the source for the checks below; otherwise it is the stablecoin wallet.
-  const sendPayoutCtx = sendIsCountry
-    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+  // A payout rail's own limits (CNY wire …) win over the corridor catalog's.
+  const sendLimits = sendIsCountry
+    ? destinationLimits(sendPayoutCtx?.destination) ??
+      providerLimits(sendCatalogProviders, sendProvider, sendCountry.code)
     : null;
   // Unified sends: the user chooses which account pays, from every account
-  // the business holds (a rail paid from a balance narrows it to that one).
+  // the business holds (a rail lists its own balance, then fiat to convert).
   const sendUnifiedCountry = unifiedSendsLive() && sendIsCountry;
   const sendEligibleSources = sendUnifiedCountry
-    ? eligibleSendSources(sendOptionsQuery.data, sendPayoutCtx?.destination ?? null)
+    ? sendPayoutCtx
+      ? sendPayoutCtx.sources
+      : eligibleSendSources(sendOptionsQuery.data, null)
     : [];
   const sendUnifiedSource = sendUnifiedCountry
     ? defaultSendSource(sendEligibleSources, s.sendAccountId)
@@ -5967,7 +6000,7 @@ export default function DashboardApp(props: Props = {}) {
       : "On-chain settlement · status via account.send.* webhooks")
     : sendQuote?.expires_at
       ? `Quote valid until ${new Date(sendQuote.expires_at).toLocaleTimeString()}`
-      : sendRail.arrival;
+      : payoutRailArrival(sendPayoutCtx?.destination) ?? sendRail.arrival;
   const sendQuoteRateText = s.sendGroup === "crypto"
     ? (sendPreview?.receive_amount != null ? `${sendPreview.receive_amount} ${sendPreview.currency || sendAssetCode}` : null)
     : sendQuote?.amounts.rate
@@ -7147,7 +7180,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   sendRefundWalletOptions={sendUnifiedCountry
     ? sendEligibleSources.map((source) => ({
         value: source.account_id,
-        label: sendSourceLabel(source),
+        label: sourceConverts(sendPayoutCtx?.destination, source)
+          ? `${sendSourceLabel(source)} · converted to ${sendPayoutCtx?.destination.currency}`
+          : sendSourceLabel(source),
       }))
     : fundableRefundWallets.map((a) => {
     const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
@@ -7197,7 +7232,11 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     value: String(s.sendRecipientDetails?.[f.key] ?? ""),
     error: extraFieldError(f.key, s.sendRecipientDetails?.[f.key], f.country),
   }))}
-  sendRecipientError={accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)}
+  sendRecipientError={
+    walletAccountError(sendPayoutCtx?.destination, s.sendRecipient) ||
+    accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)
+  }
+  sendRecipientHint={sendWalletCopy?.hint}
   setSendExtraField={(key, value) =>
     setState((prev: any) => ({
       sendRecipientDetails: { ...(prev.sendRecipientDetails || {}), [key]: value },
