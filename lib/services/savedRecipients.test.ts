@@ -152,3 +152,66 @@ describe("toSendFormFields / formatSavedRecipientSummary", () => {
     expect(formatSavedRecipientSummary(sample)).toBe("Jane Mukami · Mobile money · •••5678");
   });
 });
+
+describe("saved rail details", () => {
+  const supplier = {
+    label: "Shenzhen Supplier Co",
+    accountNumber: "6222020200112233445",
+    railType: "bank",
+    countryCode: "CN",
+    currency: "CNY",
+    provider: "China bank transfer",
+  };
+
+  it("keeps the rail's details but never the recipient's ID number", () => {
+    const result = parseCreateSavedRecipientInput({
+      ...supplier,
+      details: {
+        swift_bic: " ICBKCNBJ ",
+        bank_name: "ICBC",
+        identification_type: "L",
+        identification_issuing_country: "CN",
+        identification_number: "91440300MA5DXXXX1X",
+        beneficiary_type: "business",
+        password: "nope",
+        empty: "  ",
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.details).toEqual({
+      swift_bic: "ICBKCNBJ",
+      bank_name: "ICBC",
+      identification_type: "L",
+      identification_issuing_country: "CN",
+    });
+  });
+
+  it("leaves details out when there are none worth keeping", () => {
+    const result = parseCreateSavedRecipientInput({ ...supplier, details: { identification_number: "X1234" } });
+    expect(result.ok && "details" in result.value).toBe(false);
+  });
+
+  it("rejects details that are not short strings", () => {
+    const notObject = parseCreateSavedRecipientInput({ ...supplier, details: ["swift_bic"] });
+    expect(notObject).toMatchObject({ ok: false, field: "details" });
+    const tooLong = parseCreateSavedRecipientInput({ ...supplier, details: { bank_name: "x".repeat(129) } });
+    expect(tooLong).toMatchObject({ ok: false, field: "details" });
+    const notString = parseCreateSavedRecipientInput({ ...supplier, details: { bank_name: 42 } });
+    expect(notString).toMatchObject({ ok: false, field: "details" });
+  });
+
+  it("puts saved details back into the send form", () => {
+    const saved: SavedRecipient = {
+      ...supplier,
+      railType: "bank",
+      id: "r2",
+      businessId: 9,
+      network: null,
+      details: { swift_bic: "ICBKCNBJ" },
+      createdAt: "2026-12-23T00:00:00.000Z",
+      updatedAt: "2026-12-23T00:00:00.000Z",
+    };
+    expect(toSendFormFields(saved).details).toEqual({ swift_bic: "ICBKCNBJ" });
+  });
+});
