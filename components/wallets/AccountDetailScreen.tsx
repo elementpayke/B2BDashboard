@@ -68,8 +68,6 @@ export type AccountDetailScreenProps = {
   onSend: () => void;
   /** Same-currency VA→VA move (fiat). Offered from the "More" menu. */
   onMove?: () => void;
-  /** External bank payout (fiat). Offered from the "More" menu. */
-  onPayout?: () => void;
   onConvert?: () => void;
   onCloseAccount?: () => void;
   onViewAllTx: () => void;
@@ -98,7 +96,6 @@ export default function AccountDetailScreen({
   onFund,
   onSend,
   onMove,
-  onPayout,
   onConvert,
   onCloseAccount,
   onViewAllTx,
@@ -227,24 +224,6 @@ export default function AccountDetailScreen({
                           <span className="ep-acct-detail__menu-label">Move between accounts</span>
                           <span className="ep-acct-detail__menu-hint">
                             Same-currency transfer to another of your accounts
-                          </span>
-                        </span>
-                      </button>
-                    ) : null}
-                    {onPayout ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ep-acct-detail__menu-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onPayout();
-                        }}
-                      >
-                        <span className="ep-acct-detail__menu-copy">
-                          <span className="ep-acct-detail__menu-label">Bank payout</span>
-                          <span className="ep-acct-detail__menu-hint">
-                            Pay out to an external bank with this account&apos;s partner methods
                           </span>
                         </span>
                       </button>
