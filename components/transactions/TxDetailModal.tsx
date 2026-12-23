@@ -31,6 +31,8 @@ import {
   receiptPaymentMethod,
   receiptPaymentRefLabel,
 } from "@/lib/documents/transactionReceipt";
+import { isTerminalOrderStatus } from "@/lib/services/orderStatus";
+import type { OrderFailure } from "@/lib/services/orders";
 
 export type TxDetailModalProps = {
   txDetail: any;
@@ -38,7 +40,93 @@ export type TxDetailModalProps = {
   isLoading?: boolean;
   /** Non-null while the order hasn't reached a terminal status yet. */
   liveStatus?: { label: string; isFetching: boolean } | null;
+  /** `failure` from GET /v1/orders/{id}; the transactions read does not carry it. */
+  failure?: OrderFailure | null;
+  /** Starts a new send. Offered when the failure says a retry can work. */
+  onRetry?: () => void;
+  onContactSupport?: () => void;
 };
+
+const FAILURE_STATUSES = new Set(["failed", "refunded", "canceled"]);
+const GENERIC_FAILURE = "The payment could not be completed.";
+
+/**
+ * The "Tracking live" banner, or null. Only shown once a status read has
+ * confirmed the order is still moving: while loading, after an error, or when
+ * either the list row or the read is already final, there is nothing to track.
+ */
+export function txLiveStatusFor(opts: {
+  detailStatus: string | null | undefined;
+  polledStatus: string | null | undefined;
+  isFetching: boolean;
+}): { label: string; isFetching: boolean } | null {
+  if (!opts.polledStatus) return null;
+  const detail = (opts.detailStatus || "").toLowerCase();
+  if (isTerminalOrderStatus(detail) || isTerminalOrderStatus(opts.polledStatus)) return null;
+  return {
+    label:
+      opts.polledStatus === "frozen"
+        ? "Frozen — needs review"
+        : "Tracking live — updates automatically",
+    isFetching: opts.isFetching,
+  };
+}
+
+/** Row label for `updated_at`: on a final status it is when the order ended. */
+function updatedLabel(status: string | null | undefined): string {
+  switch ((status || "").toLowerCase()) {
+    case "completed":
+      return "Settled";
+    case "failed":
+      return "Failed";
+    case "refunded":
+      return "Refunded";
+    case "canceled":
+      return "Canceled";
+    default:
+      return "Last updated";
+  }
+}
+
+function FailureNotice({
+  failure,
+  reference,
+  onRetry,
+  onContactSupport,
+}: {
+  failure: OrderFailure | null | undefined;
+  reference: string;
+  onRetry?: () => void;
+  onContactSupport?: () => void;
+}) {
+  const fix = failure?.fix ?? "contact_support";
+  const canRetry = Boolean(onRetry) && (fix === "retry" || fix === "edit_recipient");
+  return (
+    <div className="ep-txn-detail__failure" role="alert">
+      <p className="ep-txn-detail__failure-title">Why this payment failed</p>
+      <p className="ep-txn-detail__failure-message">{failure?.message || GENERIC_FAILURE}</p>
+      {canRetry || onContactSupport ? (
+        <div className="ep-txn-detail__failure-actions">
+          {canRetry ? (
+            <button type="button" className="ep-btn-primary" onClick={onRetry}>
+              {fix === "edit_recipient" ? "Edit recipient and send again" : "Send again"}
+            </button>
+          ) : null}
+          {onContactSupport ? (
+            <button
+              type="button"
+              className="ep-btn-secondary"
+              onClick={onContactSupport}
+              aria-label={reference ? `Contact support about ${reference}` : "Contact support"}
+            >
+              Contact support
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 type StepState = "done" | "current" | "upcoming" | "failed";
 
@@ -401,7 +489,14 @@ function ReceiptActions({ txDetail }: { txDetail: any }) {
   );
 }
 
-export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDetailModalProps) {
+export default function TxDetailModal({
+  txDetail,
+  isLoading,
+  liveStatus,
+  failure,
+  onRetry,
+  onContactSupport,
+}: TxDetailModalProps) {
   if (!txDetail) {
     return isLoading ? (
       <div className="ep-txn-detail__loading" role="status" aria-live="polite">
@@ -680,9 +775,13 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
   }
 
   if (created) rows.push({ label: "Time", value: created, mono: true });
-  if (showUpdated && updated) rows.push({ label: "Last updated", value: updated, mono: true });
+  if (showUpdated && updated) {
+    rows.push({ label: updatedLabel(txDetail.status), value: updated, mono: true });
+  }
 
   const status = receiptStatus(txDetail.status);
+  const failed = FAILURE_STATUSES.has(String(txDetail.status || "").toLowerCase());
+  const reference = typeof txDetail.ref === "string" ? txDetail.ref : "";
 
   return (
     <div className="ep-txn-detail">
@@ -732,6 +831,15 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
           <span className="ep-txn-detail__live-dot" aria-hidden />
           <span>{liveStatus.label}</span>
         </div>
+      ) : null}
+
+      {failed ? (
+        <FailureNotice
+          failure={failure}
+          reference={reference}
+          onRetry={onRetry}
+          onContactSupport={onContactSupport}
+        />
       ) : null}
 
       <ol className="ep-txn-detail__progress" aria-label="Status progression">
@@ -785,7 +893,7 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
         ))}
       </div>
 
-      {!txDetail.hideReceipt ? (
+      {!txDetail.hideReceipt && !failed ? (
         <ReceiptActions txDetail={txDetail} />
       ) : null}
     </div>
