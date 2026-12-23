@@ -521,6 +521,36 @@ select option {
   white-space: nowrap;
 }
 
+/* Sortable table head — inherits the head's uppercase micro type */
+.ep-activity__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.ep-activity__sort:hover,
+.ep-activity__sort--active {
+  color: var(--ink);
+}
+
+.ep-activity__sort-icon {
+  font-size: 10px;
+  opacity: 0.45;
+}
+
+.ep-activity__sort--active .ep-activity__sort-icon {
+  opacity: 1;
+}
+
 @media (min-width: 640px) {
   .ep-activity__header {
     padding: 16px 20px;

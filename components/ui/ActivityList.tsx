@@ -2,6 +2,15 @@
 
 import React from "react";
 import StatusBadge from "./StatusBadge";
+import type { ActivitySort, ActivitySortKey } from "./activitySort";
+
+const TRANSACTION_COLUMNS: { key: ActivitySortKey; label: string; alignEnd?: boolean }[] = [
+  { key: "payment", label: "Payment" },
+  { key: "type", label: "Type" },
+  { key: "amount", label: "Amount", alignEnd: true },
+  { key: "status", label: "Status" },
+  { key: "date", label: "Date" },
+];
 
 export type ActivityItem = {
   id?: string | number;
@@ -39,6 +48,12 @@ type Props = {
   columns?: "activity" | "transactions";
   /** Hide the panel title row (e.g. when the screen shell already titles the page) */
   showHeader?: boolean;
+  /**
+   * Transactions columns only: makes the table head sortable. Items must
+   * already be in this order — the list renders, the caller sorts.
+   */
+  sort?: ActivitySort;
+  onSortChange?: (key: ActivitySortKey) => void;
 };
 
 /**
@@ -55,6 +70,8 @@ export default function ActivityList({
   emptyLabel = "No activity yet",
   columns = "activity",
   showHeader = true,
+  sort,
+  onSortChange,
 }: Props) {
   return (
     <section className="ep-panel ep-activity" aria-label={title}>
@@ -73,7 +90,37 @@ export default function ActivityList({
         <div className="ep-activity__empty">{emptyLabel}</div>
       ) : (
         <>
-          {!forceCards && columns === "transactions" ? (
+          {!forceCards && columns === "transactions" && sort && onSortChange ? (
+            // A header-only table: aria-sort needs columnheader cells in a row.
+            <div role="table" aria-label={`Sort ${title.toLowerCase()}`}>
+              <div className="ep-activity__table-head" role="row">
+                {TRANSACTION_COLUMNS.map((col) => {
+                  const active = sort.key === col.key;
+                  return (
+                    <div
+                      key={col.key}
+                      role="columnheader"
+                      aria-sort={
+                        active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"
+                      }
+                      className={col.alignEnd ? "ep-align-end" : undefined}
+                    >
+                      <button
+                        type="button"
+                        className={`ep-activity__sort${active ? " ep-activity__sort--active" : ""}`}
+                        onClick={() => onSortChange(col.key)}
+                      >
+                        {col.label}
+                        <span className="ep-activity__sort-icon" aria-hidden>
+                          {active ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : !forceCards && columns === "transactions" ? (
             <div className="ep-activity__table-head" aria-hidden>
               <span>Payment</span>
               <span>Type</span>
