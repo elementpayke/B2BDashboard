@@ -69,6 +69,7 @@ rejects string-literal keys.
 | Wallets — Move (book transfer) | `POST …/book-transfers/preview`, `POST …/book-transfers` | Same-currency VA→VA via Mboka. |
 | Wallets — Bank payout | `GET …/payout-methods`, `POST …/payouts/preview|confirm` | Single payout UI; methods discovered from Aggregator. |
 | Payouts (send to many) | `POST /v1/payouts/batches/preview\|confirm`, `GET …/accounts/{account_id}/payout-batches[/{id}]`, `POST …/{id}/sync`, `GET …/{id}/export?format=pdf\|csv`, `GET …/{id}/items/{item_id}/receipt` | On by default (`features/payouts`); `NEXT_PUBLIC_SEND_TO_MANY=0` switches it off. See Payouts mapping notes below. |
+| Payment links | `GET/POST /v1/entities/{entity_id}/payment-links`, `GET/PATCH …/payment-links/{link_id}`; public (BFF only): `GET /api/public/v1/payment-links/{id}`, `POST …/{id}/payments`, `GET …/{id}/payments/{payment_id}[/checkout]` | `features/payment-links` (Commerce → Payment links) and the public `/pay/{id}` page. See Payment links notes below. |
 | Saved recipients | `GET/POST/DELETE /api/saved-recipients` | Tenant-scoped; encrypts account numbers at rest; prefers Vercel KV when configured. |
 | Send money ("by country" tab) | `POST /v1/orders/quote`, `POST /v1/orders/{quote_id}/accept`, `GET /v1/supported/catalog` | OffRamp payout flow. See mapping notes below. |
 | Send money ("Stablecoin" tab) | `GET /v1/entities`, `GET /v1/entities/{id}/accounts`, `GET /v1/collect/cctp/supported-chains`, `POST /v1/accounts/{account_id}/sends/preview`, `POST /v1/accounts/{account_id}/sends` | Phase 4 account-native send. **USDC** sources from the Element Stellar home; dest chips are Collect-supported EVM chains + Stellar (`0x…` or `G…`). **USDT** remains same-chain Base/Polygon. Preview → confirm with **required** `Idempotency-Key`. No CCTP jargon in UI. See Account-send mapping notes below. |
@@ -248,6 +249,25 @@ Source: local checkout `../Mboka-Backend`, branch `feat/bulk-payouts-v2-main` (`
 - **Fail closed**: a total that can't be priced (`totals.complete: false`, e.g. Stellar path with the catalog down) shows `—` and the button reads "Send to N people", never `0.00`; a run that can't load shows an error state.
 - **Statuses**: once no row is queued or sending, the run's status is derived from the row counts (`runStatus`), so a roll-up Mboka hasn't written yet never leaves a finished payment on Sending. Run `processing`→Sending, `completed`→Completed, `partially_failed`→Needs attention, `failed`→Failed. Row `pending`→Queued, `processing`→Sending, `completed`→Paid, `failed`→Failed with `failure_code` explained in plain words (`explainItemFailure`). `unconfirmed` means Mboka couldn't confirm a payout: it is never re-sent automatically.
 - **Drafts**: unsent people are kept in `sessionStorage` per business (`features/payouts/draft.ts`); preview tokens are never stored.
+
+## Payment links (`lib/services/paymentLinks.ts`, `features/payment-links/`, `lib/server/payLinkProxy.ts`)
+
+Source: Mboka-Backend PR [#412](https://github.com/elementpayHQ/Mboka-Backend/pull/412) (`app/routes/payment_links.py`, `app/controllers/payment_links.py`, `app/schema/payment_links.py`, `docs/api/PAYMENT_LINKS.md`). Each payer attempt is a payment request on the business's own account, so money settles straight into it.
+
+| Step | Call | Notes |
+|------|------|-------|
+| List / open | `GET /v1/entities/{entity_id}/payment-links[/{link_id}]` (`money:read`) | `QK.paymentLinks` / `QK.paymentLink`. Detail adds `payments[]` (`pending`/`paid`/`failed`/`expired`). `paid_count` / `paid_total` count settled payments only. |
+| Create | `POST /v1/entities/{entity_id}/payment-links` (`money:write`) with `account_id`, `title`, `amount` (string, 2 dp), `kind` (`one_time`/`reusable`), `description` | Only ready CAD, EUR and GBP accounts (`linkAccounts`). Limits: CAD 1.00–25,000.00 (Interac), EUR/GBP 1.00–100,000.00 (open banking). Response `url` is `PAYMENT_LINK_BASE_URL/pay/{id}`. |
+| Pause / resume | `PATCH …/payment-links/{link_id}` with `status: active\|paused` | A paid one-time link can't be reopened. |
+| Payer: load | `GET /api/pay/{id}` → Mboka `GET /api/public/v1/payment-links/{id}` | Same-origin BFF (`app/api/pay/**`); the payer's IP is forwarded signed (`x-mboka-client-ip`) for Mboka's per-payer rate limit. `QK.publicPaymentLink`. |
+| Payer: start | `POST /api/pay/{id}/payments` with `method` (`open_banking`/`interac`), `payer {name, email}`, optional `country_code` (EUR bank country, default DE) | BFF checks same origin, caps the body at 2 KB and rebuilds it from known fields. Returns `next`: `checkout` (open banking) or `interac_email`. |
+| Payer: bank | `GET /api/pay/{id}/payments/{payment_id}/checkout` | Mboka answers 303 to the bank checkout (https, allow-listed host, fetched at redirect time, never in JSON); the BFF passes only an https `Location` on with `Referrer-Policy: no-referrer`, otherwise sends the payer back to `/pay/{id}?payment=…&bank=unavailable`. |
+| Payer: status | `GET /api/pay/{id}/payments/{payment_id}` | `QK.publicLinkPayment`; polls 3 s → 15 s backoff while `pending`. |
+
+- **Fail closed**: an unreachable Mboka is a 502 "We couldn't load this payment…"; a paused/paid link, an inactive account or a business that can't move money is a 409 from Mboka and the page says the link isn't taking payments. Unknown shapes from the public endpoints throw (`normalizePublicLink` / `normalizePublicPayment`).
+- **Copy**: methods show as "Pay by bank" and "Interac e-Transfer"; the processor is never named.
+- **Invoices are unchanged**: the invoice UI still has no hosted payment links (`FORBIDDEN_INVOICE_UI_STRINGS`). A link payment doesn't reconcile an invoice, so link-from-invoice waits for invoice matching on Mboka.
+- **Not on dev**: Mboka `dev` has no client-IP signing, so payer rate limits there key on the proxy address.
 
 ## Stellar inbound account-credit mapping notes (`lib/services/accountCredits.ts`, `lib/services/transactions.ts`)
 

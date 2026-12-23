@@ -340,6 +340,7 @@ import dynamic from "next/dynamic";
 import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 
 const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
+const PaymentLinksScreen = dynamic(() => import("@/features/payment-links/PaymentLinksScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -393,6 +394,7 @@ import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizar
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
+import { linkAccounts } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
@@ -4733,6 +4735,7 @@ export default function DashboardApp(props: Props = {}) {
   const isTransactions = s.screen === "transactions";
   const isInvoices = s.screen === "invoices";
   const isPayouts = s.screen === "payouts";
+  const isPaymentLinks = s.screen === "paymentLinks";
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
@@ -6771,6 +6774,22 @@ export default function DashboardApp(props: Props = {}) {
 <EmptyState
   title="Payouts"
   description={SEND_TO_MANY_ENABLED ? "Finish business verification to pay many people at once." : "Paying many people at once isn’t switched on for your business yet."}
+/>
+)}
+</div>
+) : null}
+
+{(isPaymentLinks) ? (
+<div data-screen-label="Payment links">
+{kybApproved ? (
+<PaymentLinksScreen
+  accounts={linkAccounts(depositAccountsList)}
+  accountsLoading={!bootstrapReady && depositAccountsQuery.isPending}
+/>
+) : (
+<EmptyState
+  title="Payment links"
+  description="Finish business verification to get paid by link."
 />
 )}
 </div>

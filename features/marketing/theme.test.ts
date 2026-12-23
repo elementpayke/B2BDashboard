@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NON_SITE_ROUTES, THEME_INIT_SCRIPT } from "./theme";
 
 /** Public-site routes in app/ (homepage sections, SEO pages). */
-const SITE_ROUTES = ["[slug]", "accounts", "fr", "payouts", "use-cases"];
+const SITE_ROUTES = ["[slug]", "accounts", "fr", "pay", "payouts", "use-cases"];
 
 describe("site theme", () => {
   it("classifies every top-level route as public site or not", () => {

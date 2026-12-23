@@ -1,0 +1,113 @@
+"use client";
+
+import { useState } from "react";
+import { PageHeader } from "@/components/patterns/PageHeader";
+import { Amount } from "@/components/ui/Amount";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { linkStatusView, type LinkAccount, type PaymentLink } from "@/lib/services/paymentLinks";
+import { CopyLinkButton } from "./CopyLinkButton";
+import CreatePaymentLinkDialog from "./CreatePaymentLinkDialog";
+import PaymentLinkDetail from "./PaymentLinkDetail";
+import { useLinks } from "./usePaymentLinks";
+
+export default function PaymentLinksScreen({
+  accounts,
+  accountsLoading = false,
+}: {
+  /** CAD, EUR and GBP accounts that can take payments (`linkAccounts`). */
+  accounts: LinkAccount[];
+  accountsLoading?: boolean;
+}) {
+  const entityId = accounts[0]?.entityId ?? null;
+  const links = useLinks(entityId);
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const canCreate = accounts.length > 0;
+
+  return (
+    <div data-slot="payment-links" className="flex flex-col gap-5">
+      <PageHeader
+        title="Payment links"
+        description="Share a link and get paid straight into your account, by bank transfer or Interac."
+        actions={
+          canCreate ? (
+<Button onClick={() => setCreating(true)}>New link</Button>
+          ) : null
+        }
+      />
+
+      {accountsLoading ? (
+        <ListSkeleton />
+      ) : !canCreate ? (
+        <EmptyState
+          title="Open a CAD, EUR or GBP account first"
+          description="Payment links pay into one of these accounts. Customers in Canada pay by Interac; customers in the UK and Europe pay from their bank."
+        />
+      ) : links.isPending ? (
+        <ListSkeleton />
+      ) : links.isError ? (
+        <EmptyState
+          tone="error"
+          title="We couldn’t load your payment links"
+          description={links.error.message}
+          action={<Button onClick={() => links.refetch()}>Try again</Button>}
+        />
+      ) : links.data.length === 0 ? (
+        <EmptyState
+          title="No payment links yet"
+          description="Create a link for an invoice, a deposit or a product, then share it by email or chat."
+          action={<Button onClick={() => setCreating(true)}>Create your first link</Button>}
+        />
+      ) : (
+        <section aria-label="Payment links" className="overflow-hidden rounded-2xl border border-border bg-card">
+          {links.data.map((link) => (
+            <LinkRow key={link.id} link={link} onOpen={() => setOpenId(link.id)} />
+          ))}
+        </section>
+      )}
+
+      <CreatePaymentLinkDialog open={creating} onOpenChange={setCreating} accounts={accounts} />
+      {entityId ? <PaymentLinkDetail entityId={entityId} linkId={openId} onClose={() => setOpenId(null)} /> : null}
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading payment links">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-18 w-full rounded-2xl" />
+      ))}
+    </div>
+  );
+}
+
+function LinkRow({ link, onOpen }: { link: PaymentLink; onOpen: () => void }) {
+  const status = linkStatusView(link.status);
+  return (
+    <div className="flex min-h-18 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0 hover:bg-muted">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none focus-visible:shadow-focus"
+      >
+        <span className="block w-full truncate text-title font-bold">{link.title}</span>
+        <span className="block w-full truncate text-body text-muted-foreground">
+          {link.paid_count === 0 ? "Not paid yet" : `${link.paid_count} paid`}
+          {link.kind === "reusable" ? " · Many payments" : ""}
+        </span>
+      </button>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        <Amount value={link.amount} currency={link.currency} size="sm" />
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </span>
+      {link.status === "active" ? (
+        <CopyLinkButton url={link.url} label="Copy" variant="ghost" size="sm" className="hidden min-h-11 desktop:inline-flex" />
+      ) : null}
+    </div>
+  );
+}
