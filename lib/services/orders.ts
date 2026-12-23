@@ -176,6 +176,17 @@ export type Order = {
   client_metadata: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** Present when failed / refunded / canceled (Mboka `OrderOut.failure`). */
+  failure?: OrderFailure | null;
+};
+
+/** Why an order failed and what the UI should offer next. */
+export type OrderFailure = {
+  code: string;
+  /** User-facing; safe to show as-is. */
+  message: string;
+  retryable: boolean;
+  fix: "edit_recipient" | "retry" | "contact_support" | string;
 };
 
 // GET /v1/orders — paginated list response. Unlike `GET /v1/transactions`

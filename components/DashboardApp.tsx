@@ -374,7 +374,7 @@ import MoreSheet from "@/components/navigation/MoreSheet";
 import SupportHelpModal from "@/components/support/SupportHelpModal";
 import type { SupportCategory } from "@/lib/services/support";
 import TransactionsScreen from "@/components/transactions/TransactionsScreen";
-import TxDetailModal from "@/components/transactions/TxDetailModal";
+import TxDetailModal, { txLiveStatusFor } from "@/components/transactions/TxDetailModal";
 import WalletsScreen from "@/components/wallets/WalletsScreen";
 import CreateAccountModal from "@/components/wallets/CreateAccountModal";
 import AccountDetailModal from "@/components/wallets/AccountDetailModal";
@@ -4762,15 +4762,14 @@ export default function DashboardApp(props: Props = {}) {
       : null;
     const txDetailBase = apiTxDetail ?? listTxDetail;
     const txLiveStatus =
-      s.modal === "txDetail" &&
-      txDetailBase &&
-      selectedTxIsMerchantOrder &&
-      !txStatusQuery.isTerminal
-        ? {
-            label: txStatusQuery.isFrozen ? "Frozen — needs review" : "Tracking live — updates automatically",
+      s.modal === "txDetail" && txDetailBase && selectedTxIsMerchantOrder
+        ? txLiveStatusFor({
+            detailStatus: txDetailBase.status,
+            polledStatus: txStatusQuery.data?.status,
             isFetching: txStatusQuery.isFetching,
-          }
+          })
         : null;
+    const txFailure = selectedTxIsMerchantOrder ? (txStatusQuery.data?.failure ?? null) : null;
     const acctDetail = selectedDepositAccount
       ? (() => {
           const view = mapDepositAccountToCardView(selectedDepositAccount);
@@ -7879,7 +7878,16 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 </>) : null}
 
 {(isModalTxDetail) ? (<>
-<TxDetailModal txDetail={txDetail} isLoading={txDetailQuery.isLoading} liveStatus={txLiveStatus} />
+<TxDetailModal
+  txDetail={txDetail}
+  isLoading={txDetailQuery.isLoading}
+  liveStatus={txLiveStatus}
+  failure={txFailure}
+  onRetry={txDetail?.direction === "out" ? openMoneyFlow("send") : undefined}
+  onContactSupport={() =>
+    openHelp({ category: "payout", referenceId: txDetail?.ref ? String(txDetail.ref) : undefined })
+  }
+/>
 </>) : null}
 
 {(isModalFundChooser && acctDetail) ? (<>

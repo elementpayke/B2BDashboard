@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import TxDetailModal from "./TxDetailModal";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import TxDetailModal, { txLiveStatusFor } from "./TxDetailModal";
 
 const STELLAR_HASH =
   "a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456";
@@ -443,5 +443,122 @@ describe("TxDetailModal on-chain link for fiat payouts", () => {
     );
     expect(screen.queryByText("From")).not.toBeInTheDocument();
     expect(screen.queryByText("To")).not.toBeInTheDocument();
+  });
+});
+
+function failedPayoutDetail(overrides: Record<string, unknown> = {}) {
+  return stellarDepositDetail({
+    id: 105,
+    direction: "out",
+    status: "failed",
+    type: "Payout",
+    client: "Bivvon kinanga",
+    amount: "−70.68 KES",
+    ref: "EP-BANK-72437bdc",
+    statusLabel: "Failed",
+    tx_hash: null,
+    explorerUrl: null,
+    created_at: "2026-12-15T09:00:00Z",
+    updated_at: "2026-12-15T12:00:00Z",
+    railType: "mobile",
+    hideReceipt: false,
+    ...overrides,
+  });
+}
+
+describe("TxDetailModal failed payments (H-02)", () => {
+  const failure = {
+    code: "deposit_not_received",
+    message:
+      "The crypto for this payment was not received before the deposit window closed. No money left your account.",
+    retryable: true,
+    fix: "retry",
+  };
+
+  it("explains the failure and offers retry and support", () => {
+    const onRetry = vi.fn();
+    const onContactSupport = vi.fn();
+    render(
+      <TxDetailModal
+        txDetail={failedPayoutDetail()}
+        failure={failure}
+        onRetry={onRetry}
+        onContactSupport={onContactSupport}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("No money left your account.");
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Contact support about EP-BANK-72437bdc" }),
+    );
+    expect(onContactSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to a generic reason and only offers support when retry would not help", () => {
+    render(
+      <TxDetailModal
+        txDetail={failedPayoutDetail()}
+        onRetry={vi.fn()}
+        onContactSupport={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("The payment could not be completed.");
+    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Contact support/ })).toBeInTheDocument();
+  });
+
+  it("labels the edit-recipient fix", () => {
+    render(
+      <TxDetailModal
+        txDetail={failedPayoutDetail()}
+        failure={{ ...failure, code: "account_not_found", fix: "edit_recipient" }}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Edit recipient and send again" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no receipt and labels the end time as the failure time", () => {
+    render(<TxDetailModal txDetail={failedPayoutDetail()} failure={failure} />);
+    expect(screen.queryByRole("button", { name: "Download receipt" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Failed").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Last updated")).not.toBeInTheDocument();
+  });
+
+  it("shows no failure notice on a settled payment", () => {
+    render(<TxDetailModal txDetail={failedPayoutDetail({ status: "completed" })} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download receipt" })).toBeInTheDocument();
+  });
+});
+
+describe("txLiveStatusFor", () => {
+  it("never tracks a final order", () => {
+    expect(
+      txLiveStatusFor({ detailStatus: "failed", polledStatus: "processing", isFetching: true }),
+    ).toBeNull();
+    expect(
+      txLiveStatusFor({ detailStatus: "processing", polledStatus: "failed", isFetching: false }),
+    ).toBeNull();
+  });
+
+  it("waits for a status read before claiming to track live", () => {
+    expect(
+      txLiveStatusFor({ detailStatus: "processing", polledStatus: undefined, isFetching: true }),
+    ).toBeNull();
+  });
+
+  it("tracks a confirmed in-flight order and flags frozen ones", () => {
+    expect(
+      txLiveStatusFor({ detailStatus: "processing", polledStatus: "processing", isFetching: true }),
+    ).toEqual({ label: "Tracking live — updates automatically", isFetching: true });
+    expect(
+      txLiveStatusFor({ detailStatus: "processing", polledStatus: "frozen", isFetching: false })
+        ?.label,
+    ).toBe("Frozen — needs review");
   });
 });
