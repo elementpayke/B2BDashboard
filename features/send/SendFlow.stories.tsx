@@ -112,8 +112,19 @@ const china = {
         { value: "T", label: "Tax ID" },
       ],
     },
-    { key: "identification_number", label: "Recipient ID number", placeholder: "As printed on the document", value: "" },
-    { key: "identification_issuing_country", label: "ID issuing country (2-letter code)", placeholder: "e.g. CN", value: "CN" },
+    {
+      key: "identification_number",
+      label: "Recipient ID number",
+      hint: "Exactly as printed on their ID or business licence",
+      value: "",
+    },
+    {
+      key: "identification_issuing_country",
+      label: "ID issuing country (2-letter code)",
+      placeholder: "e.g. CN",
+      hint: "The country that issued the ID",
+      value: "CN",
+    },
   ],
 };
 
