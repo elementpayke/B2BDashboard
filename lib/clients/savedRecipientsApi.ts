@@ -8,6 +8,7 @@
 import { authEnvelope } from "@/lib/apiClient";
 import {
   formatSavedRecipientSummary,
+  SAVEABLE_DETAIL_KEYS,
   type RailType,
   type SavedRecipient,
   type SavedRecipientCreate,
@@ -31,6 +32,7 @@ export type SaveRecipientInput = {
   currency?: string;
   provider?: string;
   network?: string;
+  details?: Record<string, string>;
 };
 
 export async function createSavedRecipient(input: SaveRecipientInput): Promise<SavedRecipient> {
@@ -43,6 +45,10 @@ export async function createSavedRecipient(input: SaveRecipientInput): Promise<S
     provider: input.provider ?? null,
     network: input.network ?? null,
   };
+  const details = Object.fromEntries(
+    Object.entries(input.details ?? {}).filter(([key]) => SAVEABLE_DETAIL_KEYS.has(key)),
+  );
+  if (Object.keys(details).length > 0) body.details = details;
   return authEnvelope<SavedRecipient>("POST", "/api/saved-recipients", body);
 }
 

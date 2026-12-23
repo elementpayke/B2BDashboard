@@ -17,6 +17,13 @@ export type FieldProps = {
   id?: string;
   className?: string;
   /**
+   * "overline" (default): small uppercase label for dense panels.
+   * "form": sentence-case, readable label for long forms (onboarding, KYB).
+   */
+  labelStyle?: "overline" | "form";
+  /** Appends a muted "(optional)" to the label. */
+  optional?: boolean;
+  /**
    * The control. Either an element (props are injected) or a render function
    * receiving the a11y props — use the function form for custom controls.
    */
@@ -27,7 +34,7 @@ export type FieldProps = {
  * Label + control + hint/error, with the id / aria-describedby / aria-invalid
  * wiring done for you. Every form control in new code goes through Field.
  */
-export function Field({ label, hint, error, id, className, children }: FieldProps) {
+export function Field({ label, hint, error, id, className, labelStyle = "overline", optional, children }: FieldProps) {
   const autoId = React.useId();
   const controlId = id ?? `field-${autoId}`;
   const hintId = `${controlId}-hint`;
@@ -43,19 +50,33 @@ export function Field({ label, hint, error, id, className, children }: FieldProp
     <div data-slot="field" className={cn("flex flex-col gap-1.5", className)}>
       <label
         htmlFor={controlId}
-        className="text-label font-bold uppercase tracking-label text-subtle-foreground"
+        className={
+          labelStyle === "form"
+            ? "text-lead font-semibold leading-snug text-foreground"
+            : "text-label font-bold uppercase tracking-label text-subtle-foreground"
+        }
       >
         {label}
+        {optional ? (
+          <span className={labelStyle === "form" ? "font-normal text-muted-foreground" : undefined}> (optional)</span>
+        ) : null}
       </label>
       {typeof children === "function"
         ? children(controlProps)
         : React.cloneElement(children, controlProps)}
       {error ? (
-        <p id={errorId} role="alert" className="text-caption font-semibold text-destructive-text">
+        <p
+          id={errorId}
+          role="alert"
+          className={cn("font-semibold text-destructive-text", labelStyle === "form" ? "text-body" : "text-caption")}
+        >
           {error}
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-caption text-subtle-foreground">
+        <p
+          id={hintId}
+          className={labelStyle === "form" ? "text-body leading-snug text-muted-foreground" : "text-caption text-subtle-foreground"}
+        >
           {hint}
         </p>
       ) : null}

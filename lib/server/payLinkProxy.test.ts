@@ -1,0 +1,116 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const call = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/server/mbokaCall", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/server/mbokaCall")>();
+  return { ...real, callMboka: call };
+});
+
+import { checkout, getLink, getPayment, startPayment } from "./payLinkProxy";
+
+const LINK = "pl_" + "a".repeat(24);
+const PAY = "plp_" + "b".repeat(24);
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function req(url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) {
+  return new NextRequest(new URL(url, "https://app.mboka.test"), {
+    method: init.method ?? "GET",
+    body: init.body,
+    headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1", ...(init.headers ?? {}) },
+  });
+}
+
+beforeEach(() => {
+  call.mockReset();
+});
+
+describe("payLinkProxy", () => {
+  it("forwards a link read with the payer IP and no-store", async () => {
+    call.mockResolvedValue(json(200, { status: "success", data: { id: LINK } }));
+    const res = await getLink(req(`/api/pay/${LINK}`), LINK);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(call).toHaveBeenCalledWith(`/api/public/v1/payment-links/${LINK}`, { method: "GET" }, "203.0.113.9");
+  });
+
+  it("rejects malformed ids without calling Mboka", async () => {
+    for (const bad of ["pl_short", "../../v1/entities", "pl_" + "a".repeat(24) + "/x"]) {
+      const res = await getLink(req("/api/pay/x"), bad);
+      expect(res.status).toBe(404);
+    }
+    expect((await getPayment(req("/api/pay/x"), LINK, "nope")).status).toBe(404);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("forwards only the allowed payment fields", async () => {
+    call.mockResolvedValue(json(201, { status: "success", data: { id: PAY } }));
+    const body = JSON.stringify({
+      method: "open_banking",
+      payer: { name: "Ada", email: "ada@example.com", extra: "x" },
+      country_code: "FR",
+      amount: "1.00",
+    });
+    const res = await startPayment(
+      req(`/api/pay/${LINK}/payments`, { method: "POST", body, headers: { origin: "https://app.mboka.test" } }),
+      LINK,
+    );
+    expect(res.status).toBe(201);
+    const [path, init, ip] = call.mock.calls[0];
+    expect(path).toBe(`/api/public/v1/payment-links/${LINK}/payments`);
+    expect(ip).toBe("203.0.113.9");
+    expect(JSON.parse(init.body)).toEqual({
+      method: "open_banking",
+      payer: { name: "Ada", email: "ada@example.com" },
+      country_code: "FR",
+    });
+  });
+
+  it("refuses cross-origin and non-JSON payment starts", async () => {
+    const cross = await startPayment(
+      req(`/api/pay/${LINK}/payments`, { method: "POST", body: "{}", headers: { origin: "https://evil.example" } }),
+      LINK,
+    );
+    expect(cross.status).toBe(403);
+    const junk = await startPayment(req(`/api/pay/${LINK}/payments`, { method: "POST", body: "not json" }), LINK);
+    expect(junk.status).toBe(400);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("passes the bank-step redirect through when it is https", async () => {
+    call.mockResolvedValue(new Response(null, { status: 303, headers: { location: "https://app.nuvion.co/checkout/s1" } }));
+    const res = await checkout(req(`/api/pay/${LINK}/payments/${PAY}/checkout`), LINK, PAY);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://app.nuvion.co/checkout/s1");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(call.mock.calls[0][1]).toMatchObject({ method: "GET", redirect: "manual" });
+  });
+
+  it("sends the payer back to the pay page when there is no bank step", async () => {
+    for (const upstream of [
+      json(409, { status: "error", message: "no bank step" }),
+      new Response(null, { status: 303, headers: { location: "http://insecure.example/x" } }),
+      new Response(null, { status: 303, headers: { location: "javascript:alert(1)" } }),
+    ]) {
+      call.mockResolvedValueOnce(upstream);
+      const res = await checkout(req(`/api/pay/${LINK}/payments/${PAY}/checkout`), LINK, PAY);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe(`https://app.mboka.test/pay/${LINK}?payment=${PAY}&bank=unavailable`);
+    }
+  });
+
+  it("fails closed when Mboka is unreachable", async () => {
+    call.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const res = await getLink(req(`/api/pay/${LINK}`), LINK);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      status: "error",
+      message: "We couldn't load this payment. Try again in a few minutes.",
+      data: null,
+    });
+  });
+});

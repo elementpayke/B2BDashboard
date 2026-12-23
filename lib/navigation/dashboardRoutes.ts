@@ -16,6 +16,7 @@ export const DASHBOARD_ROUTES = {
   transactions: "/dashboard/transactions",
   payouts: "/dashboard/payouts",
   invoices: "/dashboard/invoices",
+  paymentLinks: "/dashboard/payment-links",
   reports: "/dashboard/reports",
   verification: "/dashboard/verification",
   team: "/dashboard/team",

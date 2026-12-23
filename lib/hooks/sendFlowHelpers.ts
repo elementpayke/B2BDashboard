@@ -427,6 +427,23 @@ export function railIndexForMethod(
 }
 
 /**
+ * Starting corridor for a bank / mobile send: the paying account's own
+ * currency when it has that rail, else the first corridor that does, else 0.
+ */
+export function countryIndexForMethod(
+  countries: { code: string; rails: { type: string }[] }[],
+  method: "bank" | "mobile",
+  preferCurrency?: string | null,
+): number {
+  const hasRail = (c: { rails: { type: string }[] }) => c.rails.some((r) => r.type === method);
+  const want = (preferCurrency || "").trim().toUpperCase();
+  const own = want ? countries.findIndex((c) => c.code.toUpperCase() === want && hasRail(c)) : -1;
+  if (own >= 0) return own;
+  const any = countries.findIndex(hasRail);
+  return any >= 0 ? any : 0;
+}
+
+/**
  * Whether step 1 should still offer a payout-rail choice.
  *
  * It should not when the method chooser already fixed the rail — that would

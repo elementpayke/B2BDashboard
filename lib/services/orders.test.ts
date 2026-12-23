@@ -274,6 +274,25 @@ describe("buildDepositQuotePayload", () => {
     expect(payload.source.accountName).toBe("Acme Payments Ltd");
   });
 
+  it("sends destination_account_id and lets the server pick the wallet", () => {
+    const payload = buildDepositQuotePayload({
+      ...depositParams,
+      railType: "mobile",
+      walletAddress: null,
+      asset: { code: "USDC", network: "stellar" } as never,
+      destinationAccountId: "acc_eur_1",
+    });
+    expect(payload.destination_account_id).toBe("acc_eur_1");
+    expect(payload.wallet_address).toBeUndefined();
+    expect(payload.asset).toBeUndefined();
+  });
+
+  it("throws when neither a wallet nor a destination is given", () => {
+    expect(() =>
+      buildDepositQuotePayload({ ...depositParams, railType: "mobile", walletAddress: "" }),
+    ).toThrow(/wallet or a destination/);
+  });
+
   it("locks receive side via crypto_amount when amountLock is crypto", () => {
     const payload = buildDepositQuotePayload({
       ...depositParams,

@@ -519,3 +519,56 @@ describe("explorer links for order tx hashes", () => {
     expect(explorerNetworkForHash("0xabc", null)).toBeNull();
   });
 });
+
+describe("fiat-account deposit rows", () => {
+  const fund = (overrides: Partial<Transaction> = {}) =>
+    transaction({
+      id: "fro_abc" as never,
+      direction: "in",
+      source: "africa_fund_orchestration",
+      currency: "USDC",
+      amount_fiat: "7.68",
+      source_amount: "1000",
+      source_currency: "KES",
+      stable_currency: "USDC",
+      destination_currency: "EUR",
+      payment: { network_name: "M-Pesa" } as Transaction["payment"],
+      ...overrides,
+    });
+
+  it("reads as one M-Pesa → EUR row while converting", () => {
+    const view = presentTransaction(
+      fund({ status: "processing", stage: "converting", route: "bridged" }),
+    );
+    expect(view.client).toBe("M-Pesa → EUR");
+    expect(view.statusLabel).toBe("Converting");
+    expect(view.meta).toContain("Converting USDC to EUR · a few minutes");
+  });
+
+  it("shows what was paid once settled in EUR", () => {
+    const view = presentTransaction(
+      fund({
+        status: "completed",
+        stage: "settled",
+        amount_fiat: "6.55",
+        currency: "EUR",
+        destination_amount: "6.55",
+      }),
+    );
+    expect(view.amount).toBe("+6.55 EUR");
+    expect(view.meta).toContain("Paid 1,000.00 KES");
+  });
+
+  it("says why a conversion failed", () => {
+    const view = presentTransaction(
+      fund({ status: "failed", stage: "failed", memo: "Payment was not completed" }),
+    );
+    expect(view.meta).toContain("Not converted · Payment was not completed");
+  });
+
+  it("falls back to Mobile money when the network is unknown", () => {
+    const view = presentTransaction(fund({ payment: null, stage: "paying" }));
+    expect(view.client).toBe("Mobile money → EUR");
+    expect(view.meta).toContain("Waiting for payment");
+  });
+});

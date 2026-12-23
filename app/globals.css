@@ -521,6 +521,36 @@ select option {
   white-space: nowrap;
 }
 
+/* Sortable table head — inherits the head's uppercase micro type */
+.ep-activity__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.ep-activity__sort:hover,
+.ep-activity__sort--active {
+  color: var(--ink);
+}
+
+.ep-activity__sort-icon {
+  font-size: 10px;
+  opacity: 0.45;
+}
+
+.ep-activity__sort--active .ep-activity__sort-icon {
+  opacity: 1;
+}
+
 @media (min-width: 640px) {
   .ep-activity__header {
     padding: 16px 20px;
@@ -11620,6 +11650,47 @@ button.ep-card-face:focus-visible {
 
 .ep-card-create__name {
   display: block;
+}
+
+.ep-card-create__type {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ep-card-create__type-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-card-create__type-option[aria-checked="true"] {
+  border-color: var(--indigo);
+  background: var(--indigo-tint);
+  box-shadow: 0 0 0 1px var(--indigo);
+}
+
+.ep-card-create__type-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ep-card-create__type-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ep-card-create__type-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .ep-card-create__holder {

@@ -5,6 +5,7 @@ import {
   friendlySendAcceptError,
   friendlySendQuoteError,
   sendRailBlockedByMissingNetworkId,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailHasChoice,
 } from "./sendFlowHelpers";
@@ -260,5 +261,25 @@ describe("friendlySendAcceptError", () => {
     expect(
       friendlySendAcceptError("mismatch", { code: "asset_mismatch" }),
     ).toMatch(/Settlement asset mismatch/i);
+  });
+});
+
+describe("countryIndexForMethod", () => {
+  const countries = [
+    { code: "KES", rails: [{ type: "mobile" }, { type: "bank" }] },
+    { code: "NGN", rails: [{ type: "bank" }] },
+    { code: "EUR", rails: [{ type: "bank" }] },
+  ];
+
+  it("starts on the paying account's currency when it has the rail", () => {
+    expect(countryIndexForMethod(countries, "bank", "eur")).toBe(2);
+    expect(countryIndexForMethod(countries, "bank", "NGN")).toBe(1);
+  });
+
+  it("falls back to the first corridor with the rail", () => {
+    expect(countryIndexForMethod(countries, "mobile", "NGN")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", "GBP")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", null)).toBe(0);
+    expect(countryIndexForMethod(countries.slice(1), "mobile", null)).toBe(0);
   });
 });

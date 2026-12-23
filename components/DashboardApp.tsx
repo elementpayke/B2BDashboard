@@ -176,11 +176,17 @@ import {
   isUsdLike,
   missingExtraField,
   payableCorridors,
+  destinationLimits,
+  payoutAccountCopy,
+  payoutQuoteAmount,
+  payoutRailArrival,
   payoutRailDestinations,
-  payoutSource,
+  payoutRailSources,
   recipientDetails,
   recipientExtraFields,
   sendSourceLabel,
+  sourceConverts,
+  walletAccountError,
   findWalletDestination,
   isFinalSend,
   isQuoteExpired as isUnifiedQuoteExpired,
@@ -237,6 +243,7 @@ import {
   friendlyDepositAcceptError,
   friendlySendAcceptError,
   friendlySendQuoteError,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailBlockedByMissingNetworkId,
   sendRailHasChoice as railHasChoice,
@@ -305,10 +312,13 @@ import {
   isValidCardE164,
   isValidCardholderEmail,
   newCardReference,
+  defaultDisposableExpiry,
+  disposableExpiryError,
   reconcileIssuedCardsList,
   resolveCardBrand,
   resolveUsdFundingAccount,
   isCardFrozenStatus,
+  type CardCreateIn,
   type IssuedCard,
   type IssuedCardsList,
   type UsdFundingAccount,
@@ -343,6 +353,7 @@ import dynamic from "next/dynamic";
 import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 
 const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
+const PaymentLinksScreen = dynamic(() => import("@/features/payment-links/PaymentLinksScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -390,11 +401,12 @@ import CloseAccountModal from "@/components/wallets/CloseAccountModal";
 import BookTransferModal from "@/components/wallets/BookTransferModal";
 import FundPaymentRequestModal from "@/components/wallets/FundPaymentRequestModal";
 import FundStablecoinModal from "@/components/wallets/FundStablecoinModal";
-import PayoutModal from "@/components/wallets/PayoutModal";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
+import { linkAccounts } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
@@ -413,6 +425,7 @@ import {
   fundsApi,
   isAfricaFundProcessing,
   isAfricaFundTerminal,
+  estimateFiatFromStable,
 } from "@/lib/services/funds";
 import {
   coerceStablecoinNetworkKey,
@@ -426,9 +439,10 @@ import {
 } from "@/lib/services/depositRampDestination";
 import DepositFlow from "@/features/deposit/DepositFlow";
 import ReceiveModal from "@/components/deposit/ReceiveModal";
-import VerificationScreen from "@/components/verification/VerificationScreen";
-import KybWizardModal from "@/components/verification/KybWizardModal";
-import KybGateBanner from "@/components/verification/KybGateBanner";
+import KybStatusPanel from "@/features/kyb/KybStatusPanel";
+import KybFlow from "@/features/kyb/KybFlow";
+import { clearAllLocalKybDrafts } from "@/lib/services/kybDraftStore";
+import KybHomeBanner from "@/features/kyb/KybHomeBanner";
 import { useKybWizard } from "@/lib/hooks/useKybWizard";
 import {
   canOpenKybWizard,
@@ -471,6 +485,14 @@ export default function DashboardApp(props: Props = {}) {
     sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendDone: false, sendAsset: "usdc", sendChain: "stellar",
     sendQuote: null as any, sendUnifiedQuote: null as any, sendUnified: null as any, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null as any, sendAccepting: false, sendAcceptError: "",
     sendPreview: null as any, sendConfirm: null as any, sendAccountId: "",
+    /** The account a send was started from (account screen Send). It stays
+     *  the payer, and steers the corridor / stablecoin, across method changes. */
+    sendOrigin: null as null | {
+      accountId: string;
+      kind: "fiat" | "stablecoin";
+      currency: string;
+      chain?: string;
+    },
     depositStep: 1, depositGroup: "country", depositSub: "country", depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositPhone: "", depositAmount: "", depositAmountLock: "local", depositPromptSent: false, depositAsset: "usdc", depositNetwork: "stellar",
     depositQuote: null as any, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null as any, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -549,6 +571,9 @@ export default function DashboardApp(props: Props = {}) {
     newCardLastName: "",
     newCardEmail: "",
     newCardPhone: "",
+    newCardType: "virtual" as CardCreateIn["type"],
+    newCardExpMonth: "",
+    newCardExpYear: "",
     newCardDone: false,
     newCardIssuing: false,
     newCardError: "",
@@ -938,10 +963,13 @@ export default function DashboardApp(props: Props = {}) {
     const rails = payoutRailDestinations(sendOptionsQuery.data, country.code);
     if (rails.length === 0) return null;
     const destination = rails[Math.min(Math.max(providerIdx, 0), rails.length - 1)];
+    // The rail's own balance first; another fiat balance is converted into it.
+    const sources = payoutRailSources(sendOptionsQuery.data, destination);
     return {
       rails,
       destination,
-      source: payoutSource(sendOptionsQuery.data, destination),
+      sources,
+      source: defaultSendSource(sources, state.sendAccountId),
       fields: recipientExtraFields(destination),
     };
   };
@@ -1328,7 +1356,8 @@ export default function DashboardApp(props: Props = {}) {
     let cancelled = false;
 
     const pollFund = async (fundId: string) => {
-      for (let i = 0; i < 36 && !cancelled; i++) {
+      // Bridged Stellar USDC converts cross CCTP and can take several minutes.
+      for (let i = 0; i < 90 && !cancelled; i++) {
         const fund = await fundsApi.get(fundId);
         if (cancelled) return;
         const terminal = isAfricaFundTerminal(fund.status);
@@ -1366,6 +1395,9 @@ export default function DashboardApp(props: Props = {}) {
           await pollFund(existingFundId);
           return;
         }
+        // Server created the fund at accept (FIAT_DIRECT_DEPOSIT_ENABLED); the
+        // browser registration below is only the flag-off fallback.
+        if (state.depositAccept?.fund?.id) return;
 
         if (!targetFiat || !fiatAccountId || !stableAccountId) return;
         if (
@@ -1453,6 +1485,7 @@ export default function DashboardApp(props: Props = {}) {
       await authApi.logout();
     } finally {
       queryClient.clear();
+      clearAllLocalKybDrafts();
       router.push("/login");
     }
   };
@@ -1472,7 +1505,7 @@ export default function DashboardApp(props: Props = {}) {
   const moneyFlowReset = {
     sendStep: 1, sendDone: false, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendGroup: "country", sendMethod: null,
     sendQuote: null, sendUnifiedQuote: null, sendUnified: null, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null, sendAccepting: false, sendAcceptError: "",
-    sendPreview: null, sendConfirm: null, sendAccountId: "", sendAsset: "usdc", sendChain: "stellar",
+    sendPreview: null, sendConfirm: null, sendAccountId: "", sendOrigin: null, sendAsset: "usdc", sendChain: "stellar",
     bulkLoaded: false, bulkDone: false, depositStep: 1, depositPromptSent: false, depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositGroup: "country", depositSub: "country",
     depositAmount: "", depositAmountLock: "local", depositQuote: null, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -1586,7 +1619,8 @@ export default function DashboardApp(props: Props = {}) {
         state.sendProviderIdx,
       );
       if (payoutCtx) {
-        // Paid from the held balance: no provider id and no stablecoin wallet.
+        // Paid from a fiat balance (converted first when it is another
+        // currency): no provider id and no stablecoin wallet.
         const patch = {
           sendStep: 2,
           sendQuoteError: payoutCtx.source
@@ -1767,30 +1801,37 @@ export default function DashboardApp(props: Props = {}) {
             throw new Error(`Enter the ${missing.label.toLowerCase()} to continue.`);
           }
           const invalid = invalidExtraField(payoutCtx.fields, state.sendRecipientDetails);
-          const accountError = accountBoxError(payoutCtx.fields, state.sendRecipient);
+          const accountError =
+            walletAccountError(payoutCtx.destination, state.sendRecipient) ||
+            accountBoxError(payoutCtx.fields, state.sendRecipient);
           if (invalid || accountError) {
             throw new Error(invalid?.message || accountError || "Check the bank details.");
           }
-          // A rail pays out the currency it is funded in, so the amount is
-          // that currency as typed — never a converted figure.
-          const typedCcy = amountRate ? state.sendAmountCurrency : "USD";
-          const payoutAmount =
-            payCcy === "USD" ? usdAmount : typedCcy === payCcy ? state.sendAmount.trim() : null;
-          if (!payoutAmount) {
+          // Quoted in the rail's currency or the paying balance's, as typed —
+          // never a figure converted here.
+          const sourceCcy = payoutCtx.source.currency.toUpperCase();
+          const payout = payoutQuoteAmount({
+            typedAmount: state.sendAmount.replace(/,/g, ""),
+            typedCurrency: typedAmountCcy,
+            usdAmount,
+            payCurrency: payCcy,
+            sourceCurrency: sourceCcy,
+          });
+          if (!payout) {
             throw new Error(`Enter the amount in ${payCcy}.`);
           }
-          if (payoutCtx.source.available != null) {
+          if (payoutCtx.source.available != null && payout.currency === sourceCcy) {
             assertSufficientBalance({
-              amount: payoutAmount,
-              balance: { available: payoutCtx.source.available, currency: payCcy },
-              currency: payCcy,
+              amount: payout.amount,
+              balance: { available: payoutCtx.source.available, currency: sourceCcy },
+              currency: sourceCcy,
             });
           }
           const unifiedQuote = await unifiedSendsApi.quote({
             destination_id: payoutCtx.destination.id,
             source_account_id: payoutCtx.source.account_id,
-            amount: payoutAmount,
-            amount_currency: payCcy,
+            amount: payout.amount,
+            amount_currency: payout.currency,
             recipient: {
               name: state.sendRecipientName.trim(),
               account: state.sendRecipient.trim(),
@@ -2205,6 +2246,15 @@ export default function DashboardApp(props: Props = {}) {
       };
     });
   const depositNext = async () => {
+    // Funding a EUR/USD/GBP account: the quote names it and the server picks
+    // the stable wallet, so a missing client-side wallet is not a blocker.
+    const fiatDestinationId =
+      state.fundFiatAccountId &&
+      (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+        String(state.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+      )
+        ? String(state.fundFiatAccountId)
+        : null;
     if (state.depositGroup === "crypto") {
       if (!state.fundTargetAccountId) {
         setState({
@@ -2222,7 +2272,7 @@ export default function DashboardApp(props: Props = {}) {
     ) {
       return;
     }
-    if (state.depositStep === 1 && !state.fundTargetAccountId) {
+    if (state.depositStep === 1 && !state.fundTargetAccountId && !fiatDestinationId) {
       setState({
         depositQuoteError:
           "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
@@ -2231,7 +2281,7 @@ export default function DashboardApp(props: Props = {}) {
     }
     if (state.depositStep === 2) {
       if (!state.depositPhone.trim() || !state.depositAmount.trim()) return;
-      if (!state.fundTargetAccountId) {
+      if (!state.fundTargetAccountId && !fiatDestinationId) {
         setState({
           depositQuoteLoading: false,
           depositQuoteError:
@@ -2241,15 +2291,17 @@ export default function DashboardApp(props: Props = {}) {
       }
       setState({ depositQuoteLoading: true, depositQuoteError: "" });
       try {
-        const rampDest = resolveOnRampDestination({
-          accounts: resolvedStablecoinAccounts,
-          selectedAccountId: state.fundTargetAccountId,
-          depositNetworkKey: state.depositNetwork,
-          depositAsset: state.depositAsset,
-          fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
-          summaryWallet: summaryQuery.data?.totals.wallet_address,
-        });
-        if (!rampDest) {
+        const rampDest = state.fundTargetAccountId
+          ? resolveOnRampDestination({
+              accounts: resolvedStablecoinAccounts,
+              selectedAccountId: state.fundTargetAccountId,
+              depositNetworkKey: state.depositNetwork,
+              depositAsset: state.depositAsset,
+              fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
+              summaryWallet: summaryQuery.data?.totals.wallet_address,
+            })
+          : null;
+        if (!rampDest && !fiatDestinationId) {
           throw new Error(
             describeMissingOnRampDestination({
               selectedAccountId: state.fundTargetAccountId,
@@ -2257,7 +2309,7 @@ export default function DashboardApp(props: Props = {}) {
             }),
           );
         }
-        const walletAddress = rampDest.walletAddress;
+        const walletAddress = rampDest?.walletAddress ?? null;
         const country = depositCountries[state.depositCountryIdx];
         if (!country) {
           throw new Error("Supported corridors are still loading. Try again in a moment.");
@@ -2300,7 +2352,8 @@ export default function DashboardApp(props: Props = {}) {
           payerName,
           amount: state.depositAmount.trim(),
           walletAddress,
-          asset: rampDest.asset,
+          asset: rampDest?.asset,
+          destinationAccountId: fiatDestinationId,
           dialCode: country.dialCode,
           networkId,
           networkName: providerName?.trim() || undefined,
@@ -2627,6 +2680,9 @@ export default function DashboardApp(props: Props = {}) {
     setState({
       modal: "newCard",
       newCardLabel: "",
+      newCardType: "virtual",
+      newCardExpMonth: defaultDisposableExpiry().month,
+      newCardExpYear: defaultDisposableExpiry().year,
       newCardColor: nextColorForNewCard(),
       newCardHolderOpen: !holderComplete,
       newCardDone: false,
@@ -2651,21 +2707,23 @@ export default function DashboardApp(props: Props = {}) {
     }
     setState({ modal: "kyb" });
   };
-  const guardMoneyModal = (name: string) => () => {
+  /** Returns whether the modal opened (false while /auth/me loads or KYB is pending). */
+  const guardMoneyModal = (name: string) => (): boolean => {
     // Wait for /auth/me before treating KYB as pending — otherwise approved
     // businesses get bounced to verification while the profile is still loading.
-    if (meQuery.isLoading || meQuery.isPending) return;
+    if (meQuery.isLoading || meQuery.isPending) return false;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
     if (!isKybApproved(status)) {
       goVerification();
       if (canOpenKybWizard(status)) openModalKyb();
-      return;
+      return false;
     }
     if (name === "send" || name === "deposit" || name === "receive" || name === "convert") {
       openMoneyFlow(name)();
-      return;
+      return true;
     }
     openModal(name)();
+    return true;
   };
   /** Same KYB gate as guardMoneyModal, but navigates to a screen instead of
    * opening a modal/money-flow overlay. */
@@ -2686,34 +2744,44 @@ export default function DashboardApp(props: Props = {}) {
         guardScreenNav("payouts")();
       }
     : guardMoneyModal("bulk");
-  /** Send from the open account. A fiat account is preselected as the
-   *  unified-send source (the amount step's pay-from picker honours it). */
-  const openSelectedAccountSend = (fiatAccountId?: string) => {
-    guardMoneyModal("send")();
-    if (fiatAccountId) {
-      setState({ sendAccountId: fiatAccountId, sendGroup: "country" });
+  /** Account screen Send: the global Send flow with this account paying. */
+  const openSelectedAccountSend = () => {
+    if (
+      state.selectedAcctKind !== "stablecoin" ||
+      !state.selectedAcctKey.startsWith("stablecoin:")
+    ) {
+      guardMoneyModal("send")();
       return;
     }
-    if (
-      state.selectedAcctKind === "stablecoin" &&
-      state.selectedAcctKey.startsWith("stablecoin:")
-    ) {
-      const accountId = state.selectedAcctKey.slice("stablecoin:".length);
-      const account =
-        resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
-        (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
-      if (account) {
-        setState({
-          sendAsset: account.currency.trim().toLowerCase(),
-          sendChain: toUiNetworkKey(account.network),
-          sendAccountId: account.id,
-          sendGroup: "crypto",
-          sendMethod: "crypto",
-          sendStep: 2,
-        });
-      }
-    }
+    const accountId = state.selectedAcctKey.slice("stablecoin:".length);
+    const account =
+      resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
+      (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
+    if (!guardMoneyModal("send")() || !account) return;
+    const asset = account.currency.trim().toLowerCase();
+    const chain = toUiNetworkKey(account.network);
+    setState({
+      sendOrigin: { accountId: account.id, kind: "stablecoin", currency: asset, chain },
+      sendAccountId: account.id,
+      sendAsset: asset,
+      sendChain: chain,
+    });
   };
+
+  const openFiatAccountSend =
+    (account: { id?: string | number | null; currency?: string | null }) => () => {
+      if (!guardMoneyModal("send")()) return;
+      const accountId = String(account.id ?? "");
+      if (!accountId) return;
+      setState({
+        sendOrigin: {
+          accountId,
+          kind: "fiat",
+          currency: String(account.currency || "").trim().toUpperCase(),
+        },
+        sendAccountId: accountId,
+      });
+    };
 
   /** Changing country keeps the rail the chosen method implies, so a "Mobile
    *  money" send does not silently become a bank transfer when the user picks
@@ -2743,7 +2811,7 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      sendAccountId: state.sendOrigin?.accountId || "",
     });
   };
   const openConvert = openMoneyFlow("convert");
@@ -2818,18 +2886,19 @@ export default function DashboardApp(props: Props = {}) {
       patch.sendRecipient = toE164(String(r.accountNumber || ""), country.dialCode);
     }
     if (r.provider && state.sendGroup === "country") {
-      const catalogProviders = offRampProvidersForRail(
-        sendCatalogQuery.data,
-        country.iso,
-        rail.type,
-        country.code,
-      );
-      const options = providerNamesFromCatalog(catalogProviders);
+      const payoutCtx = sendPayoutContext(countryIdx, railIdx, 0);
+      const options = payoutCtx
+        ? payoutCtx.rails.map((d) => d.name)
+        : providerNamesFromCatalog(
+            offRampProvidersForRail(sendCatalogQuery.data, country.iso, rail.type, country.code),
+          );
       const idx = options.findIndex(
         (name) => name.toLowerCase() === String(r.provider).toLowerCase(),
       );
       if (idx >= 0) patch.sendProviderIdx = idx;
     }
+    // Saved rail details (SWIFT/BIC, ID type …); an ID number is never saved.
+    patch.sendRecipientDetails = { ...(r.details ?? {}) };
     setState(patch);
   };
   const saveCurrentRecipientDetails = async () => {
@@ -2880,6 +2949,10 @@ export default function DashboardApp(props: Props = {}) {
         currency: state.sendGroup === "country" ? country.code : state.sendAsset.toUpperCase(),
         provider,
         network: state.sendGroup === "crypto" ? state.sendChain : undefined,
+        // The client keeps only saveable keys, so an ID number is never sent.
+        details: savePayoutCtx
+          ? recipientDetails(savePayoutCtx.fields, state.sendRecipientDetails)
+          : undefined,
       });
       await queryClient.invalidateQueries({ queryKey: [QK.savedRecipients] });
       setSaveRecipientMessage("Recipient saved. You can pick them next time from saved details.");
@@ -3047,11 +3120,21 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
       queryClient.invalidateQueries({ queryKey: [QK.dashboardSummary] });
       const isMobile = rail.type === "mobile";
+      // Server-owned convert: follow its fund instead of registering one.
+      const serverFund = accepted.fund?.id ? accepted.fund : null;
       setState((s: any) => ({
         depositAccepting: false,
         depositAccept: accepted,
         depositDone: true,
         depositPromptSent: isMobile,
+        ...(serverFund
+          ? {
+              africaFundId: serverFund.id,
+              africaFundStatus: serverFund.status,
+              fundConvertStatus: `processing: ${serverFund.status}`,
+              fundConvertError: "",
+            }
+          : {}),
         watchedOrderIds: addWatchedOrderId(
           s.watchedOrderIds ?? [],
           accepted.merchant_order_id,
@@ -3698,10 +3781,24 @@ export default function DashboardApp(props: Props = {}) {
       });
       return;
     }
+    const disposable = state.newCardType === "disposable";
+    if (disposable) {
+      const expiryError = disposableExpiryError(state.newCardExpMonth, state.newCardExpYear);
+      if (expiryError) {
+        setState({ newCardError: expiryError });
+        return;
+      }
+    }
     setState({ newCardIssuing: true, newCardError: "" });
     try {
       const issued = await cardsApi.create(funding.entityId, funding.accountId, {
-        type: "virtual",
+        type: state.newCardType,
+        ...(disposable
+          ? {
+              expiration_month: state.newCardExpMonth.padStart(2, "0"),
+              expiration_year: state.newCardExpYear,
+            }
+          : {}),
         reference: newCardReference(label),
         card_name: label,
         cardholder: {
@@ -4312,6 +4409,7 @@ export default function DashboardApp(props: Props = {}) {
       openInternalTransfer();
       return;
     }
+    const origin = state.sendOrigin;
     const common = {
       sendMethod: m,
       sendStep: 1,
@@ -4327,18 +4425,23 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      // A country send keeps the account it was opened from (e.g. Send on a
-      // USD account) as the pay-from choice; stablecoin sends pick their own.
-      sendAccountId: m === "crypto" ? "" : state.sendAccountId,
+      sendAccountId: origin?.accountId || "",
       sendAsset: "usdc",
     };
     if (m === "crypto") {
-      setState({ ...common, sendGroup: "crypto" });
+      const fromWallet = origin?.kind === "stablecoin" ? origin : null;
+      setState({
+        ...common,
+        sendGroup: "crypto",
+        ...(fromWallet ? { sendAsset: fromWallet.currency, sendChain: fromWallet.chain } : {}),
+      });
       return;
     }
-    const prefer = m === "mobile" ? "mobile" : "bank";
-    const countryIdx = sendCountries.findIndex((c) => c.rails.some((r) => r.type === prefer));
-    const idx = countryIdx >= 0 ? countryIdx : 0;
+    const idx = countryIndexForMethod(
+      sendCountries,
+      m === "mobile" ? "mobile" : "bank",
+      origin?.kind === "fiat" ? origin.currency : null,
+    );
     setState({
       ...common,
       sendGroup: "country",
@@ -4766,6 +4869,7 @@ export default function DashboardApp(props: Props = {}) {
   const isTransactions = s.screen === "transactions";
   const isInvoices = s.screen === "invoices";
   const isPayouts = s.screen === "payouts";
+  const isPaymentLinks = s.screen === "paymentLinks";
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
@@ -5329,7 +5433,7 @@ export default function DashboardApp(props: Props = {}) {
   const teamConfirm = s.teamConfirm as null | { kind: "revoke" | "remove"; id: number; label: string };
   const teamConfirmBusy = !!s.teamConfirmBusy;
   const modalOpen = !!s.modal;
-  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", payout: "Bank payout", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create virtual card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
+  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
     support: "Help",
     mfaSetup: "Set up 2FA",
     invoiceDetail: "Invoice",
@@ -5424,7 +5528,6 @@ export default function DashboardApp(props: Props = {}) {
   const isModalFundStablecoin = s.modal === "fundStablecoin";
   const isModalFundPaymentRequest = s.modal === "fundPaymentRequest";
   const isModalBookTransfer = s.modal === "bookTransfer";
-  const isModalPayout = s.modal === "payout";
   const isModalCloseAccount = s.modal === "closeAccount";
   const isModalCardDetail = s.modal === "cardDetail";
   const isModalNewCard = s.modal === "newCard";
@@ -5536,13 +5639,21 @@ export default function DashboardApp(props: Props = {}) {
     : s.sendAccept?.merchant_order_id != null
       ? String(s.sendAccept.merchant_order_id)
       : null;
-  const sendRecipientLabel = s.sendGroup === "crypto" ? "Recipient wallet address" : sendRail.field;
+  const sendPayoutCtx = sendIsCountry
+    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+    : null;
+  // Wallet rails (Alipay, Zelle …) take an email or phone in the account box.
+  const sendWalletCopy = payoutAccountCopy(sendPayoutCtx?.destination);
+  const sendRecipientLabel =
+    s.sendGroup === "crypto" ? "Recipient wallet address" : sendWalletCopy?.label ?? sendRail.field;
   const sendRecipientPlaceholder =
     s.sendGroup === "crypto"
       ? sendCryptoRecipientPlaceholder(s.sendChain)
-      : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
-        ? exampleMobileNumber(sendCountry.dialCode).slice(sendCountry.dialCode.length + 1)
-        : sendRail.placeholder;
+      : sendWalletCopy
+        ? sendWalletCopy.placeholder
+        : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
+          ? exampleMobileNumber(sendCountry.dialCode).slice(sendCountry.dialCode.length + 1)
+          : sendRail.placeholder;
   // USDC + USDT chips and Base/Polygon/Stellar chains come from live sendable
   // wallets (bootstrap + /entities accounts) — never mock Ethereum/Solana.
   const sendableAccountsForPicker = mergeSendableAccounts(
@@ -5814,19 +5925,22 @@ export default function DashboardApp(props: Props = {}) {
     String(sendPreview.total_debit).trim()
       ? `${String(sendPreview.total_debit).trim()} ${sendFeeCurrency}`
       : null;
-  const sendLimits = sendIsCountry ? providerLimits(sendCatalogProviders, sendProvider, sendCountry.code) : null;
   // Same wallet the submit handler settles from — resolved here too so the
   // balance check below reflects what Next would actually reject.
-  // Unified payout rails are paid from the held balance, so that balance is
+  // Unified payout rails are paid from a fiat balance, so that balance is
   // the source for the checks below; otherwise it is the stablecoin wallet.
-  const sendPayoutCtx = sendIsCountry
-    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+  // A payout rail's own limits (CNY wire …) win over the corridor catalog's.
+  const sendLimits = sendIsCountry
+    ? destinationLimits(sendPayoutCtx?.destination) ??
+      providerLimits(sendCatalogProviders, sendProvider, sendCountry.code)
     : null;
   // Unified sends: the user chooses which account pays, from every account
-  // the business holds (a rail paid from a balance narrows it to that one).
+  // the business holds (a rail lists its own balance, then fiat to convert).
   const sendUnifiedCountry = unifiedSendsLive() && sendIsCountry;
   const sendEligibleSources = sendUnifiedCountry
-    ? eligibleSendSources(sendOptionsQuery.data, sendPayoutCtx?.destination ?? null)
+    ? sendPayoutCtx
+      ? sendPayoutCtx.sources
+      : eligibleSendSources(sendOptionsQuery.data, null)
     : [];
   const sendUnifiedSource = sendUnifiedCountry
     ? defaultSendSource(sendEligibleSources, s.sendAccountId)
@@ -6000,7 +6114,7 @@ export default function DashboardApp(props: Props = {}) {
       : "On-chain settlement · status via account.send.* webhooks")
     : sendQuote?.expires_at
       ? `Quote valid until ${new Date(sendQuote.expires_at).toLocaleTimeString()}`
-      : sendRail.arrival;
+      : payoutRailArrival(sendPayoutCtx?.destination) ?? sendRail.arrival;
   const sendQuoteRateText = s.sendGroup === "crypto"
     ? (sendPreview?.receive_amount != null ? `${sendPreview.receive_amount} ${sendPreview.currency || sendAssetCode}` : null)
     : sendQuote?.amounts.rate
@@ -6119,6 +6233,26 @@ export default function DashboardApp(props: Props = {}) {
     : null;
   const depositQuoteRateText = depositQuote?.amounts.rate
     ? `${depositQuote.amounts.user_receives.amount} ${depositQuote.amounts.user_receives.currency}`
+    : null;
+  const depositFiatCurrency =
+    depositQuote?.fiat_destination?.destination_currency ||
+    (s.fundFiatAccountId &&
+    (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+      String(s.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+    )
+      ? String(s.fundAfricanTargetCurrency).trim().toUpperCase()
+      : null);
+  const depositFiatReceive = depositFiatCurrency
+    ? {
+        currency: depositFiatCurrency,
+        estimate: depositQuote
+          ? estimateFiatFromStable(
+              depositQuote.amounts.user_receives.amount,
+              depositFiatCurrency,
+              homeFxRates,
+            )
+          : null,
+      }
     : null;
   const depositLiveOrderStatus = s.depositAccept ? depositStatusQuery.data?.status ?? "processing" : null;
   const receiveGroups = ["fiat","crypto"].map(g => ({ key: g, label: g === "fiat" ? "Fiat account" : "Stablecoin", select: setReceiveGroup(g), bg: s.receiveGroup === g ? "var(--ink)" : "var(--surface2)", color: s.receiveGroup === g ? "var(--bg)" : "var(--muted)" }));
@@ -6446,7 +6580,7 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 
 {!kybStatusLoading && !kybApproved ? (
-<KybGateBanner verificationStatus={kybStatus} reviewerNotes={kybReviewerNotes} showAction={canOpenKybWizard(kybStatus)} actionLabel={kybActionLabel} onStartVerification={() => { goVerification(); openModalKyb(); }} />
+<KybHomeBanner status={kybStatus} reviewFindings={kybReviewFindings} actionLabel={kybActionLabel} onStart={() => { goVerification(); openModalKyb(); }} onSeeChanges={goVerification} />
 ) : null}
 
 {mfaShouldRemind ? (
@@ -6630,22 +6764,15 @@ export default function DashboardApp(props: Props = {}) {
       setState({ ...base, fundFiatLockedId: target.id });
     }
   }}
-  onSend={() =>
-    // Unified sends pay from any account, so fiat Send uses the new SendFlow
-    // with this account preselected. "Bank payout" (⋯ menu) keeps PayoutModal.
-    openSelectedAccountSend(
-      selectedDepositAccount ? String(selectedDepositAccount.id || "") : undefined,
-    )
+  onSend={
+    selectedDepositAccount
+      ? openFiatAccountSend(selectedDepositAccount)
+      : openSelectedAccountSend
   }
   onConvert={openConvert}
   onMove={
     selectedDepositAccount
       ? guardMoneyModal("bookTransfer")
-      : undefined
-  }
-  onPayout={
-    selectedDepositAccount
-      ? guardMoneyModal("payout")
       : undefined
   }
   onCloseAccount={
@@ -6688,7 +6815,7 @@ export default function DashboardApp(props: Props = {}) {
 {cardsLoading ? (
   <div className="ep-cards__empty">Loading cards…</div>
 ) : cards.length === 0 && !cardsError ? (
-  <div className="ep-cards__empty">No cards yet. Issue a virtual card linked to your USD account.</div>
+  <div className="ep-cards__empty">No cards yet. Issue a virtual or disposable card linked to your USD account.</div>
 ) : (
 <div className="ep-cards__grid">
 {(cards || []).map((c: any) => (
@@ -6820,6 +6947,33 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 ) : null}
 
+{(isPaymentLinks) ? (
+<div data-screen-label="Payment links">
+{kybApproved ? (
+<PaymentLinksScreen
+  accounts={linkAccounts(depositAccountsList)}
+  accountsStatus={
+    bootstrapReady || depositAccountsQuery.isSuccess
+      ? "ready"
+      : bootstrapFailed && depositAccountsQuery.isError
+        ? "error"
+        : "loading"
+  }
+  onRetryAccounts={() => {
+    void bootstrapQuery.refetch();
+    void depositAccountsQuery.refetch();
+  }}
+/>
+) : (
+<EmptyState
+  title="Payment links"
+  description="Finish business verification to get paid by link."
+  action={<Button onClick={goVerification}>Continue verification</Button>}
+/>
+)}
+</div>
+) : null}
+
 {(isInvoices) ? (<>
 <div data-screen-label="Invoices" className="ep-invoices-shell">
 <InvoicesErrorBoundary>
@@ -6835,10 +6989,10 @@ export default function DashboardApp(props: Props = {}) {
 </>) : null}
 
 {(isVerification) ? (<>
-<VerificationScreen
+<KybStatusPanel
   status={kybStatus}
   loading={kybStatusLoading}
-  onStartKyb={openModalKyb}
+  onStart={canOpenKybWizard(kybStatus) ? openModalKyb : undefined}
   actionLabel={kybActionLabel}
   reviewerNotes={kybReviewerNotes}
   reviewFindings={kybReviewFindings}
@@ -7191,7 +7345,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   sendRefundWalletOptions={sendUnifiedCountry
     ? sendEligibleSources.map((source) => ({
         value: source.account_id,
-        label: sendSourceLabel(source),
+        label: sourceConverts(sendPayoutCtx?.destination, source)
+          ? `${sendSourceLabel(source)} · converted to ${sendPayoutCtx?.destination.currency}`
+          : sendSourceLabel(source),
       }))
     : fundableRefundWallets.map((a) => {
     const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
@@ -7241,7 +7397,11 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     value: String(s.sendRecipientDetails?.[f.key] ?? ""),
     error: extraFieldError(f.key, s.sendRecipientDetails?.[f.key], f.country),
   }))}
-  sendRecipientError={accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)}
+  sendRecipientError={
+    walletAccountError(sendPayoutCtx?.destination, s.sendRecipient) ||
+    accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)
+  }
+  sendRecipientHint={sendWalletCopy?.hint}
   setSendExtraField={(key, value) =>
     setState((prev: any) => ({
       sendRecipientDetails: { ...(prev.sendRecipientDetails || {}), [key]: value },
@@ -7483,6 +7643,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   feeText={depositQuote ? depositFeeText : ""}
   rateLine={depositRateLine}
   receiveText={depositQuoteRateText}
+  fiatReceive={depositFiatReceive}
   arrivalText={depositRail.arrival}
   quoteExpiresAt={depositQuote?.expires_at ?? null}
   acceptError={depositAcceptError}
@@ -7529,6 +7690,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     goTransactions();
   }}
   onHelp={() => openHelp({ category: "deposit" })}
+/>
+) : isModalKyb ? (
+<KybFlow
+  wizard={kybWizard}
+  onClose={closeModal}
+  changesRequested={kybStatus === "rejected" ? { notes: kybReviewerNotes, findings: kybReviewFindings } : null}
 />
 ) : isConvertFlow ? (
 <ConvertComposer
@@ -7844,22 +8011,6 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 />
 </>) : null}
 
-{(isModalPayout && selectedDepositAccount) ? (<>
-<PayoutModal
-  entityId={String(selectedDepositAccount.entity_id || "").trim()}
-  account={{
-    id: String(selectedDepositAccount.id),
-    entityId: String(selectedDepositAccount.entity_id || ""),
-    assetType: "fiat",
-    currency: String(selectedDepositAccount.currency || acctDetail?.currency || ""),
-    network: "",
-    status: String(selectedDepositAccount.status || ""),
-  }}
-  onDone={closeModal}
-  onCancel={closeModal}
-/>
-</>) : null}
-
 {(isModalFundStablecoin && acctDetail) ? (<>
 <FundStablecoinModal
   targetCurrency={acctDetail.currency}
@@ -7979,6 +8130,54 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <span className="ep-sr-only">Card name</span>
 <input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
+<div role="radiogroup" aria-label="Card type" className="ep-card-create__type">
+{(["virtual", "disposable"] as const).map((kind) => (
+  <button
+    key={kind}
+    type="button"
+    role="radio"
+    aria-checked={s.newCardType === kind}
+    className="ep-card-create__type-option"
+    disabled={newCardIssuing}
+    onClick={() => setState({ newCardType: kind, newCardError: "" })}
+  >
+    <span className="ep-card-create__type-title">{kind === "virtual" ? "Virtual" : "Disposable"}</span>
+    <span className="ep-card-create__type-desc">
+      {kind === "virtual" ? "Reusable, for recurring spend" : "Single-use, expires on the date you set"}
+    </span>
+  </button>
+))}
+</div>
+{s.newCardType === "disposable" ? (
+<div className="ep-card-create__holder-grid">
+<label className="ep-cards__field">
+<span className="ep-cards__field-label">Expiry month</span>
+<select
+  value={s.newCardExpMonth}
+  onChange={(e) => setState({ newCardExpMonth: e.target.value, newCardError: "" })}
+  className="ep-cards__input"
+  disabled={newCardIssuing}
+>
+{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((mm) => (
+  <option key={mm} value={mm}>{mm}</option>
+))}
+</select>
+</label>
+<label className="ep-cards__field">
+<span className="ep-cards__field-label">Expiry year</span>
+<select
+  value={s.newCardExpYear}
+  onChange={(e) => setState({ newCardExpYear: e.target.value, newCardError: "" })}
+  className="ep-cards__input"
+  disabled={newCardIssuing}
+>
+{Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + i)).map((yyyy) => (
+  <option key={yyyy} value={yyyy}>{yyyy}</option>
+))}
+</select>
+</label>
+</div>
+) : null}
 {s.newCardHolderOpen ? (
 <fieldset className="ep-card-create__holder">
 <legend className="ep-card-create__holder-title">Cardholder</legend>
@@ -8028,7 +8227,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <span className="ep-cards__success-icon" aria-hidden>✓</span>
 <span className="ep-cards__success-title">Card issued</span>
 <span className="ep-cards__success-text">
-{newlyIssuedCard?.card_name || "Virtual card"}
+{newlyIssuedCard?.card_name || (newlyIssuedCard?.type === "disposable" ? "Disposable card" : "Virtual card")}
 {newlyIssuedCard?.last_four ? ` ···· ${newlyIssuedCard.last_four}` : ""}
 </span>
 {newlyIssuedCard?.number ? (
@@ -8080,32 +8279,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 </>) : null}
 </>) : null}
 
-{(isModalKyb) ? (<>
-<KybWizardModal
-  step={kybWizard.step}
-  stepDots={kybWizard.stepDots}
-  stepLabels={kybWizard.stepLabels}
-  draft={kybWizard.draft}
-  patchDraft={kybWizard.patchDraft}
-  patchAssociate={kybWizard.patchAssociate}
-  setUboCount={kybWizard.setUboCount}
-  error={kybWizard.error}
-  busy={kybWizard.busy}
-  docRows={kybWizard.docRows}
-  setDocumentFile={kybWizard.setDocumentFile}
-  uploadDocumentRow={kybWizard.uploadDocumentRow}
-  openDocument={kybWizard.openDocument}
-  replaceDocumentRow={kybWizard.replaceDocumentRow}
-  docsComplete={kybWizard.docsComplete}
-  docsUploading={kybWizard.docsUploading}
-  submitted={kybWizard.submitted}
-  submitOutcome={kybWizard.submitOutcome}
-  registeredPostalRequired={kybWizard.registeredPostalRequired}
-  nextStep={kybWizard.nextStep}
-  backStep={kybWizard.backStep}
-  closeModal={closeModal}
-/>
-</>) : null}
+
 
 {(isModalMfaSetup) ? (
   <TotpEnrollment onComplete={onMfaSetupComplete} onCancel={closeModal} />
