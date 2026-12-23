@@ -71,6 +71,12 @@ describe("China recipient fields", () => {
     expect(fields.find((f) => f.key === "identification_issuing_country")?.label).toMatch(/issuing country/i);
   });
 
+  it("puts ID guidance in hints, not only in placeholders", () => {
+    const fields = recipientExtraFields(cnyWire);
+    expect(fields.find((f) => f.key === "identification_number")?.hint).toMatch(/as printed/i);
+    expect(fields.find((f) => f.key === "identification_issuing_country")?.hint).toMatch(/issued/i);
+  });
+
   it("asks a wallet rail for no bank fields", () => {
     expect(recipientExtraFields(alipay).map((f) => f.key)).toEqual(ID_FIELDS);
     expect(recipientExtraFields(zelle)).toEqual([]);

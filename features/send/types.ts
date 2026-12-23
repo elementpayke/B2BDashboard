@@ -156,6 +156,8 @@ export type SendFlowProps = {
     key: string;
     label: string;
     placeholder?: string;
+    /** Guidance shown under the input. */
+    hint?: string;
     value: string;
     /** Shown before the account number (routing number, SWIFT/BIC). */
     lead?: boolean;

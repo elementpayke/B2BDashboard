@@ -1026,6 +1026,17 @@ describe("SendFlow — China rails", () => {
     expect(screen.getByLabelText("Recipient ID number")).toBeInTheDocument();
   });
 
+  it("shows the ID type's error and the ID number's hint", () => {
+    const fields = [
+      { ...idFields[0], error: "Choose the recipient’s ID type." },
+      { ...idFields[1], hint: "As printed on the ID or business licence" },
+    ];
+    render(<SendFlow {...baseProps({ sendExtraFields: fields })} />);
+    toBankAccount();
+    expect(screen.getByText("Choose the recipient’s ID type.")).toBeInTheDocument();
+    expect(screen.getByText("As printed on the ID or business licence")).toBeInTheDocument();
+  });
+
   it("takes an Alipay email or phone with the wallet's own hint and a text keypad", () => {
     render(
       <SendFlow
