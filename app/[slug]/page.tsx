@@ -19,7 +19,8 @@ export const dynamicParams = false;
 
 export function generateStaticParams() {
   return [
-    ...DESIGN_PAGES.filter((p) => !p.slug.includes("/")).map((p) => ({ slug: p.slug })),
+    // /exchange-rates has its own route (live rates).
+    ...DESIGN_PAGES.filter((p) => !p.slug.includes("/") && p.slug !== "exchange-rates").map((p) => ({ slug: p.slug })),
     ...COMPARISONS.map((c) => ({ slug: c.slug })),
   ];
 }
