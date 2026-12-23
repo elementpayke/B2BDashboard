@@ -218,6 +218,22 @@ Mapping rules:
 - **Request budget**: Mboka limits requests per peer per minute (`AUTH_FLOOD_GENERAL_PER_MINUTE`, default 60) and the BFF is one peer, so polling and the estimate debounce are deliberately no faster than the existing order tracker.
 - **Empty responses fail closed**: every `unifiedSendsApi` call throws `ApiRequestError` (502) when the envelope has no `data`, so a missing quote is never treated as a price.
 
+### Payout rails paid from a fiat balance (China, UK, US)
+
+Source: Mboka-Backend PR [#410](https://github.com/elementpayHQ/Mboka-Backend/pull/410) (`app/services/send_routing/catalog.py`, `planner.py`, `legs.py`) and Aggregator PRs [#1536](https://github.com/elementpayHQ/element-pay-aggregator/pull/1536) / [#1540](https://github.com/elementpayHQ/element-pay-aggregator/pull/1540) (`payout-methods` rows). Africa is never paid over these rails (Mboka provider policy).
+
+- **Rails** are the `options.destinations` with `source_account_ids` (`payoutRailDestinations`). For CNY: "China bank transfer" (wire), "CIPS" (when switched on), "Alipay" / "WeChat Pay" (when switched on) and "SWIFT". GBP adds "Faster Payments"; USD adds "RTP" and "Zelle".
+- **Pay from** (`payoutRailSources`): the rail's own balance first, then the business's other fiat balances. Paying a CNY rail from USD is quoted by the backend as a ledger FX leg into the CNY account, then the payout; the picker labels those balances "converted to CNY". Stablecoin wallets cannot pay these rails.
+- **Amount** (`payoutQuoteAmount`): sent as typed, in the rail's currency or the paying balance's (`amount_currency`); anything else asks for the rail's currency. Nothing is converted in the browser.
+- **Limits** come from `destination.limits` (`destinationLimits`), which the Aggregator publishes per rail: CNY wire / CIPS 420 – 35,593,243 CNY, Zelle 1 – 100,000 USD.
+- **Timing** (`payoutRailArrival`): wallets "Usually arrives the same day"; CNY bank transfers and SWIFT "Usually arrives in 1–3 business days".
+- **Recipient fields** come from `required_fields` (`recipientExtraFields`) and go in `recipient.details`:
+  - CNY rails need `identification_type` (picked from `L` business licence, `P` passport, `N` national ID, `D` driving licence, `T` tax ID), `identification_number` and `identification_issuing_country`. Type `L` also sends `beneficiary_type: "business"`, so the recipient is paid under its registered name.
+  - Faster Payments needs `sort_code` (6 digits, sent without dashes) and an 8-digit account number.
+  - Wallet rails (`account_field.type === "wallet_identifier"`) take an email or an international phone number in the account box; Zelle needs a US number (`+1` and 10 digits). The backend infers `wallet_identifier_type`.
+- **Saved recipients** keep a rail's non-secret details (SWIFT/BIC, sort code, ID type …) encrypted at rest; the ID number is never saved (see `docs/saved-recipients.md`).
+- **Fees**: CNY and Zelle rails have no ElementPay fee row yet, so the quote shows the provider's fee only until finance adds one.
+
 ### Interac e-Transfer send (`features/send/InteracSend.tsx`, `lib/services/interacSend.ts`)
 
 Source: Mboka-Backend PR `feat/interac-send` (`app/services/send_routing/catalog.py`, `legs.py`), Aggregator `app/services/psp/nuvion/transfers/bank_payout.py`, Nuvion https://docs.nuvion.co/api-reference/transfers.

@@ -32,6 +32,10 @@ export type ChoicePickerProps = {
   labelStyle?: "overline" | "form";
   /** Shorter mobile bottom sheet (currency / small lists). */
   compactSheet?: boolean;
+  /** Guidance under the trigger, as `<Field hint>`. */
+  hint?: ReactNode;
+  /** Why the choice can't be used, as `<Field error>`; replaces the hint. */
+  error?: string | null;
 };
 
 const POPOVER_MIN = 160;
@@ -95,6 +99,8 @@ export default function ChoicePicker({
   hideLabel = false,
   labelStyle = "overline",
   compactSheet = false,
+  hint,
+  error,
 }: ChoicePickerProps) {
   const compact = useCompactPicker();
   const listId = useId();
@@ -323,6 +329,7 @@ export default function ChoicePicker({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={`${label}: ${loading ? loadingLabel : selected?.label || placeholder}`}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
         disabled={disabled || loading}
         onClick={() => {
           if (disabled || loading) return;
@@ -338,6 +345,15 @@ export default function ChoicePicker({
           ▾
         </span>
       </button>
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-caption font-semibold text-destructive-text">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1.5 text-caption text-subtle-foreground">
+          {hint}
+        </p>
+      ) : null}
       {panel}
     </div>
   );

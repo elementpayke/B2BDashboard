@@ -88,4 +88,24 @@ describe("savedRecipientsStore", () => {
       else process.env.SESSION_SECRET = sessionSecret;
     }
   });
+  it("keeps rail details encrypted at rest and drops anything else", async () => {
+    const savedKey = process.env.SAVED_RECIPIENTS_ENCRYPTION_KEY;
+    process.env.SAVED_RECIPIENTS_ENCRYPTION_KEY = "test-key";
+    try {
+      const result = await createSavedRecipient(10, {
+        label: "Shenzhen Supplier Co",
+        accountNumber: "6222020200112233445",
+        railType: "bank",
+        details: { swift_bic: "ICBKCNBJ", identification_type: "L" },
+      });
+      expect(result.ok).toBe(true);
+      const raw = await fs.readFile(DATA_FILE, "utf8");
+      expect(raw).not.toContain("ICBKCNBJ");
+      const [saved] = await listSavedRecipients(10);
+      expect(saved.details).toEqual({ swift_bic: "ICBKCNBJ", identification_type: "L" });
+    } finally {
+      if (savedKey === undefined) delete process.env.SAVED_RECIPIENTS_ENCRYPTION_KEY;
+      else process.env.SAVED_RECIPIENTS_ENCRYPTION_KEY = savedKey;
+    }
+  });
 });
