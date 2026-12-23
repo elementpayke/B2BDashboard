@@ -420,6 +420,7 @@ import {
   fundsApi,
   isAfricaFundProcessing,
   isAfricaFundTerminal,
+  estimateFiatFromStable,
 } from "@/lib/services/funds";
 import {
   coerceStablecoinNetworkKey,
@@ -1329,7 +1330,8 @@ export default function DashboardApp(props: Props = {}) {
     let cancelled = false;
 
     const pollFund = async (fundId: string) => {
-      for (let i = 0; i < 36 && !cancelled; i++) {
+      // Bridged Stellar USDC converts cross CCTP and can take several minutes.
+      for (let i = 0; i < 90 && !cancelled; i++) {
         const fund = await fundsApi.get(fundId);
         if (cancelled) return;
         const terminal = isAfricaFundTerminal(fund.status);
@@ -1367,6 +1369,9 @@ export default function DashboardApp(props: Props = {}) {
           await pollFund(existingFundId);
           return;
         }
+        // Server created the fund at accept (FIAT_DIRECT_DEPOSIT_ENABLED); the
+        // browser registration below is only the flag-off fallback.
+        if (state.depositAccept?.fund?.id) return;
 
         if (!targetFiat || !fiatAccountId || !stableAccountId) return;
         if (
@@ -2215,6 +2220,15 @@ export default function DashboardApp(props: Props = {}) {
       };
     });
   const depositNext = async () => {
+    // Funding a EUR/USD/GBP account: the quote names it and the server picks
+    // the stable wallet, so a missing client-side wallet is not a blocker.
+    const fiatDestinationId =
+      state.fundFiatAccountId &&
+      (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+        String(state.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+      )
+        ? String(state.fundFiatAccountId)
+        : null;
     if (state.depositGroup === "crypto") {
       if (!state.fundTargetAccountId) {
         setState({
@@ -2232,7 +2246,7 @@ export default function DashboardApp(props: Props = {}) {
     ) {
       return;
     }
-    if (state.depositStep === 1 && !state.fundTargetAccountId) {
+    if (state.depositStep === 1 && !state.fundTargetAccountId && !fiatDestinationId) {
       setState({
         depositQuoteError:
           "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
@@ -2241,7 +2255,7 @@ export default function DashboardApp(props: Props = {}) {
     }
     if (state.depositStep === 2) {
       if (!state.depositPhone.trim() || !state.depositAmount.trim()) return;
-      if (!state.fundTargetAccountId) {
+      if (!state.fundTargetAccountId && !fiatDestinationId) {
         setState({
           depositQuoteLoading: false,
           depositQuoteError:
@@ -2251,15 +2265,17 @@ export default function DashboardApp(props: Props = {}) {
       }
       setState({ depositQuoteLoading: true, depositQuoteError: "" });
       try {
-        const rampDest = resolveOnRampDestination({
-          accounts: resolvedStablecoinAccounts,
-          selectedAccountId: state.fundTargetAccountId,
-          depositNetworkKey: state.depositNetwork,
-          depositAsset: state.depositAsset,
-          fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
-          summaryWallet: summaryQuery.data?.totals.wallet_address,
-        });
-        if (!rampDest) {
+        const rampDest = state.fundTargetAccountId
+          ? resolveOnRampDestination({
+              accounts: resolvedStablecoinAccounts,
+              selectedAccountId: state.fundTargetAccountId,
+              depositNetworkKey: state.depositNetwork,
+              depositAsset: state.depositAsset,
+              fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
+              summaryWallet: summaryQuery.data?.totals.wallet_address,
+            })
+          : null;
+        if (!rampDest && !fiatDestinationId) {
           throw new Error(
             describeMissingOnRampDestination({
               selectedAccountId: state.fundTargetAccountId,
@@ -2267,7 +2283,7 @@ export default function DashboardApp(props: Props = {}) {
             }),
           );
         }
-        const walletAddress = rampDest.walletAddress;
+        const walletAddress = rampDest?.walletAddress ?? null;
         const country = depositCountries[state.depositCountryIdx];
         if (!country) {
           throw new Error("Supported corridors are still loading. Try again in a moment.");
@@ -2310,7 +2326,8 @@ export default function DashboardApp(props: Props = {}) {
           payerName,
           amount: state.depositAmount.trim(),
           walletAddress,
-          asset: rampDest.asset,
+          asset: rampDest?.asset,
+          destinationAccountId: fiatDestinationId,
           dialCode: country.dialCode,
           networkId,
           networkName: providerName?.trim() || undefined,
@@ -3042,11 +3059,21 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
       queryClient.invalidateQueries({ queryKey: [QK.dashboardSummary] });
       const isMobile = rail.type === "mobile";
+      // Server-owned convert: follow its fund instead of registering one.
+      const serverFund = accepted.fund?.id ? accepted.fund : null;
       setState((s: any) => ({
         depositAccepting: false,
         depositAccept: accepted,
         depositDone: true,
         depositPromptSent: isMobile,
+        ...(serverFund
+          ? {
+              africaFundId: serverFund.id,
+              africaFundStatus: serverFund.status,
+              fundConvertStatus: `processing: ${serverFund.status}`,
+              fundConvertError: "",
+            }
+          : {}),
         watchedOrderIds: addWatchedOrderId(
           s.watchedOrderIds ?? [],
           accepted.merchant_order_id,
@@ -6121,6 +6148,26 @@ export default function DashboardApp(props: Props = {}) {
   const depositQuoteRateText = depositQuote?.amounts.rate
     ? `${depositQuote.amounts.user_receives.amount} ${depositQuote.amounts.user_receives.currency}`
     : null;
+  const depositFiatCurrency =
+    depositQuote?.fiat_destination?.destination_currency ||
+    (s.fundFiatAccountId &&
+    (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+      String(s.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+    )
+      ? String(s.fundAfricanTargetCurrency).trim().toUpperCase()
+      : null);
+  const depositFiatReceive = depositFiatCurrency
+    ? {
+        currency: depositFiatCurrency,
+        estimate: depositQuote
+          ? estimateFiatFromStable(
+              depositQuote.amounts.user_receives.amount,
+              depositFiatCurrency,
+              homeFxRates,
+            )
+          : null,
+      }
+    : null;
   const depositLiveOrderStatus = s.depositAccept ? depositStatusQuery.data?.status ?? "processing" : null;
   const receiveGroups = ["fiat","crypto"].map(g => ({ key: g, label: g === "fiat" ? "Fiat account" : "Stablecoin", select: setReceiveGroup(g), bg: s.receiveGroup === g ? "var(--ink)" : "var(--surface2)", color: s.receiveGroup === g ? "var(--bg)" : "var(--muted)" }));
   const receiveIsFiat = s.receiveGroup === "fiat";
@@ -7508,6 +7555,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   feeText={depositQuote ? depositFeeText : ""}
   rateLine={depositRateLine}
   receiveText={depositQuoteRateText}
+  fiatReceive={depositFiatReceive}
   arrivalText={depositRail.arrival}
   quoteExpiresAt={depositQuote?.expires_at ?? null}
   acceptError={depositAcceptError}

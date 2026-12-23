@@ -72,6 +72,39 @@ export function isCollectSwap(transaction: { source?: string | null }): boolean 
   return (transaction.source || "").trim().toLowerCase() === "collect_swap";
 }
 
+/** Mobile money / bank deposit that the server converts into a EUR/USD/GBP account. */
+export function isFiatAccountDeposit(transaction: { source?: string | null }): boolean {
+  return (transaction.source || "").trim().toLowerCase() === "africa_fund_orchestration";
+}
+
+function amountText(amount?: string | null, currency?: string | null): string | null {
+  const n = Number(String(amount ?? "").replace(/,/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${formatted} ${String(currency || "").toUpperCase()}`.trim();
+}
+
+/** Where a fiat-account deposit is, in the customer's words. */
+export function fiatDepositStagePhrase(transaction: Transaction): string {
+  const stage = (transaction.stage || "").trim().toLowerCase();
+  const dest = (transaction.destination_currency || transaction.currency || "").toUpperCase();
+  const stable = (transaction.stable_currency || "stablecoin").toUpperCase();
+  const paid = amountText(transaction.source_amount, transaction.source_currency);
+  if (stage === "paying") return "Waiting for payment";
+  if (stage === "converting") {
+    const base = `Converting ${stable} to ${dest}`;
+    return transaction.route === "bridged" ? `${base} · a few minutes` : base;
+  }
+  if (stage === "failed") {
+    const reason = transaction.memo?.trim();
+    return reason ? `Not converted · ${reason}` : "Not converted";
+  }
+  return paid ? `Paid ${paid}` : `Credited to ${dest}`;
+}
+
 /** Plain-language stage for a CCTP deposit that has not settled yet. */
 export function collectStagePhrase(stage?: string | null, sourceChain?: string | null, destChain?: string | null): string {
   const value = (stage || "").trim().toLowerCase();
@@ -309,12 +342,16 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   const collect = isCollectTransfer(transaction);
   const swap = isCollectSwap(transaction);
   const swapSource = (transaction.source_currency || "EURC").trim().toUpperCase();
+  const fiatDeposit = isFiatAccountDeposit(transaction);
+  const fiatDepositDest = (transaction.destination_currency || currency).toUpperCase();
   // On-chain crypto sends rarely carry a recipient name (they're addressed
   // to a raw wallet) — without this, every one collapsed to the generic
   // "Payout · USDC", identical for a send to Base and a send to Arc.
   const cryptoSend = (transaction.source || "").trim().toLowerCase() === "stablecoin_send";
   // Collect EURC/USDT: exchange-style deposit copy — never "Convert" / "swap".
-  const client = collect
+  const client = fiatDeposit
+    ? `${networkName || (railTypeFromPayment(transaction) === "bank" ? "Bank" : "Mobile money")} → ${fiatDepositDest}`
+    : collect
     ? "Deposit · USDC"
     : swap
       ? `Deposit · ${swapSource}`
@@ -326,9 +363,11 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // Fee moved out of `meta`: that line truncates, and a fee buried behind
   // an ellipsis is not disclosure. It renders under the amount instead.
   const feeLabel = feeMetaLabel(transaction);
-  const metaParts = partyName && !collect
-    ? [workflowLabel, networkName, accountNumber, dateLabel]
-    : [dateLabel];
+  const metaParts = fiatDeposit
+    ? [fiatDepositStagePhrase(transaction), dateLabel]
+    : partyName && !collect
+      ? [workflowLabel, networkName, accountNumber, dateLabel]
+      : [dateLabel];
   if (collect) {
     // Collect rows carry their source chain in `crypto_network`; the credit lands on Stellar.
     const collectSource = transaction.source_chain || transaction.crypto_network;
@@ -350,8 +389,13 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   const meta = metaParts.filter(Boolean).join(" · ");
 
   // Collect Stellar deposits in flight read as Processing (not generic Pending).
+  const fiatStage = (transaction.stage || "").trim().toLowerCase();
   const statusLabel =
-    swap && transaction.status === "processing" ? "Processing" : status.label;
+    fiatDeposit && fiatStage === "converting"
+      ? "Converting"
+      : swap && transaction.status === "processing"
+        ? "Processing"
+        : status.label;
 
   return {
     ...transaction,

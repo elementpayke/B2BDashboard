@@ -310,7 +310,17 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             </span>
             <div className="min-w-0 text-right">
               <p className="text-dense text-muted-foreground">You get</p>
-              <MoneyText text={p.receiveText} size="lg" className="text-link" />
+              <MoneyText
+                text={
+                  p.fiatReceive
+                    ? p.fiatReceive.estimate
+                      ? `≈ ${p.fiatReceive.estimate} ${p.fiatReceive.currency}`
+                      : p.fiatReceive.currency
+                    : p.receiveText
+                }
+                size="lg"
+                className="text-link"
+              />
               <p className="truncate text-dense text-muted-foreground">into {intoLabel}</p>
             </div>
           </div>
@@ -323,6 +333,16 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
               <span className="block font-mono text-muted-foreground">{payerText}</span>
             </DetailRow>
             <DetailRow label="Into">{intoLabel}</DetailRow>
+            {p.fiatReceive && p.receiveText ? (
+              <DetailRow label={`Converted to ${p.fiatReceive.currency}`}>
+                <span className="block">
+                  From <span className="font-mono">{p.receiveText}</span> when it lands
+                </span>
+                <span className="block text-muted-foreground">
+                  Final amount uses the rate at conversion.
+                </span>
+              </DetailRow>
+            ) : null}
             <DetailRow label="Fees · paid by you">
               <span className="font-mono">{p.feeText || "—"}</span>
             </DetailRow>

@@ -164,6 +164,11 @@ export type DepositFlowProps = {
   rateLine?: string | null;
   /** What lands in the wallet, from the quote, e.g. "99.38 USDC". */
   receiveText?: string | null;
+  /**
+   * Set when the deposit funds a EUR/USD/GBP account: the stablecoin in
+   * `receiveText` is converted on arrival. `estimate` is indicative only.
+   */
+  fiatReceive?: { currency: string; estimate?: string | null } | null;
   arrivalText: string;
   quoteExpiresAt?: string | null;
   acceptError: string;
