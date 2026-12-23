@@ -23,6 +23,16 @@ afterEach(() => {
 });
 
 describe("ChoicePicker", () => {
+  it("renders a form-style label tied to the trigger", () => {
+    render(
+      <ChoicePicker id="bank" label="Your bank" labelStyle="form" value="0" options={OPTIONS} onChange={() => {}} />,
+    );
+    const label = document.querySelector('label[for="bank"]');
+    expect(label).toHaveTextContent("Your bank");
+    expect(label).not.toHaveClass("ep-money-label");
+    expect(label).toHaveClass("text-lead");
+  });
+
   it("ties an error or a hint to the trigger", () => {
     const { rerender } = render(
       <ChoicePicker id="idt" label="ID type" value="" options={OPTIONS} onChange={() => {}} hint="On the document" />,
