@@ -298,6 +298,8 @@ export type SendExtraField = {
   key: string;
   label: string;
   placeholder?: string;
+  /** Guidance under the input (placeholders disappear once the user types). */
+  hint?: string;
   /** Asked before the account number: it identifies the bank being paid. */
   lead?: boolean;
   /** The rail's country, when it pins one (US for ACH and wire). */
@@ -331,7 +333,7 @@ const EXTRA_FIELD_OPTIONS: Record<string, SendExtraFieldOption[]> = {
   identification_type: IDENTIFICATION_TYPES,
 };
 
-const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string }> = {
+const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string; hint?: string }> = {
   routing_number: { label: "Routing number", placeholder: "9 digits" },
   bank_name: { label: "Bank name", placeholder: "e.g. Chase" },
   swift_bic: { label: "SWIFT / BIC", placeholder: "e.g. CHASUS33" },
@@ -347,8 +349,15 @@ const EXTRA_FIELD_LABELS: Record<string, { label: string; placeholder?: string }
   beneficiary_postal_code: { label: "Recipient postal code" },
   sort_code: { label: "Sort code", placeholder: "6 digits, e.g. 12-34-56" },
   identification_type: { label: "Recipient ID type" },
-  identification_number: { label: "Recipient ID number", placeholder: "As printed on the document" },
-  identification_issuing_country: { label: "ID issuing country (2-letter code)", placeholder: "e.g. CN" },
+  identification_number: {
+    label: "Recipient ID number",
+    hint: "Exactly as printed on their ID or business licence",
+  },
+  identification_issuing_country: {
+    label: "ID issuing country (2-letter code)",
+    placeholder: "e.g. CN",
+    hint: "The country that issued the ID",
+  },
 };
 
 /**
@@ -373,6 +382,7 @@ export function recipientExtraFields(
       key,
       label: copy?.label ?? key.replace(/_/g, " "),
       placeholder: copy?.placeholder,
+      hint: copy?.hint,
       lead: LEAD_FIELDS.has(key),
       country: destination?.country ?? null,
     };
