@@ -6784,7 +6784,17 @@ export default function DashboardApp(props: Props = {}) {
 {kybApproved ? (
 <PaymentLinksScreen
   accounts={linkAccounts(depositAccountsList)}
-  accountsLoading={!bootstrapReady && depositAccountsQuery.isPending}
+  accountsStatus={
+    bootstrapReady || depositAccountsQuery.isSuccess
+      ? "ready"
+      : bootstrapFailed && depositAccountsQuery.isError
+        ? "error"
+        : "loading"
+  }
+  onRetryAccounts={() => {
+    void bootstrapQuery.refetch();
+    void depositAccountsQuery.refetch();
+  }}
 />
 ) : (
 <EmptyState

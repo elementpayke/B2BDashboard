@@ -52,6 +52,31 @@ describe("PaymentLinksScreen", () => {
     expect(api.list).not.toHaveBeenCalled();
   });
 
+  it("shows an error, not 'open an account', when accounts can't load", () => {
+    const retry = vi.fn();
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PaymentLinksScreen accounts={[]} accountsStatus="error" onRetryAccounts={retry} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("We couldn’t load your accounts")).toBeInTheDocument();
+    expect(screen.queryByText("Open a CAD, EUR or GBP account first")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("waits for accounts before deciding there are none", () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PaymentLinksScreen accounts={[]} accountsStatus="loading" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Loading payment links")).toBeInTheDocument();
+    expect(screen.queryByText("Open a CAD, EUR or GBP account first")).toBeNull();
+  });
+
   it("shows an error state, not an empty list, when links can't load", async () => {
     api.list.mockRejectedValue(new Error("Couldn’t load payment links. Try again."));
     renderScreen();
