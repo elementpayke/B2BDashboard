@@ -392,6 +392,7 @@ import PayoutModal from "@/components/wallets/PayoutModal";
 import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
 import { linkAccounts } from "@/lib/services/paymentLinks";
@@ -6800,6 +6801,7 @@ export default function DashboardApp(props: Props = {}) {
 <EmptyState
   title="Payment links"
   description="Finish business verification to get paid by link."
+  action={<Button onClick={goVerification}>Continue verification</Button>}
 />
 )}
 </div>
