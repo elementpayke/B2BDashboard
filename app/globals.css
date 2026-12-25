@@ -14680,7 +14680,10 @@ button.ep-card-face:focus-visible {
 
 /* ── CCTP Modal & Transaction Detail ───────────────────────────────── */
 
-.ep-modal {
+/* Backdrop behind the CCTP detail modal. Its own class on purpose: this rule
+   used to target `.ep-modal`, which centred every dialog's column and clipped
+   the top of any form taller than the screen (issue H-01). */
+.ep-cctp-scrim {
   position: fixed;
   top: 0;
   left: 0;

@@ -140,7 +140,7 @@ export default function CctpTransfersScreen() {
       {/* Modal Overlay */}
       {selectedId !== null && (
         <div
-          className="ep-modal"
+          className="ep-cctp-scrim"
           onClick={() => setSelectedId(null)}
         />
       )}
