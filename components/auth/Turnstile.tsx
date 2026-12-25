@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import Script from "next/script";
 
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
@@ -32,6 +32,12 @@ declare global {
  * when `siteKey` is empty so local dev without Cloudflare keys isn't blocked
  * — pair with `lib/server/turnstile.ts`, which treats a missing secret key
  * the same way on the server side.
+ *
+ * The widget is rendered from two places: the mount effect (script already
+ * loaded, e.g. after client-side navigation) and the script's `onReady`
+ * (first load). Each mount owns its widget and removes it on cleanup, so a
+ * remount — including React Strict Mode's dev double-mount — always ends up
+ * with exactly one live widget, rendered only once into its container.
  */
 export default function Turnstile({
   siteKey,
@@ -40,37 +46,52 @@ export default function Turnstile({
   siteKey: string;
   onToken: (token: string | null) => void;
 }) {
-  const containerId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<TurnstileWidgetId | null>(null);
-
-  // `onReady` fires once the script has loaded and again on every mount —
-  // exactly when a widget needs (re-)rendering into our container.
-  function renderWidget() {
-    const container = document.getElementById(containerId);
-    const api = window.turnstile;
-    if (!container || !api) return;
-    widgetIdRef.current = api.render(container, {
-      sitekey: siteKey,
-      callback: (token) => onToken(token),
-      "expired-callback": () => onToken(null),
-      "error-callback": () => onToken(null),
-    });
-  }
+  const mountedRef = useRef(false);
+  const onTokenRef = useRef(onToken);
 
   useEffect(() => {
+    onTokenRef.current = onToken;
+  }, [onToken]);
+
+  const renderWidget = useCallback(() => {
+    const container = containerRef.current;
+    const api = window.turnstile;
+    if (!mountedRef.current || !container || !api || widgetIdRef.current) return;
+    widgetIdRef.current = api.render(container, {
+      sitekey: siteKey,
+      callback: (token) => onTokenRef.current(token),
+      "expired-callback": () => onTokenRef.current(null),
+      "error-callback": () => onTokenRef.current(null),
+    });
+  }, [siteKey]);
+
+  useEffect(() => {
+    if (!siteKey) return;
+    mountedRef.current = true;
+    // Defer one tick: Strict Mode's throwaway first mount then cancels the
+    // timer instead of rendering and immediately removing a widget, which
+    // leaves Turnstile's replacement iframe stuck without a token.
+    const timer = window.setTimeout(renderWidget, 0);
     return () => {
-      if (widgetIdRef.current && window.turnstile) {
-        window.turnstile.remove(widgetIdRef.current);
+      window.clearTimeout(timer);
+      mountedRef.current = false;
+      const widgetId = widgetIdRef.current;
+      widgetIdRef.current = null;
+      if (widgetId && window.turnstile) {
+        window.turnstile.remove(widgetId);
       }
+      onTokenRef.current(null);
     };
-  }, []);
+  }, [siteKey, renderWidget]);
 
   if (!siteKey) return null;
 
   return (
     <>
       <Script src={SCRIPT_SRC} strategy="afterInteractive" onReady={renderWidget} />
-      <div id={containerId} />
+      <div ref={containerRef} />
     </>
   );
 }
