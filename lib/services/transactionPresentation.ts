@@ -285,8 +285,10 @@ export function feeMetaLabel(transaction: Transaction): string | null {
   if (state === "unknown") {
     // Still moving: the fee may yet arrive, so promising nothing beats
     // asserting "not reported" about a transaction that isn't finished.
+    // Money received rarely carries a fee, and "Fee not reported" on every
+    // deposit buried the payouts whose fee really is missing (M-01).
     const terminal = describeTransactionStatus(transaction.status).terminal;
-    return terminal ? "Fee not reported" : null;
+    return terminal && transaction.direction !== "in" ? "Fee not reported" : null;
   }
   const n = Number(raw.replace(/,/g, ""));
   const ccy =

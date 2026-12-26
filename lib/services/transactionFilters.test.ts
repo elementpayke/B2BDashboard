@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   filterTransactions,
   searchTransactions,
+  transactionsDirection,
+  transactionsSinceIso,
   TX_FILTERS,
 } from "./transactionFilters";
 import type { Transaction } from "./transactions";
@@ -98,5 +100,23 @@ describe("searchTransactions", () => {
         now: new Date("2026-08-14T12:00:00Z"),
       }).map((item) => item.id),
     ).toEqual([1]);
+  });
+});
+
+describe("server filter params (M-03)", () => {
+  it("maps Incoming / Outgoing to the server direction", () => {
+    expect(transactionsDirection("incoming")).toBe("in");
+    expect(transactionsDirection("outgoing")).toBe("out");
+    expect(transactionsDirection("processing")).toBeUndefined();
+    expect(transactionsDirection("all")).toBeUndefined();
+  });
+
+  it("anchors the date floor to local midnight so it is stable all day", () => {
+    const morning = new Date(2026, 11, 26, 8, 15);
+    const evening = new Date(2026, 11, 26, 22, 40);
+    expect(transactionsSinceIso("7d", morning)).toBe(transactionsSinceIso("7d", evening));
+    expect(transactionsSinceIso("7d", morning)).toBe(new Date(2026, 11, 19).toISOString());
+    expect(transactionsSinceIso("30d", morning)).toBe(new Date(2026, 10, 26).toISOString());
+    expect(transactionsSinceIso("all", morning)).toBeUndefined();
   });
 });

@@ -50,12 +50,10 @@ describe("TransactionsScreen", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("discloses the latest-50 scope when local filters are active", () => {
-    render(<TransactionsScreen {...baseProps} usesLatestFifty />);
+  it("never limits filters to the latest 50 transactions (M-03)", () => {
+    render(<TransactionsScreen {...baseProps} currency="USD" dateRange="30d" total={60} hasNext />);
 
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "Showing matches in the latest 50 transactions",
-    );
-    expect(screen.queryByRole("navigation", { name: "Transaction pages" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/latest 50 transactions/)).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Transaction pages" })).toBeInTheDocument();
   });
 });
