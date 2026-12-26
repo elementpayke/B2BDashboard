@@ -547,7 +547,7 @@ export default function DashboardApp(props: Props = {}) {
     apiKeyName: "", apiKeyEnvironment: "sandbox", apiKeyCreating: false, apiKeyError: "", newlyCreatedKey: null as any,
     addAccountMenu: false, createAccountKind: "bank", createAccountName: "",
     createAccountCurrency: "", createAccountStablecoin: "", createAccountNetwork: "",
-    createAccountSaving: false, createAccountError: "",
+    createAccountSaving: false, createAccountError: "", createAccountNotice: "",
     inviteOpen: false, inviteEmail: "", inviteRole: "operator" as MembershipRole,
     inviteBusy: false, inviteError: "", teamActionError: "",
     teamConfirm: null as null | { kind: "revoke" | "remove"; id: number; label: string },
@@ -866,6 +866,7 @@ export default function DashboardApp(props: Props = {}) {
   const transactionsPageQuery = useTransactionsPage(txFilterStatus, {
     enabled: screen === "transactions",
     refetchIntervalMs: orderTrackingActive ? 5_000 : 15_000,
+    query: state.txSearch,
   });
   const apiKeysQuery = useQuery({
     queryKey: [QK.apiKeys],
@@ -1339,9 +1340,11 @@ export default function DashboardApp(props: Props = {}) {
           africaFundStatus: fund.status,
           fundConvertStatus: terminal
             ? fund.status === "completed"
-              ? "completed"
-              : `failed: ${fund.failure_reason || fund.status}`
-            : `processing: ${fund.status}`,
+              ? "Credited"
+              : "The conversion did not finish. Your payment is being checked."
+            : fund.status === "onramp_processing" || fund.status === "created"
+              ? "Waiting for payment"
+              : "Converting",
           fundConvertError: fund.failure_reason || "",
           ...(terminal
             ? {
@@ -1392,28 +1395,41 @@ export default function DashboardApp(props: Props = {}) {
         const stableCcy = String(stableRow?.currency || state.depositAsset || "USDT")
           .trim()
           .toUpperCase();
-        const registered = await fundsApi.registerAfricaToFiat({
-          destination_account_id: fiatAccountId,
-          stable_account_id: stableAccountId,
-          onramp_merchant_order_id: merchantOrderId,
-          source_currency: order?.currency_code || undefined,
-          source_amount: order?.amount_crypto || order?.amount_fiat || state.depositAmount || undefined,
-          stable_currency: stableCcy === "USDC" ? "USDC" : "USDT",
-        });
+        let registered: Awaited<ReturnType<typeof fundsApi.registerAfricaToFiat>> | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            registered = await fundsApi.registerAfricaToFiat({
+              destination_account_id: fiatAccountId,
+              stable_account_id: stableAccountId,
+              onramp_merchant_order_id: merchantOrderId,
+              source_currency: order?.currency_code || undefined,
+              source_amount: order?.amount_crypto || order?.amount_fiat || state.depositAmount || undefined,
+              stable_currency: stableCcy === "USDC" ? "USDC" : "USDT",
+            });
+            break;
+          } catch (err) {
+            const limited = err instanceof ApiRequestError && err.status === 429;
+            if (!limited || attempt === 3) throw err;
+            await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+          }
+        }
+        if (!registered) throw new Error("The conversion could not start.");
         if (cancelled) return;
         setState({
           africaFundId: registered.id,
           africaFundStatus: registered.status,
-          fundConvertStatus: `processing: ${registered.status}`,
+          fundConvertStatus: "Waiting for payment",
           fundConvertError: "",
         });
         await pollFund(registered.id);
       } catch (err) {
         if (cancelled) return;
         setState({
-          fundConvertStatus: "failed: could not start background convert",
+          fundConvertStatus: "Could not start the conversion",
           fundConvertError:
-            err instanceof ApiRequestError ? err.message : "Background fund failed to register.",
+            err instanceof ApiRequestError
+              ? err.message
+              : "The payment was received, but the conversion could not start. Try again shortly.",
         });
       }
     };
@@ -2315,7 +2331,7 @@ export default function DashboardApp(props: Props = {}) {
         }
         const payerName =
           meQuery.data?.business?.legal_name ||
-          meQuery.data?.business?.name ||
+          meQuery.data?.business?.legal_name || meQuery.data?.business?.name ||
           "Business account";
         const idempotencyKey = newIdempotencyKey();
         const payload = buildDepositQuotePayload({
@@ -2844,7 +2860,7 @@ export default function DashboardApp(props: Props = {}) {
   const saveCurrentRecipientDetails = async () => {
     const name = state.sendRecipientName.trim();
     let account = state.sendRecipient.trim();
-    if (!account || (state.sendGroup === "country" && !name)) return;
+    if (!account) return;
     const rail: SavedRecipientRail =
       state.sendGroup === "crypto"
         ? "crypto"
@@ -4212,7 +4228,11 @@ export default function DashboardApp(props: Props = {}) {
       );
       queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
       queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
-      setState({ createAccountSaving: false, modal: null });
+      setState({
+        createAccountSaving: false,
+        modal: null,
+        createAccountNotice: `${state.createAccountName.trim() || state.createAccountCurrency} account created. It stays pending until the bank details are issued.`,
+      });
     } catch (err) {
       setState({
         createAccountSaving: false,
@@ -4557,7 +4577,6 @@ export default function DashboardApp(props: Props = {}) {
     const txUsesLatestFifty =
       s.txFilter === "incoming" ||
       s.txFilter === "outgoing" ||
-      Boolean(s.txSearch.trim()) ||
       s.txCurrency !== "all" ||
       s.txDateRange !== "all";
     const latestFiftyMatches = searchTransactions(feedTransactions, {
@@ -6352,7 +6371,7 @@ export default function DashboardApp(props: Props = {}) {
   );
   const cardholderDisplay =
     meQuery.data?.business?.legal_name ||
-    meQuery.data?.business?.name ||
+    meQuery.data?.business?.legal_name || meQuery.data?.business?.name ||
     "—";
   // Fail closed: handle /me errors before cached data, and require success
   // so a non-session failure cannot keep painting a stale shell.
@@ -6394,7 +6413,7 @@ export default function DashboardApp(props: Props = {}) {
 {!isCompact ? (
 <DesktopSidebar
   screen={s.screen}
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   themeIcon={themeIcon}
   onHome={() => navigateToScreen("home")}
@@ -6429,7 +6448,7 @@ export default function DashboardApp(props: Props = {}) {
 <div data-screen-label="Home" className="ep-home">
 
 <HomeIdentity
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   kybApproved={kybApproved}
   kybLabel={describeKybStatus(kybStatus)}
@@ -6551,6 +6570,7 @@ export default function DashboardApp(props: Props = {}) {
     (code) => !occupiedFiatCodes.has(code),
   )}
   accounts={accounts}
+  createAccountNotice={s.createAccountNotice}
   eligible={depositEligible}
   eligibilityLoading={
     bootstrapQuery.isLoading ||
@@ -6603,18 +6623,27 @@ export default function DashboardApp(props: Props = {}) {
   balanceSub={acctDetail.balanceSub ?? "Balance not yet available"}
   summaryLines={acctDetailLines}
   recent={accountDetailRecent}
-  canConvert={Boolean(acctDetail.showConvert)}
+  canConvert={
+    Boolean(acctDetail.showConvert) &&
+    (!selectedDepositAccount || selectedDepositAccount.status === "active")
+  }
   canFund={
     selectedDepositAccount
-      ? !selectedFiatUnavailable
+      ? selectedDepositAccount.status === "active" && !selectedFiatUnavailable
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
   fundDisabledReason={
-    selectedDepositAccount && selectedFiatUnavailable
-      ? "Deposit rail unavailable for this account."
-      : undefined
+    selectedDepositAccount && selectedDepositAccount.status === "pending"
+      ? "This account is pending until the bank details are issued."
+      : selectedDepositAccount && selectedFiatUnavailable
+        ? "Deposit rail unavailable for this account."
+        : undefined
   }
-  canSend={!selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)}
+  canSend={
+    selectedDepositAccount
+      ? selectedDepositAccount.status === "active"
+      : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
+  }
   canClose={
     selectedStablecoinAccount
       ? isCloseableStablecoinAccount(selectedStablecoinAccount)
@@ -7164,7 +7193,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <MoreSheet
   open={s.moreOpen}
   screen={s.screen}
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   themeIcon={themeIcon}
   onClose={closeMore}
@@ -7264,19 +7293,34 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
           ? `${sendSourceLabel(source)} · converted to ${sendPayoutCtx?.destination.currency}`
           : sendSourceLabel(source),
       }))
-    : fundableRefundWallets.map((a) => {
-    const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
-    const balPart =
-      bal !== "—" ? ` · Available ${bal} ${a.balance?.currency || a.currency}` : "";
-    return {
-      value: a.id,
-      label: `${a.currency} · ${formatNetworkLabel(a.network)}${balPart}${
-        a.walletAddress ? ` · ${a.walletAddress.slice(0, 6)}…${a.walletAddress.slice(-4)}` : ""
-      }`,
-    };
-  })}
+    : [
+        ...fundableRefundWallets.map((a) => {
+          const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
+          const balPart =
+            bal !== "—" ? ` · Available ${bal} ${a.balance?.currency || a.currency}` : "";
+          return {
+            value: a.id,
+            label: `${a.currency} · ${formatNetworkLabel(a.network)}${balPart}${
+              a.walletAddress ? ` · ${a.walletAddress.slice(0, 6)}…${a.walletAddress.slice(-4)}` : ""
+            }`,
+          };
+        }),
+        ...bootstrapFiatAccounts
+          .filter((account) => account.status === "active" && account.id)
+          .map((account) => ({
+            value: `fiat:${account.id}`,
+            label: `${account.currency} account · convert to a stablecoin wallet to pay mobile money`,
+          })),
+      ]}
   sendRefundWalletId={sendUnifiedCountry ? sendUnifiedSource?.account_id || "" : s.sendAccountId || ""}
   selectSendRefundWallet={(accountId) => {
+    if (String(accountId).startsWith("fiat:")) {
+      setState({
+        sendQuoteError:
+          "This payout is paid from a stablecoin wallet. Convert from the fiat account first, then send.",
+      });
+      return;
+    }
     if (sendUnifiedCountry) {
       setState({ sendAccountId: accountId, sendQuoteError: "", sendPreview: null });
       return;
@@ -8260,7 +8304,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 {(isModalSupport) ? (
   <SupportHelpModal
     key={`${s.supportCategory}:${s.supportReferenceId}`}
-    businessName={meQuery.data?.business?.name || ""}
+    businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || ""}
     userEmail={meQuery.data?.user?.email || ""}
     screen={s.screen}
     initialCategory={s.supportCategory}

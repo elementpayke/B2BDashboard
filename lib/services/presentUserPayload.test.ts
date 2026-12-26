@@ -110,7 +110,7 @@ describe("transactionsApi.listPage payment enrichment", () => {
           offset: 0,
         };
       }
-      if (url === "/v1/transactions") {
+      if (url.startsWith("/v1/transactions")) {
         return { items: [payload], total: 1 };
       }
       // /v1/account-credits, entities/card lookups, etc. — fail so listPage

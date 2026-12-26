@@ -1,6 +1,6 @@
 import { QK } from "@/lib/api/queryKeys";
 import type { QueryClient } from "@tanstack/react-query";
-import { apiEnvelope } from "@/lib/apiClient";
+import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
 import { sanitizeMerchantOrderId } from "@/lib/orders/watchedOrderIds";
 import { ordersApi, type Order, type OrderAccept, type OrderStatus } from "./orders";
 
@@ -121,6 +121,8 @@ export type TransactionPageParams = {
   status?: TransactionStatus;
   limit?: number;
   offset?: number;
+  /** Server-side search across the caller's history. */
+  q?: string;
 };
 
 /**
@@ -383,7 +385,9 @@ function parseStatus(value: unknown): TransactionStatus | null {
     key === "authorised" ||
     key === "clearing" ||
     key === "accepted" ||
-    key === "quoted"
+    key === "quoted" ||
+    key === "new" ||
+    key === "submitted"
   ) {
     return "processing";
   }
@@ -470,6 +474,13 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
     card_id: optionalString(row.card_id ?? row.cardId),
     source,
     stage: optionalString(row.stage),
+    source_currency: optionalString(row.source_currency ?? row.sourceCurrency)?.toUpperCase() ?? null,
+    source_amount: optionalString(row.source_amount ?? row.sourceAmount),
+    stable_amount: optionalString(row.stable_amount ?? row.stableAmount),
+    stable_currency: optionalString(row.stable_currency ?? row.stableCurrency)?.toUpperCase() ?? null,
+    destination_amount: optionalString(row.destination_amount ?? row.destinationAmount),
+    destination_currency:
+      optionalString(row.destination_currency ?? row.destinationCurrency)?.toUpperCase() ?? null,
     source_chain: optionalString(row.source_chain ?? row.sourceChain),
     source_tx_hash: optionalString(row.source_tx_hash ?? row.sourceTxHash),
     burn_tx_hash: optionalString(row.burn_tx_hash ?? row.burnTxHash),
@@ -527,6 +538,29 @@ export const transactionsApi = {
     const offset = params.offset ?? 0;
     const status = params.status;
     const limit = params.limit ?? 20;
+    const query = new URLSearchParams();
+    if (status) query.set("status", status);
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    try {
+      const raw = await apiEnvelope<unknown>("GET", `/v1/transactions?${query.toString()}`);
+      const obj =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : null;
+      const rows = Array.isArray(obj?.items) ? obj.items : [];
+      const items = rows
+        .map((row) => normalizeTransactionWire(row))
+        .filter((row): row is Transaction => row !== null);
+      const total =
+        typeof obj?.total === "number" && Number.isFinite(obj.total) ? obj.total : items.length;
+      return { items, total, limit, offset };
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) throw err;
+      // Older API builds ignore the new query params or reject them. Fall back
+      // to the orders page so the screen still loads during rollout.
+    }
     // Orders have no "declined" status — card auth declines are card-only.
     const skipOrders = status === "declined";
     const page = skipOrders
