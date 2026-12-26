@@ -79,3 +79,15 @@ export function isAfricaFundTerminal(status: string | null | undefined): boolean
   const s = (status || "").toLowerCase();
   return ["completed", "failed", "partial"].includes(s);
 }
+
+/**
+ * Customer copy for an auto-convert's progress. Never the raw server state
+ * (H-10 showed "processing: onramp_processing").
+ */
+export function fundConvertStatusLabel(status: string | null | undefined): string {
+  const s = (status || "").toLowerCase();
+  if (s === "completed") return "Credited";
+  if (isAfricaFundTerminal(s)) return "The conversion did not finish. Your payment is being checked.";
+  if (s === "onramp_processing" || s === "created" || s === "") return "Waiting for payment";
+  return "Converting";
+}

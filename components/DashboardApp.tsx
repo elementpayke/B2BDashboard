@@ -422,6 +422,7 @@ import {
 import {
   fundsApi,
   isAfricaFundProcessing,
+  fundConvertStatusLabel,
   isAfricaFundTerminal,
   estimateFiatFromStable,
 } from "@/lib/services/funds";
@@ -1380,13 +1381,7 @@ export default function DashboardApp(props: Props = {}) {
         const terminal = isAfricaFundTerminal(fund.status);
         setState({
           africaFundStatus: fund.status,
-          fundConvertStatus: terminal
-            ? fund.status === "completed"
-              ? "Credited"
-              : "The conversion did not finish. Your payment is being checked."
-            : fund.status === "onramp_processing" || fund.status === "created"
-              ? "Waiting for payment"
-              : "Converting",
+          fundConvertStatus: fundConvertStatusLabel(fund.status),
           fundConvertError: fund.failure_reason || "",
           ...(terminal
             ? {
@@ -3131,7 +3126,7 @@ export default function DashboardApp(props: Props = {}) {
           ? {
               africaFundId: serverFund.id,
               africaFundStatus: serverFund.status,
-              fundConvertStatus: `processing: ${serverFund.status}`,
+              fundConvertStatus: fundConvertStatusLabel(serverFund.status),
               fundConvertError: "",
             }
           : {}),
