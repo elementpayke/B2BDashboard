@@ -772,7 +772,7 @@ export default function BulkStellarPayoutWizard({
         </p>
 
         <label className="ep-field">
-          <span>Source wallet</span>
+          <span>Source account</span>
           <select
             value={sourceAccountId}
             onChange={(event) => setSourceAccountId(event.target.value)}

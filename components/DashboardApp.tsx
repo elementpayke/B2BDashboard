@@ -463,6 +463,9 @@ type Props = {
   startTheme?: string;
 };
 
+/** Modals without their own header: the shell shows the title (L-08, L-10). */
+const MODALS_WITH_SHELL_TITLE = new Set(["support", "createAccount"]);
+
 export default function DashboardApp(props: Props = {}) {
   const router = useRouter();
   const viewport = useViewport(props.forceMobile);
@@ -1715,7 +1718,7 @@ export default function DashboardApp(props: Props = {}) {
         sendStep: 2,
         sendQuoteError: preferred
           ? ""
-          : "No ready stablecoin wallet to refund from. Open a USDT account on Polygon and wait until it is active.",
+          : "No ready stablecoin account to refund from. Open a USDT account on Polygon and wait until it is active.",
         sendAccountId: preferred?.id || "",
         sendChain: preferred ? toUiNetworkKey(preferred.network) || state.sendChain : state.sendChain,
         sendAsset: preferred
@@ -2064,7 +2067,7 @@ export default function DashboardApp(props: Props = {}) {
           // One contract for every method: the backend picks the route and
           // returns a single combined price.
           if (!refundWallet) {
-            throw new Error("Choose a wallet to pay from, then try again.");
+            throw new Error("Choose an account to pay from, then try again.");
           }
           const sendOptions = await queryClient.fetchQuery({
             queryKey: [QK.sendOptions],
@@ -2290,7 +2293,7 @@ export default function DashboardApp(props: Props = {}) {
       if (!state.fundTargetAccountId) {
         setState({
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+            "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
         });
         return;
       }
@@ -2306,7 +2309,7 @@ export default function DashboardApp(props: Props = {}) {
     if (state.depositStep === 1 && !state.fundTargetAccountId && !fiatDestinationId) {
       setState({
         depositQuoteError:
-          "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+          "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
       });
       return;
     }
@@ -2316,7 +2319,7 @@ export default function DashboardApp(props: Props = {}) {
         setState({
           depositQuoteLoading: false,
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up before requesting a quote.",
+            "Select a ready stablecoin account to top up before requesting a quote.",
         });
         return;
       }
@@ -4510,10 +4513,12 @@ export default function DashboardApp(props: Props = {}) {
       cards: ["Cards", "Virtual USD cards for team spend"],
       transactions: ["Transactions", "Every payout, deposit, and swap across rails"],
       invoices: ["Invoices", "Create and manage payment requests across every payment method"],
-      reports: ["Statements", "Download period statements for reconcile and books"],
+      reports: ["Reports", "Download period statements for reconcile and books"],
       verification: ["Verification", "Submit once — then track compliance feedback"],
       team: ["Team", "Invite teammates and manage their access"],
-      developer: ["Developer", "API keys and webhooks"],
+      developer: ["Developers", "API keys and webhooks"],
+      payouts: ["Payouts", "Pay many people at once, each in their own currency"],
+      paymentLinks: ["Payment links", "Share a link and get paid into your account"],
       send: ["Send money", "Pay a bank account, mobile money wallet or stablecoin wallet"],
       deposit: [
         s.fundAfricanTargetCurrency
@@ -5011,7 +5016,7 @@ export default function DashboardApp(props: Props = {}) {
   );
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
-        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
+        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV payouts from your USDC account.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
         { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardScreenNav("wallets"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
@@ -5067,8 +5072,8 @@ export default function DashboardApp(props: Props = {}) {
   const homeBalanceSub = !homeCurrencyChips.length
     ? "Balance not yet available"
     : homeDisplayTotal.excluded.length
-      ? `Across all wallets and accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
-      : "Across all wallets and accounts";
+      ? `Across all accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
+      : "Across all accounts";
   const homeRecent = mergePresentedActivityRows(decoratedAll, unmatchedOnchainRows, 4);
   const fiatAccountCards = depositAccountsList.map((a) => {
     const view = mapDepositAccountToCardView(a);
@@ -5307,7 +5312,7 @@ export default function DashboardApp(props: Props = {}) {
         cards.length
           ? `${activeCardCount} active card${activeCardCount === 1 ? "" : "s"}`
           : "No cards yet",
-        `USD${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
+        `USD account${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
       ].join(" · ")
     : "Cards spend from your active USD deposit account balance.";
   const cardsLoading = usdFundingQuery.isLoading || issuedCardsQuery.isLoading;
@@ -6887,7 +6892,7 @@ export default function DashboardApp(props: Props = {}) {
 {/* Every card spends one shared USD balance, so it — and topping it up —
     lives here once rather than repeated under each card. */}
 <div className="ep-cards__summary">
-<span className="ep-cards__summary-label">Card balance</span>
+<span className="ep-cards__summary-label">Funded from your USD account</span>
 <span className="ep-cards__summary-amount">{usdFunding ? usdSpendLabel : "—"}</span>
 <span className="ep-cards__summary-sub">{cardsSummarySub}</span>
 </div>
@@ -7907,6 +7912,16 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <div className="ep-modal__grabber" aria-hidden="true">
 <span className="ep-modal__grabber-bar" />
 </div>
+{/* L-08, L-10: Help and New account have no header of their own; every other
+    modal renders its own, so the title stays for screen readers only there. */}
+{modalTitle ? (
+  <h2
+    id="ep-modal-title"
+    className={MODALS_WITH_SHELL_TITLE.has(String(s.modal)) ? "ep-modal__title ep-modal__shell-title" : "sr-only"}
+  >
+    {modalTitle}
+  </h2>
+) : null}
 
 <div style={{ position: "absolute", top: "12px", right: "12px", zIndex: 1 }}>
 {isModalBulk ? (
