@@ -182,16 +182,17 @@ export function isFiatAccountNameTaken(
 }
 
 /**
- * What to call a fiat account in a picker: the name the customer gave it,
- * else "USD account".
+ * What to call a fiat account in a picker: the name the customer gave it with
+ * its currency ("Payroll · USD"), else "USD account". The currency stays in
+ * the label because names only have to differ within one currency.
  */
 export function fiatAccountLabel(account: {
   currency?: string | null;
   display_name?: string | null;
 }): string {
   const name = (account.display_name || "").trim();
-  if (name) return name;
   const code = (account.currency || "").trim().toUpperCase();
+  if (name) return code ? `${name} · ${code}` : name;
   return code ? `${code} account` : "Account";
 }
 

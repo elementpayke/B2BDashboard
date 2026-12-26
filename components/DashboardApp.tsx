@@ -4432,7 +4432,7 @@ export default function DashboardApp(props: Props = {}) {
     }
     setState({ createAccountSaving: true, createAccountError: "" });
     try {
-      await depositAccountsApi.create(
+      const created = await depositAccountsApi.create(
         {
           currency: state.createAccountCurrency,
           accountName: state.createAccountName.trim(),
@@ -4441,6 +4441,29 @@ export default function DashboardApp(props: Props = {}) {
         },
         supportedFiatCurrencies,
       );
+      // Put the new account in the caches now. The refetch below takes a
+      // moment, and a create started before it lands must already count this
+      // account, or it would be sent as a first account and return this one.
+      const createdId = String(created.id ?? "").trim();
+      if (createdId) {
+        queryClient.setQueryData<DashboardBootstrap | undefined>(
+          [QK.dashboardBootstrap],
+          (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  fiatAccounts: applySyncedDepositAccount(prev.fiatAccounts, createdId, created),
+                }
+              : prev,
+        );
+        queryClient.setQueryData<DepositAccountListResult | undefined>(
+          [QK.depositAccounts],
+          (prev) =>
+            prev
+              ? { ...prev, accounts: applySyncedDepositAccount(prev.accounts, createdId, created) }
+              : prev,
+        );
+      }
       queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
       queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
       setState({
@@ -5024,6 +5047,13 @@ export default function DashboardApp(props: Props = {}) {
       usdFunding && usdFunding.balanceLabel !== "—"
         ? `$${usdFunding.balanceLabel}`
         : "—";
+    // A card spends from its own USD account, which is not always the first one.
+    const cardSpendLabel = (accountId: string | null | undefined): string => {
+      const own = accountId
+        ? usdFundingAccounts.find((a) => a.accountId === String(accountId))
+        : null;
+      return own && own.balanceLabel !== "—" ? `$${own.balanceLabel}` : usdSpendLabel;
+    };
   const rootStyle: React.CSSProperties = { minHeight: "100vh", position: "relative", background: "var(--bg)", color: "var(--ink)", fontFamily: "'DM Sans',sans-serif", ...vars };
   const themeIcon = s.theme === "dark" ? "☀" : "☾";
   const isHome = s.screen === "home";
@@ -5413,7 +5443,7 @@ export default function DashboardApp(props: Props = {}) {
       last4Short: c.last_four ? `···· ${c.last_four}` : "···· ····",
       exp: formatCardExpiry(c.expiration_month, c.expiration_year),
       brand,
-      balance: usdSpendLabel,
+      balance: cardSpendLabel(c.account_id),
       color: cardColor(cardColorKeys[c.id]),
       status: (failed ? "failed" : frozen ? "frozen" : "active") as "failed" | "frozen" | "active",
       statusLabel: closed ? "Closed" : failed ? "Failed" : describeCardStatus(c.status),
@@ -6605,7 +6635,7 @@ export default function DashboardApp(props: Props = {}) {
         id: cardSel.id,
         label: cardSel.card_name || `Card ···· ${cardSel.last_four || ""}`,
         last4: cardSel.last_four || "",
-        balance: usdSpendLabel,
+        balance: cardSpendLabel(cardSel.account_id),
         color: cardColor(cardColorKeys[cardSel.id]),
         status: cardSel.status,
         freezeTrack: cardIsFrozen ? "var(--indigo)" : "var(--surface3)",
@@ -7605,7 +7635,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
           .filter((account) => account.status === "active" && account.id)
           .map((account) => ({
             value: `fiat:${account.id}`,
-            label: `${fiatAccountLabel(account)} · ${account.currency} · convert to a stablecoin wallet to pay mobile money`,
+            label: `${fiatAccountLabel(account)} · convert to a stablecoin wallet to pay mobile money`,
           })),
       ]}
   sendRefundWalletId={sendUnifiedCountry ? sendUnifiedSource?.account_id || "" : s.sendAccountId || ""}

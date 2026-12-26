@@ -118,12 +118,18 @@ export default function BookTransferModal({
         <div className="ep-money-review" role="group" aria-label="Move summary">
           <div className="ep-money-review__row">
             <span className="ep-money-review__k">From</span>
-            <span className="ep-money-review__v">{currency} account</span>
+            <span className="ep-money-review__v">
+              {source.displayName?.trim()
+                ? `${source.displayName.trim()} · ${currency} · ${source.id}`
+                : `${currency} account`}
+            </span>
           </div>
           <div className="ep-money-review__row">
             <span className="ep-money-review__k">To</span>
             <span className="ep-money-review__v">
-              {destination ? `${destination.currency} · ${destination.id}` : destId}
+              {destination
+                ? `${destination.displayName?.trim() || destination.currency} · ${destination.id}`
+                : destId}
             </span>
           </div>
           <div className="ep-money-review__row ep-money-review__row--emphasis">

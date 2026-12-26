@@ -968,7 +968,8 @@ describe("several accounts in one currency", () => {
 
   it("labels an account by the name the customer gave it", async () => {
     const { fiatAccountLabel } = await import("./depositAccounts");
-    expect(fiatAccountLabel({ currency: "USD", display_name: " Payroll " })).toBe("Payroll");
+    expect(fiatAccountLabel({ currency: "USD", display_name: " Payroll " })).toBe("Payroll · USD");
+    expect(fiatAccountLabel({ currency: "eur", display_name: "Payroll" })).toBe("Payroll · EUR");
     expect(fiatAccountLabel({ currency: "usd", display_name: "" })).toBe("USD account");
     expect(fiatAccountLabel({ currency: "USD" })).toBe("USD account");
   });
