@@ -46,6 +46,8 @@ export type TransactionPresentation = Transaction & {
   merchantLogoUrl: string | null;
   /** Enriched brand category for card spend (e.g. "Technology"). */
   merchantCategory: string | null;
+  /** Issued card id for card spend (lets lists show that card's last four). */
+  cardId: string | null;
 };
 
 /** Receiver/payer display name: party_name preferred, else account_name (quote destination). */
@@ -437,5 +439,6 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     cryptoNetworkLabel,
     merchantLogoUrl: transaction.merchant?.logo_url?.trim() || null,
     merchantCategory: transaction.merchant?.category?.trim() || null,
+    cardId: transaction.card_id ? String(transaction.card_id) : null,
   };
 }

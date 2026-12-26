@@ -1,7 +1,9 @@
 "use client";
 
+import CardBrandMark from "@/components/cards/CardBrandMark";
 import MerchantMark from "@/components/money/MerchantMark";
 import StatusBadge from "@/components/ui/StatusBadge";
+import type { CardBrand } from "@/lib/services/cards";
 
 export type CardSpendItem = {
   id: string;
@@ -10,6 +12,10 @@ export type CardSpendItem = {
   merchantLogoUrl?: string | null;
   meta: string;
   cardLast4: string;
+  /** Card network for the mark next to the last four, when known. */
+  cardBrand?: CardBrand;
+  /** Short merchant category ("AI tools", "Cloud & hosting"), when known. */
+  category?: string | null;
   statusLabel: string;
   statusColor: string;
   statusSoft: string;
@@ -58,6 +64,7 @@ export default function CardSpendList({
                     tx.merchant,
                     tx.meta,
                     tx.cardLast4,
+                    tx.category,
                     tx.amount,
                     tx.statusLabel,
                   ]
@@ -74,9 +81,21 @@ export default function CardSpendList({
                     <span className="ep-card-spend__meta">{tx.meta}</span>
                   </div>
                   {tx.cardLast4 ? (
-                    <span className="ep-card-spend__last4">{tx.cardLast4}</span>
+                    <span className="ep-card-spend__last4">
+                      {tx.cardBrand && tx.cardBrand !== "unknown" ? (
+                        <CardBrandMark brand={tx.cardBrand} />
+                      ) : (
+                        <span className="ep-card-spend__card-glyph" aria-hidden />
+                      )}
+                      {tx.cardLast4}
+                    </span>
                   ) : (
                     <span className="ep-card-spend__last4" aria-hidden />
+                  )}
+                  {tx.category ? (
+                    <span className="ep-card-spend__category">{tx.category}</span>
+                  ) : (
+                    <span className="ep-card-spend__category" aria-hidden data-empty="true" />
                   )}
                   <StatusBadge
                     label={tx.statusLabel}

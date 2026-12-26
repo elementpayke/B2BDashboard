@@ -16304,3 +16304,67 @@ button.ep-card-face:focus-visible {
     animation: ep-toast-in 220ms ease-out;
   }
 }
+
+/* Card spend rows: logo · name/time · card · category · status · amount
+   (desktop). Mobile keeps logo · name/time · amount. */
+.ep-card-spend__category {
+  display: none;
+}
+
+.ep-card-spend__card-glyph {
+  display: inline-block;
+  width: 18px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 3px;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+  vertical-align: -1px;
+}
+
+@media (min-width: 720px) {
+  .ep-card-spend__row {
+    grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 0.8fr) auto auto;
+  }
+
+  .ep-card-spend__last4 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ep-card-spend__last4 .ep-card-brand {
+    height: 14px;
+    width: auto;
+  }
+
+  .ep-card-spend__category {
+    display: block;
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: start;
+    max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ep-card-spend__category[data-empty="true"] {
+    border-color: transparent;
+    padding: 0;
+  }
+
+  .ep-card-spend__row .ep-activity__badge {
+    grid-column: 5;
+  }
+
+  .ep-card-spend__amount {
+    grid-column: 6;
+  }
+}

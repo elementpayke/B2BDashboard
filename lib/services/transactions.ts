@@ -412,6 +412,21 @@ function parseStatus(value: unknown): TransactionStatus | null {
  * `crypto_network`. Returns `null` when required fields are missing — fail
  * closed; never invents hashes, memos, or amounts.
  */
+/** Card-spend brand from Mboka (`merchant` on card rows); null when absent. */
+function normalizeMerchant(raw: unknown): TransactionMerchant | null {
+  const m = asRecord(raw);
+  if (!m) return null;
+  const logo = optionalString(m.logo_url ?? m.logoUrl);
+  const merchant: TransactionMerchant = {
+    name: optionalString(m.name),
+    domain: optionalString(m.domain),
+    // Only https logos: this lands in an <img src> in a financial list.
+    logo_url: logo && /^https:\/\//i.test(logo) ? logo : null,
+    category: optionalString(m.category),
+  };
+  return merchant.name || merchant.logo_url ? merchant : null;
+}
+
 export function normalizeTransactionWire(raw: unknown): Transaction | null {
   const row = asRecord(raw);
   if (!row) return null;
@@ -472,6 +487,7 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
       row.financial_account_id ?? row.financialAccountId ?? row.account_id,
     ),
     card_id: optionalString(row.card_id ?? row.cardId),
+    merchant: normalizeMerchant(row.merchant),
     source,
     stage: optionalString(row.stage),
     source_currency: optionalString(row.source_currency ?? row.sourceCurrency)?.toUpperCase() ?? null,
