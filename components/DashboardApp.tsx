@@ -87,6 +87,7 @@ import {
   resolveDepositDisclaimer,
   currencyIso,
   currencyLabel,
+  fiatRailLabel,
   occupiedFiatCurrencyCodes,
   isPendingButUsable,
   fiatAccountCounts,
@@ -404,14 +405,6 @@ import AccountDetailScreen from "@/components/wallets/AccountDetailScreen";
  */
 const MODAL_REVEAL_KEY = "card-detail-modal";
 
-function fiatRailForCurrency(code: string): string {
-  const c = code.toUpperCase();
-  if (c === "EUR") return "IBAN · SEPA";
-  if (c === "GBP") return "IBAN · Faster Pay";
-  if (c === "USD") return "IBAN · SWIFT";
-  if (c === "KES") return "Mobile money";
-  return "Bank transfer";
-}
 
 import FundChooserModal, { type FundChooserOption } from "@/components/wallets/FundChooserModal";
 import CloseAccountModal from "@/components/wallets/CloseAccountModal";
@@ -5086,7 +5079,7 @@ export default function DashboardApp(props: Props = {}) {
             deposit_reference_required:
               selectedDepositAccount.deposit_reference_required === true,
             deposit_disclaimer: resolveDepositDisclaimer(selectedDepositAccount),
-            railLabel: fiatRailForCurrency(view.currency),
+            railLabel: fiatRailLabel(view.currency),
             showConvert: true,
             // A pending account has no bank details to put in a letter yet.
             showDownloadLetter: rows.length > 0 && view.status !== "pending",
@@ -5333,7 +5326,7 @@ export default function DashboardApp(props: Props = {}) {
       name: view.name,
       label: view.name,
       flagUrl: view.iso ? flagUrl(view.iso) : null,
-      rail: fiatRailForCurrency(view.currency),
+      rail: fiatRailLabel(view.currency),
       balance: view.balance,
       detail: view.primaryDetail,
       statusLabel: view.statusLabel,
