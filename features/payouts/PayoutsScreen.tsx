@@ -4,9 +4,10 @@ import * as React from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Dialog, DialogClose, DialogContent } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { emptyPerson, runProgress, runStatus, runStatusView, type Person, type Run } from "@/lib/services/sendToMany";
+import { emptyPerson, isBlankPerson, runProgress, runStatus, runStatusView, type Person, type Run } from "@/lib/services/sendToMany";
 import { clearDraft, loadDraft, type Draft } from "./draft";
 import RunDetail from "./RunDetail";
 import SendToManyFlow from "./SendToManyFlow";
@@ -58,6 +59,15 @@ export default function PayoutsScreen({ sources, scopeId, startOpen = false, onF
     [flow, scopeId, draftTick],
   );
 
+  // Older drafts could hold only blank rows; those aren't worth showing.
+  const draftPeople = draft ? draft.people.filter((p) => !isBlankPerson(p)) : [];
+  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+  const discard = () => {
+    clearDraft(scopeId);
+    setConfirmDiscard(false);
+    setDraftTick((t) => t + 1);
+  };
+
   const runs = useRuns(source);
 
   if (!sources.length) {
@@ -90,27 +100,39 @@ export default function PayoutsScreen({ sources, scopeId, startOpen = false, onF
             </Button>
           </div>
 
-          {draft && draft.people.length ? (
+          {draft && draftPeople.length ? (
             <section aria-label="Unsent draft" className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-5 py-4">
               <span className="min-w-0 flex-1">
                 <span className="block text-title font-bold">{draft.label || "Unsent payment"}</span>
                 <span className="block text-body text-muted-foreground">
-                  Draft · {draft.people.length} {draft.people.length === 1 ? "person" : "people"} · not sent
+                  Draft · {draftPeople.length} {draftPeople.length === 1 ? "person" : "people"} · not sent
                 </span>
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  clearDraft(scopeId);
-                  setDraftTick((t) => t + 1);
-                }}
-              >
+              <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>
                 Discard
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => setFlow({ people: draft.people, label: draft.label })}>
+              <Button variant="secondary" size="sm" onClick={() => setFlow({ people: draftPeople, label: draft.label })}>
                 Continue
               </Button>
+              <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+                <DialogContent
+                  title="Discard this draft?"
+                  description={`${draft.label || "Unsent payment"} · ${draftPeople.length} ${draftPeople.length === 1 ? "person" : "people"}`}
+                  size="sm"
+                  footer={
+                    <>
+                      <DialogClose asChild>
+                        <Button variant="secondary">Keep draft</Button>
+                      </DialogClose>
+                      <Button variant="destructive" onClick={discard}>
+                        Discard draft
+                      </Button>
+                    </>
+                  }
+                >
+                  <p className="text-body-lg">The people you added will be removed. You can’t undo this.</p>
+                </DialogContent>
+              </Dialog>
             </section>
           ) : null}
 

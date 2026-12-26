@@ -121,3 +121,11 @@ describe("AccountDetailScreen disabled Send", () => {
     );
   });
 });
+
+describe("AccountDetailScreen balance history (L-06)", () => {
+  it("shows no empty chart or range toggles while there is no history", () => {
+    render(<AccountDetailScreen {...baseProps} />);
+    expect(screen.queryByRole("tablist", { name: "Balance history range" })).toBeNull();
+    expect(screen.queryByText("Balance history not yet available")).toBeNull();
+  });
+});
