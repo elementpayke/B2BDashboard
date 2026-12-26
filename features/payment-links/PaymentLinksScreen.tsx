@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { linkStatusView, type LinkAccount, type PaymentLink } from "@/lib/services/paymentLinks";
+import { isLinkReceivingAccount, linkStatusView, type LinkAccount, type PaymentLink } from "@/lib/services/paymentLinks";
 import { CopyLinkButton } from "./CopyLinkButton";
 import CreatePaymentLinkDialog from "./CreatePaymentLinkDialog";
 import PaymentLinkDetail from "./PaymentLinkDetail";
@@ -18,19 +18,20 @@ export default function PaymentLinksScreen({
   accountsStatus = "ready",
   onRetryAccounts,
 }: {
-  /** CAD, EUR and GBP accounts that can take payments (`linkAccounts`). */
+  /** Every owned account (`linkAccountChoices`); only eligible CAD/EUR/GBP can receive. */
   accounts: LinkAccount[];
   /** Whether `accounts` is known yet; "error" never falls through to "open an account". */
   accountsStatus?: "loading" | "error" | "ready";
   onRetryAccounts?: () => void;
 }) {
-  const entityId = accounts[0]?.entityId ?? null;
+  const eligible = accounts.filter(isLinkReceivingAccount);
+  const entityId = eligible[0]?.entityId ?? accounts[0]?.entityId ?? null;
   const entityAccounts = accounts.filter((a) => a.entityId === entityId);
   const links = useLinks(entityId);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const canCreate = entityAccounts.length > 0;
+  const canCreate = eligible.some((a) => a.entityId === entityId);
 
   return (
     <div data-slot="payment-links" className="flex flex-col gap-5">
@@ -39,7 +40,7 @@ export default function PaymentLinksScreen({
         description="Share a link and get paid straight into your account."
         actions={
           canCreate ? (
-<Button onClick={() => setCreating(true)}>New link</Button>
+            <Button onClick={() => setCreating(true)}>New link</Button>
           ) : null
         }
       />

@@ -401,7 +401,7 @@ import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
-import { linkAccounts } from "@/lib/services/paymentLinks";
+import { linkAccountChoices } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
@@ -7183,7 +7183,7 @@ export default function DashboardApp(props: Props = {}) {
 <div data-screen-label="Payment links">
 {kybApproved ? (
 <PaymentLinksScreen
-  accounts={linkAccounts(depositAccountsList)}
+  accounts={linkAccountChoices(depositAccountsList, stablecoinAccountsList)}
   accountsStatus={
     bootstrapReady || depositAccountsQuery.isSuccess
       ? "ready"
