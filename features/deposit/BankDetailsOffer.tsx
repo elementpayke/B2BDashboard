@@ -89,14 +89,15 @@ export default function BankDetailsOffer({
               Get paid from a bank
             </p>
             <p className="m-0 text-body leading-snug text-muted-foreground">
-              Generate {code} bank details to receive locally or from abroad.
+              You can already send to and receive from other Mboka accounts
               {number ? (
                 <>
                   {" "}
-                  Your Mboka number is{" "}
-                  <span className="font-mono tabular-nums text-foreground">{number}</span>.
+                  with your Mboka number{" "}
+                  <span className="font-mono tabular-nums text-foreground">{number}</span>
                 </>
               ) : null}
+              . Generate {code} bank details to get paid from a bank, locally or from abroad.
             </p>
           </div>
         </div>

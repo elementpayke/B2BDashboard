@@ -11,7 +11,10 @@ describe("BankDetailsOffer", () => {
     );
 
     const row = screen.getByRole("group", { name: "Get paid from a bank" });
-    expect(row.textContent).toContain("Generate USD bank details");
+    expect(row.textContent).toContain(
+      "You can already send to and receive from other Mboka accounts with your Mboka number 8800112233.",
+    );
+    expect(row.textContent).toContain("Generate USD bank details to get paid from a bank");
     expect(screen.getByText("8800112233")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Mboka number" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate bank details" })).toBeInTheDocument();
@@ -20,6 +23,9 @@ describe("BankDetailsOffer", () => {
   it("leaves the number and its copy action out when the account has none", () => {
     render(<BankDetailsOffer currency="KES" onGenerate={vi.fn()} onCheck={vi.fn()} />);
     expect(screen.queryByText(/Mboka number/)).not.toBeInTheDocument();
+    expect(screen.getByRole("group").textContent).toContain(
+      "You can already send to and receive from other Mboka accounts.",
+    );
     expect(screen.queryByRole("button", { name: /Copy/ })).not.toBeInTheDocument();
     expect(screen.getByRole("group").textContent).toContain("Generate KES bank details");
   });
