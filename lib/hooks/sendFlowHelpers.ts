@@ -210,7 +210,7 @@ function humanizeQuoteDetail(message: string): string | null {
   if (/insufficient/i.test(message)) {
     // Keep client-side balance checks that already name available funds.
     if (/available/i.test(message)) return message;
-    return "Insufficient funds to price this payout. Top up your wallet and try again.";
+    return "Insufficient funds to price this payout. Top up the account and try again.";
   }
   if (/no active payment channel|no.*channel matched/i.test(message)) {
     return "No payout channel matched this destination and amount. Try a different amount, bank, or mobile operator.";
