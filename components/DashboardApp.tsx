@@ -302,7 +302,6 @@ import {
   cardsApi,
   cardholderPrefillFromKybProfile,
   describeCardStatus,
-  describeUsdFundingIssueNote,
   formatCardExpiry,
   formatCardPan,
   formatMaskedPan,
@@ -312,12 +311,12 @@ import {
   isValidCardholderEmail,
   newCardReference,
   defaultDisposableExpiry,
-  disposableExpiryError,
   reconcileIssuedCardsList,
   resolveCardBrand,
   resolveUsdFundingAccounts,
   describeUsdFundingOption,
   CARD_TYPE_COPY,
+  formatCardExpiryMonth,
   defaultCardName,
   isCardRemovable,
   isCardFrozenStatus,
@@ -347,6 +346,7 @@ import {
   type CardColorKey,
 } from "@/lib/services/cardColors";
 import CardSpendList, { type CardSpendItem } from "@/components/cards/CardSpendList";
+import CardFundingPicker, { type CardFundingAccount } from "@/features/cards/CardFundingPicker";
 
 import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
 import ChoicePicker from "@/components/ui/ChoicePicker";
@@ -575,8 +575,6 @@ export default function DashboardApp(props: Props = {}) {
     newCardEmail: "",
     newCardPhone: "",
     newCardType: "virtual" as CardCreateIn["type"],
-    newCardExpMonth: "",
-    newCardExpYear: "",
     newCardDone: false,
     newCardIssuing: false,
     newCardError: "",
@@ -587,6 +585,9 @@ export default function DashboardApp(props: Props = {}) {
     cardRemoveConfirmId: "",
     cardRemoveBusyId: "",
     cardRemoveError: "",
+    /** Delete from the card detail modal (any status; confirmed in a dialog). */
+    cardDeleteBusy: false,
+    cardDeleteError: "",
     cardFreezeBusy: false,
     cardFreezeError: "",
     cardSecrets: null as null | { number: string; cvv: string },
@@ -2697,6 +2698,8 @@ export default function DashboardApp(props: Props = {}) {
       selectedCardId: cardId,
       cardFreezeBusy: false,
       cardFreezeError: "",
+      cardDeleteBusy: false,
+      cardDeleteError: "",
       cardSecrets: null,
       cardSecretsBusy: false,
       cardSecretsError: "",
@@ -2725,8 +2728,6 @@ export default function DashboardApp(props: Props = {}) {
       newCardLabel: "",
       newCardAccountId: usdFundingQuery.data?.accountId ?? "",
       newCardType: "virtual",
-      newCardExpMonth: defaultDisposableExpiry().month,
-      newCardExpYear: defaultDisposableExpiry().year,
       newCardColor: nextColorForNewCard(),
       newCardHolderOpen: !holderComplete,
       newCardDone: false,
@@ -3824,21 +3825,16 @@ export default function DashboardApp(props: Props = {}) {
       return;
     }
     const disposable = state.newCardType === "disposable";
-    if (disposable) {
-      const expiryError = disposableExpiryError(state.newCardExpMonth, state.newCardExpYear);
-      if (expiryError) {
-        setState({ newCardError: expiryError });
-        return;
-      }
-    }
+    // Expiry is ours to set, not the customer's (see defaultDisposableExpiry).
+    const disposableExpiry = defaultDisposableExpiry();
     setState({ newCardIssuing: true, newCardError: "" });
     try {
       const issued = await cardsApi.create(funding.entityId, funding.accountId, {
         type: state.newCardType,
         ...(disposable
           ? {
-              expiration_month: state.newCardExpMonth.padStart(2, "0"),
-              expiration_year: state.newCardExpYear,
+              expiration_month: disposableExpiry.month,
+              expiration_year: disposableExpiry.year,
             }
           : {}),
         reference: newCardReference(label),
@@ -3912,6 +3908,29 @@ export default function DashboardApp(props: Props = {}) {
         cardRemoveError: err instanceof Error ? err.message : "Couldn't remove this card.",
       });
     }
+  };
+  /** Delete the open card; throws so the confirm dialog stays up on failure. */
+  const deleteSelectedCard = async () => {
+    const cardId = state.selectedCardId;
+    const funding = cardFundingById(cardId);
+    if (!funding || !cardId) return;
+    setState({ cardDeleteBusy: true, cardDeleteError: "" });
+    try {
+      await cardsApi.remove(funding.entityId, funding.accountId, cardId);
+    } catch (err) {
+      setState({
+        cardDeleteBusy: false,
+        cardDeleteError: err instanceof Error ? err.message : "Couldn't delete this card. Try again.",
+      });
+      throw err;
+    }
+    queryClient.setQueryData<IssuedCardsList>(
+      [QK.issuedCards, funding.entityId, funding.accountId],
+      (prev) => (prev ? { ...prev, cards: prev.cards.filter((c) => c.id !== cardId) } : prev),
+    );
+    setState({ cardDeleteBusy: false, cardDeleteError: "", selectedCardId: "" });
+    closeModal();
+    void queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
   };
   const toggleFreezeCard = async (cardId: string = state.selectedCardId) => {
     const card = (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === cardId);
@@ -6448,6 +6467,30 @@ export default function DashboardApp(props: Props = {}) {
       flagUrl: null as string | null,
     }));
   const convertSourceAccounts = [...fiatConvertAccounts, ...stableConvertAccounts];
+  // Cards "Funded from": every account, same names/flags/balances as Convert;
+  // only active fiat USD accounts are pickable (the rest say what to convert).
+  const cardFundingEligibleIds = new Set(usdFundingAccounts.map((a) => a.accountId));
+  const cardFundingAccounts: CardFundingAccount[] = [
+    ...convertSourceAccounts.map((a) => ({
+      id: a.id,
+      label: a.label,
+      currency: a.currency,
+      balanceAmount: a.balanceAmount,
+      flagUrl: a.flagUrl ?? null,
+      network: a.network ?? null,
+    })),
+    // A USD account the card API accepts but the deposit list didn't return.
+    ...usdFundingAccounts
+      .filter((a) => !convertSourceAccounts.some((c) => c.id === a.accountId))
+      .map((a) => ({
+        id: a.accountId,
+        label: describeUsdFundingOption(a).split(" · ")[0],
+        currency: "USD",
+        balanceAmount: a.balanceLabel === "—" ? null : Number(a.balanceLabel.replace(/,/g, "")),
+        flagUrl: flagUrl("us"),
+        network: null,
+      })),
+  ];
   // The destination list is the same set minus the chosen source — picking
   // the same account twice is the one pair that needs no explanation.
   const convertDestAccounts = convertSourceAccounts.filter(
@@ -8208,15 +8251,13 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <CardDetailModal
   card={cardSel}
   cardholderName={cardholderDisplay}
-  accountLabel={cardSel.card_name || `···· ${cardSel.last_four || ""}`}
+  accountLabel={
+    cardFundingAccounts.find((a) => a.id === String(cardSel.account_id || ""))?.label ||
+    (usdFunding ? describeUsdFundingOption(usdFunding).split(" · ")[0] : "—")
+  }
   balance={cardDetail.balance || usdSpendLabel}
   color={cardDetail.color}
   billing={cardBilling}
-  recent={cardsSpendAll
-    .filter(
-      (row) => String((row as { card_id?: string | null }).card_id || "") === cardSel.id,
-    )
-    .slice(0, 20)}
   secrets={cardSecrets}
   secretsBusy={cardSecretsBusy}
   secretsError={cardSecretsError}
@@ -8226,6 +8267,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   onCopy={copyField}
   onToggleReveal={toggleCardSecrets}
   onToggleFreeze={() => void toggleFreezeCard()}
+  onDelete={deleteSelectedCard}
+  deleteBusy={s.cardDeleteBusy}
+  deleteError={s.cardDeleteError}
 />
 </>) : null}
 
@@ -8255,7 +8299,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 />
 <label className="ep-card-create__name">
 <span className="ep-sr-only">Card name (optional)</span>
-<input value={newCardLabel} onChange={setNewCardLabel} placeholder={`Card name (optional), e.g. "Google Ads"`} maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
+<input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name (optional)" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
 <div role="radiogroup" aria-label="Card type" className="ep-card-create__type">
 {(["virtual", "disposable"] as const).map((kind) => (
@@ -8269,56 +8313,21 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
     onClick={() => setState({ newCardType: kind, newCardError: "" })}
   >
     <span className="ep-card-create__type-title">{CARD_TYPE_COPY[kind].title}</span>
-    <span className="ep-card-create__type-desc">{CARD_TYPE_COPY[kind].desc}</span>
+    <span className="ep-card-create__type-desc">
+      {kind === "disposable" && s.newCardType === "disposable"
+        ? `Ends ${formatCardExpiryMonth(defaultDisposableExpiry())}`
+        : CARD_TYPE_COPY[kind].desc}
+    </span>
   </button>
 ))}
 </div>
-{s.newCardType === "disposable" ? (<>
-<p className="ep-card-create__hint">Pick when this card should expire. After that date it stops working.</p>
-<div className="ep-card-create__holder-grid">
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Expiry month</span>
-<select
-  value={s.newCardExpMonth}
-  onChange={(e) => setState({ newCardExpMonth: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing}
->
-{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((mm) => (
-  <option key={mm} value={mm}>{mm}</option>
-))}
-</select>
-</label>
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Expiry year</span>
-<select
-  value={s.newCardExpYear}
-  onChange={(e) => setState({ newCardExpYear: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing}
->
-{Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + i)).map((yyyy) => (
-  <option key={yyyy} value={yyyy}>{yyyy}</option>
-))}
-</select>
-</label>
-</div>
-</>) : null}
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Funded from</span>
-<select
+<CardFundingPicker
+  accounts={cardFundingAccounts}
+  eligibleIds={cardFundingEligibleIds}
   value={newCardFunding?.accountId ?? ""}
-  onChange={(e) => setState({ newCardAccountId: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing || usdFundingAccounts.length < 2}
->
-{usdFundingAccounts.length === 0 ? <option value="">No active USD account</option> : null}
-{usdFundingAccounts.map((a) => (
-  <option key={`${a.entityId}:${a.accountId}`} value={a.accountId}>{describeUsdFundingOption(a)}</option>
-))}
-</select>
-<span className="ep-card-create__hint">Cards can only spend from a USD account. To use money in another currency, convert it to USD first.</span>
-</label>
+  onChange={(accountId) => setState({ newCardAccountId: accountId, newCardError: "" })}
+  disabled={newCardIssuing}
+/>
 {s.newCardHolderOpen ? (
 <fieldset className="ep-card-create__holder">
 <legend className="ep-card-create__holder-title">Cardholder</legend>
@@ -8356,11 +8365,9 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <button type="submit" className="ep-cards__modal-primary ep-card-create__submit" disabled={!newCardFunding || newCardIssuing}>
 {newCardIssuing ? "Creating card…" : s.newCardType === "disposable" ? "Create disposable card" : "Create virtual card"}
 </button>
-<p className="ep-card-create__funding" role={!newCardFunding ? "alert" : undefined}>
-{newCardFunding
-  ? describeUsdFundingIssueNote(newCardFunding)
-  : "Open an active USD account before creating cards. Every card spends from USD."}
-</p>
+{newCardFunding ? null : (
+<p className="ep-card-create__funding" role="alert">Open an active USD account before creating cards. Every card spends from USD.</p>
+)}
 </form>
 </>) : null}
 {(newCardDone) ? (<>

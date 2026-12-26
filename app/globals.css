@@ -16161,3 +16161,134 @@ button.ep-card-face:focus-visible {
   line-height: 1.45;
   color: var(--muted);
 }
+
+/* ChoicePicker rows with a balance / reason (e.g. the card "Funded from" picker). */
+.ep-choice-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ep-choice-option__desc {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.ep-choice-option__trailing {
+  margin-left: auto;
+  padding-left: 12px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.ep-choice__value:has(.ep-choice-option__trailing) {
+  flex: 1;
+}
+
+.ep-choice-option[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ep-choice-option[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+/* Create card fits one screen: smaller preview, tighter rhythm. Shrinks the
+   preview further on short viewports so the submit button never needs a scroll. */
+.ep-card-create {
+  gap: 12px;
+}
+
+.ep-card-create .ep-card-preview {
+  max-width: min(300px, 100%);
+}
+
+@media (max-height: 820px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(240px, 100%);
+  }
+}
+
+@media (max-height: 700px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(190px, 100%);
+  }
+  .ep-card-create {
+    gap: 10px;
+  }
+}
+
+.ep-card-create__type-option {
+  padding: 8px 12px;
+}
+
+/* Card detail: named actions (icon + label), Delete in the danger tone. */
+.ep-card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.ep-card-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface2);
+  color: var(--ink);
+  font-family: "Space Grotesk", sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ep-card-action:hover:not(:disabled) {
+  background: var(--surface3);
+}
+
+.ep-card-action:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
+.ep-card-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ep-card-action[data-active="true"] {
+  border-color: var(--indigo);
+  color: var(--indigo-text);
+  background: var(--indigo-tint);
+}
+
+.ep-card-action__icon {
+  display: flex;
+}
+
+.ep-card-action__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ep-card-action--danger {
+  color: var(--red);
+}
+
+.ep-card-action--danger:hover:not(:disabled) {
+  background: var(--red-tint);
+}
