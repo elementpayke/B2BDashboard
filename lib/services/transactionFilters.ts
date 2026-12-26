@@ -98,3 +98,27 @@ export function filterTransactions(items: Transaction[], filterKey: string): Tra
   if (!filter || filter.status === "all") return items;
   return items.filter((t) => t.status === filter.status);
 }
+
+/**
+ * Date floor sent to the server for the Date filter. Anchored to local
+ * midnight so it stays the same all day: a value that moved every render
+ * would re-key the page query and refetch on each one.
+ */
+export function transactionsSinceIso(
+  dateRange: "all" | "7d" | "30d",
+  now: Date = new Date(),
+): string | undefined {
+  const days = dateRange === "7d" ? 7 : dateRange === "30d" ? 30 : null;
+  if (days === null) return undefined;
+  const floor = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  return floor.toISOString();
+}
+
+/** Incoming / Outgoing chips as the server's `direction` param. */
+export function transactionsDirection(
+  primary: PrimaryTransactionFilter,
+): "in" | "out" | undefined {
+  if (primary === "incoming") return "in";
+  if (primary === "outgoing") return "out";
+  return undefined;
+}
