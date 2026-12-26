@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   africaFundStage,
   estimateFiatFromStable,
+  fundConvertStatusLabel,
   isAfricaFundProcessing,
   isAfricaFundTerminal,
 } from "./funds";
@@ -17,6 +18,21 @@ describe("africa fund status helpers", () => {
     expect(isAfricaFundTerminal("completed")).toBe(true);
     expect(isAfricaFundTerminal("partial")).toBe(true);
     expect(isAfricaFundTerminal("onramp_processing")).toBe(false);
+  });
+});
+
+describe("auto-convert status copy (H-10)", () => {
+  it("never shows the raw server state", () => {
+    expect(fundConvertStatusLabel("onramp_processing")).toBe("Waiting for payment");
+    expect(fundConvertStatusLabel("created")).toBe("Waiting for payment");
+    expect(fundConvertStatusLabel(undefined)).toBe("Waiting for payment");
+    expect(fundConvertStatusLabel("awaiting_stable")).toBe("Converting");
+    expect(fundConvertStatusLabel("bridging")).toBe("Converting");
+    expect(fundConvertStatusLabel("completed")).toBe("Credited");
+    expect(fundConvertStatusLabel("failed")).toMatch(/being checked/);
+    for (const s of ["onramp_processing", "awaiting_stable", "converting", "bridging"]) {
+      expect(fundConvertStatusLabel(s)).not.toMatch(/_|processing:/);
+    }
   });
 });
 
