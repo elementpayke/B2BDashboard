@@ -5,20 +5,26 @@ import MbokaLogo from "@/components/brand/MbokaLogo";
 import { Amount, formatAmount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import ChoicePicker, { type ChoicePickerOption } from "@/components/ui/ChoicePicker";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import {
   applySameAmount,
   checkPerson,
   countryFromPhone,
+  currencyOptionsFor,
   destinationKind,
   emptyPerson,
   fixQueue,
+  isBlankPerson,
   itemStatusView,
   mobileNetworksFor,
+  networkOptionsFor,
+  payoutCountries,
   peopleFromCsv,
   runProgress,
   sampleCsv,
+  WALLET_CHAINS,
   type Issue,
   type Person,
   type Run,
@@ -96,7 +102,9 @@ export default function SendToManyFlow({
 
   React.useEffect(() => {
     const t = window.setTimeout(() => {
-      if (people.length && !runId) saveDraft(scopeId, { label, people });
+      // Blank rows (nothing typed) never make a draft on their own.
+      const filled = people.filter((p) => !isBlankPerson(p));
+      if (filled.length && !runId) saveDraft(scopeId, { label, people: filled });
     }, 400);
     return () => window.clearTimeout(t);
   }, [people, label, scopeId, runId]);
@@ -129,6 +137,13 @@ export default function SendToManyFlow({
         (ignored.length ? ` Ignored columns: ${ignored.join(", ")}.` : ""),
     );
     setStep("people");
+  };
+
+  // Leaving the table drops rows nobody typed into.
+  const leaveTable = (next: "people" | "amount") => {
+    const filled = people.filter((p) => !isBlankPerson(p));
+    setPeople(filled);
+    setStep(next === "people" && !filled.length ? "add" : next);
   };
 
   const close = () => {
@@ -195,7 +210,7 @@ export default function SendToManyFlow({
         {back[step] && step !== "sending" ? (
           <button
             type="button"
-            onClick={() => setStep(back[step]!)}
+            onClick={() => (step === "table" ? leaveTable("people") : setStep(back[step]!))}
             className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 self-start font-display text-body-lg font-bold text-link outline-none focus-visible:shadow-focus"
           >
             <span aria-hidden>←</span> Back
@@ -217,7 +232,7 @@ export default function SendToManyFlow({
               addPeople(parsed.people, "your paste", parsed.ignored);
             }}
             onTypeIn={() => {
-              setPeople((prev) => (prev.length ? prev : [emptyPerson(), emptyPerson(), emptyPerson()]));
+              setPeople((prev) => (prev.length ? prev : [emptyPerson()]));
               setStep("table");
             }}
             notice={notice}
@@ -249,11 +264,12 @@ export default function SendToManyFlow({
         {step === "table" ? (
           <TableStep
             people={people}
+            currencies={sources.map((s) => s.currency)}
             onUpdate={update}
             onRemove={(id) => setPeople((prev) => prev.filter((p) => p.id !== id))}
             onAdd={() => setPeople((prev) => [...prev, emptyPerson()])}
-            onBack={() => setStep("people")}
-            onContinue={() => setStep("amount")}
+            onBack={() => leaveTable("people")}
+            onContinue={() => leaveTable("amount")}
           />
         ) : null}
 
@@ -545,7 +561,7 @@ function PeopleStep({
   );
 }
 
-const CHAIN_OPTIONS = ["Base", "Polygon", "Ethereum"];
+const CHAIN_OPTIONS = WALLET_CHAINS;
 
 /**
  * Fields for what was wrong when this person opened (`initial`), so a field
@@ -695,8 +711,16 @@ function FixStep({
   );
 }
 
+/** Choices for a picker, keeping a value that came from a file but isn't listed. */
+function withCurrent(options: ChoicePickerOption[], value: string): ChoicePickerOption[] {
+  return value && !options.some((o) => o.value === value) ? [...options, { value, label: value }] : options;
+}
+
+const COUNTRY_OPTIONS: ChoicePickerOption[] = payoutCountries().map((c) => ({ value: c.code, label: c.name, keywords: `${c.code} ${c.currency}` }));
+
 function TableStep({
   people,
+  currencies,
   onUpdate,
   onRemove,
   onAdd,
@@ -704,19 +728,38 @@ function TableStep({
   onContinue,
 }: {
   people: Person[];
+  /** Funding accounts' currencies, offered after each person's local one. */
+  currencies: string[];
   onUpdate: (id: string, patch: Partial<Person>) => void;
   onRemove: (id: string) => void;
   onAdd: () => void;
   onBack: () => void;
   onContinue: () => void;
 }) {
-  const [filter, setFilter] = React.useState<"fix" | "all">(fixQueue(people).length ? "fix" : "all");
-  const toFix = fixQueue(people);
+  // Rows typed in by hand aren't flagged until someone touches them or tries
+  // to continue; rows from a file or draft are checked straight away.
+  const [touched, setTouched] = React.useState<ReadonlySet<string>>(() => new Set(people.filter((p) => !isBlankPerson(p)).map((p) => p.id)));
+  const [attempted, setAttempted] = React.useState(false);
+  const flagged = (p: Person) => attempted || touched.has(p.id);
+  const toFix = fixQueue(people).filter(flagged);
+  const [filter, setFilter] = React.useState<"fix" | "all">(toFix.length ? "fix" : "all");
   const shown = filter === "fix" ? toFix : people;
-  const ready = people.length - toFix.length;
+  const ready = people.length - fixQueue(people).length;
+  const nothingYet = people.every(isBlankPerson);
+  const edit = (id: string, patch: Partial<Person>) => {
+    setTouched((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+    onUpdate(id, patch);
+  };
   return (
     <>
-      <Heading title={`All ${people.length} people`} sub="Fix what’s flagged. Everyone else is ready to pay." />
+      {nothingYet ? (
+        <Heading title="Who are you paying?" sub="Add each person’s name, phone or wallet, and amount." />
+      ) : (
+        <Heading
+          title={`All ${people.length} ${people.length === 1 ? "person" : "people"}`}
+          sub={toFix.length ? "Fix what’s flagged. Everyone else is ready to pay." : "Check each row, then continue."}
+        />
+      )}
       <div className="flex gap-2" role="group" aria-label="Show">
         {(
           [
@@ -741,28 +784,48 @@ function TableStep({
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
         {shown.length === 0 ? <p className="px-4 py-8 text-center text-body-lg text-muted-foreground">Nothing to fix. Everyone is ready.</p> : null}
         {shown.map((p) => {
-          const issues = checkPerson(p);
+          const issues = flagged(p) ? checkPerson(p) : [];
           return (
             <div key={p.id} className="flex flex-col gap-3 border-b border-border px-4 py-3 last:border-b-0">
               <div className="grid grid-cols-2 gap-2 desktop:grid-cols-[1.4fr_1.6fr_0.6fr_0.9fr_0.8fr_0.6fr_auto] desktop:items-end">
                 <Field label="Name" className="col-span-2 desktop:col-span-1">
-                  <Input value={p.name} onChange={(e) => onUpdate(p.id, { name: e.target.value })} />
+                  <Input value={p.name} onChange={(e) => edit(p.id, { name: e.target.value })} />
                 </Field>
                 <Field label="Phone or wallet" className="col-span-2 desktop:col-span-1">
-                  <Input className="font-mono" value={p.destination} onChange={(e) => onUpdate(p.id, { destination: e.target.value })} />
+                  <Input className="font-mono" value={p.destination} onChange={(e) => edit(p.id, { destination: e.target.value })} />
                 </Field>
-                <Field label="Country">
-                  <Input value={p.country} maxLength={2} onChange={(e) => onUpdate(p.id, { country: e.target.value.toUpperCase() })} />
-                </Field>
-                <Field label="Network or chain">
-                  <Input value={p.network} onChange={(e) => onUpdate(p.id, { network: e.target.value })} />
-                </Field>
+                <ChoicePicker
+                  id={`stm-${p.id}-country`}
+                  label="Country"
+                  title="Which country?"
+                  placeholder="Choose"
+                  searchable
+                  value={p.country}
+                  options={withCurrent(COUNTRY_OPTIONS, p.country)}
+                  onChange={(country) => edit(p.id, { country })}
+                />
+                <ChoicePicker
+                  id={`stm-${p.id}-network`}
+                  label="Network or chain"
+                  title="Which network or chain?"
+                  placeholder="Choose"
+                  value={p.network}
+                  options={withCurrent(networkOptionsFor(p).map((n) => ({ value: n, label: n })), p.network)}
+                  onChange={(network) => edit(p.id, { network })}
+                />
                 <Field label="Amount">
-                  <Input inputMode="decimal" className="font-mono" value={p.amount} onChange={(e) => onUpdate(p.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
+                  <Input inputMode="decimal" className="font-mono" value={p.amount} onChange={(e) => edit(p.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
                 </Field>
-                <Field label="Currency">
-                  <Input value={p.currency} maxLength={5} onChange={(e) => onUpdate(p.id, { currency: e.target.value.toUpperCase() })} />
-                </Field>
+                <ChoicePicker
+                  id={`stm-${p.id}-currency`}
+                  label="Currency"
+                  title="Which currency do they get?"
+                  placeholder="Choose"
+                  compactSheet
+                  value={p.currency}
+                  options={withCurrent(currencyOptionsFor(p, currencies).map((c) => ({ value: c, label: c })), p.currency)}
+                  onChange={(currency) => edit(p.id, { currency })}
+                />
                 <Button
                   variant="ghost"
                   size="sm"
@@ -793,8 +856,16 @@ function TableStep({
         <Button variant="secondary" className="rounded-pill px-5" onClick={onBack}>
           Back to list
         </Button>
-        <Button className="rounded-pill px-7" disabled={!ready} onClick={onContinue}>
-          Continue with {ready} {ready === 1 ? "person" : "people"}
+        <Button
+          className="rounded-pill px-7"
+          onClick={() => {
+            if (ready) return onContinue();
+            // Nobody ready yet: show what each row is missing.
+            setAttempted(true);
+            setFilter("fix");
+          }}
+        >
+          {ready ? `Continue with ${ready} ${ready === 1 ? "person" : "people"}` : "Continue"}
         </Button>
       </div>
     </>
