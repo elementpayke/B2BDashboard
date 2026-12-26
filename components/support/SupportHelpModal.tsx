@@ -44,7 +44,7 @@ export default function SupportHelpModal({
   const [reference, setReference] = useState<string | null>(null);
 
   const whatsappPrefill = [
-    `Hi ElementPay support — I need help with my business dashboard.`,
+    `Hi Mboka support — I need help with my business dashboard.`,
     businessName ? `Business: ${businessName}` : "",
     userEmail ? `Email: ${userEmail}` : "",
     category ? `Topic: ${category}` : "",
@@ -107,7 +107,7 @@ export default function SupportHelpModal({
       </p>
 
       <div className="ep-support__channels" aria-label="Contact channels">
-        <a className="ep-support__channel" href={supportMailtoHref("ElementPay support")}>
+        <a className="ep-support__channel" href={supportMailtoHref("Mboka support")}>
           <span className="ep-support__channel-label">Email</span>
           <span className="ep-support__channel-value">{SUPPORT_EMAIL}</span>
         </a>
