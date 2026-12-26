@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EUR_BANK_COUNTRIES,
+  linkAccountChoices,
   linkAccounts,
   linkFormErrors,
   linkLimits,
@@ -23,10 +24,37 @@ describe("payment links — accounts and limits", () => {
       { id: "a4", entity_id: "e1", currency: "GBP", status: "pending" },
       { id: null, entity_id: "e1", currency: "GBP", status: "active" },
     ]);
-    expect(out).toEqual([
+    expect(out.map(({ entityId, accountId, currency, label }) => ({ entityId, accountId, currency, label }))).toEqual([
       { entityId: "e1", accountId: "a1", currency: "EUR", label: "EUR account" },
       { entityId: "e1", accountId: "a2", currency: "CAD", label: "CAD account" },
     ]);
+  });
+
+  it("lists every account for the picker, with eligible CAD/EUR/GBP first", () => {
+    const out = linkAccountChoices(
+      [
+        { id: "usd", entity_id: "e1", currency: "USD", status: "active", display_name: "Payroll" },
+        { id: "eur", entity_id: "e1", currency: "EUR", status: "active", display_name: "eur" },
+        { id: "cad", entity_id: "e1", currency: "CAD", status: "pending", display_name: "CAD ACCOUNT" },
+        { id: "kes", entity_id: "e1", currency: "KES", status: "active", display_name: "KES account" },
+      ],
+      [{ id: "usdc", entityId: "e1", currency: "USDC", status: "active", network: "stellar", displayName: "USDC Stellar" }],
+    );
+    expect(out.map((a) => a.accountId)).toEqual(["eur", "usd", "cad", "kes", "usdc"]);
+    expect(out[0]).toMatchObject({ eligible: true, label: "eur · EUR", reason: null });
+    expect(out.find((a) => a.accountId === "usd")).toMatchObject({
+      eligible: false,
+      reason: "Payment links take CAD, EUR or GBP",
+    });
+    expect(out.find((a) => a.accountId === "cad")).toMatchObject({
+      eligible: false,
+      reason: "This CAD account isn't ready to receive yet",
+    });
+    expect(out.find((a) => a.accountId === "usdc")).toMatchObject({
+      eligible: false,
+      currency: "USDC",
+      network: "stellar",
+    });
   });
 
   it("mirrors the backend limits per currency", () => {

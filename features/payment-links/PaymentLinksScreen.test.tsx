@@ -132,6 +132,44 @@ describe("PaymentLinksScreen", () => {
     expect(within(dialog).getByText(/only be paid into CAD, EUR or GBP accounts/)).toBeInTheDocument();
   });
 
+  it("lists every account in the picker with a logo, and only eligible ones can be chosen", async () => {
+    api.list.mockResolvedValue([]);
+    const USD: LinkAccount = {
+      entityId: "pcus_1",
+      accountId: "acct_usd",
+      currency: "USD",
+      label: "Payroll · USD",
+      eligible: false,
+      reason: "Payment links take CAD, EUR or GBP",
+    };
+    const USDC: LinkAccount = {
+      entityId: "pcus_1",
+      accountId: "acct_usdc",
+      currency: "USDC",
+      label: "USDC · Stellar",
+      eligible: false,
+      reason: "Payment links take CAD, EUR or GBP",
+      network: "stellar",
+    };
+    renderScreen([
+      { ...CAD, eligible: true, reason: null },
+      { ...EUR, eligible: true, reason: null },
+      USD,
+      USDC,
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Paid into/ }));
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByRole("option", { name: /CAD account/ })).toBeInTheDocument();
+    expect(within(list).getByRole("option", { name: /EUR account/ })).toBeInTheDocument();
+    const usd = within(list).getByRole("option", { name: /Payroll · USD/ });
+    expect(usd).toHaveAttribute("aria-disabled", "true");
+    expect(within(usd).getByText("Payment links take CAD, EUR or GBP")).toBeInTheDocument();
+    expect(within(list).getByRole("option", { name: /USDC · Stellar/ })).toHaveAttribute("aria-disabled", "true");
+    expect(within(list).getAllByTestId(/account-mark-/).length).toBeGreaterThanOrEqual(4);
+  });
+
   it("enforces the account currency's limits", async () => {
     api.list.mockResolvedValue([]);
     renderScreen([CAD]);
@@ -200,8 +238,11 @@ describe("PaymentLinksScreen", () => {
     renderScreen([EUR, GBP_OTHER]);
     fireEvent.click(await screen.findByRole("button", { name: "New link" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Paid into your EUR account.")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: /Paid into/ })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: /Paid into: EUR account/ })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Paid into/ }));
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByRole("option", { name: /EUR account/ })).toBeInTheDocument();
+    expect(within(list).queryByRole("option", { name: /GBP account/ })).toBeNull();
     expect(api.list).toHaveBeenCalledWith("pcus_1");
   });
 

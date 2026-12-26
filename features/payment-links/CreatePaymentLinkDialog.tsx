@@ -10,6 +10,7 @@ import { Dialog, DialogClose, DialogContent } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import {
+  isLinkReceivingAccount,
   linkFormErrors,
   linkLimits,
   methodLabel,
@@ -17,6 +18,7 @@ import {
   type LinkAccount,
   type PaymentLink,
 } from "@/lib/services/paymentLinks";
+import AccountMark from "./AccountMark";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { useCreateLink } from "./usePaymentLinks";
 
@@ -50,7 +52,8 @@ export const LINK_ACCOUNTS_HINT =
   "Payment links can only be paid into CAD, EUR or GBP accounts that have bank details. Other accounts, like USD or KES, can't take payment links yet.";
 
 function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () => void }) {
-  const [accountId, setAccountId] = useState(accounts[0]?.accountId ?? "");
+  const firstEligible = accounts.find(isLinkReceivingAccount) ?? accounts[0];
+  const [accountId, setAccountId] = useState(firstEligible?.accountId ?? "");
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [kind, setKind] = useState<Kind>("one_time");
@@ -63,7 +66,7 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
   const currency = account?.currency ?? "";
   const limits = linkLimits(currency);
   const errors = linkFormErrors({ title, amount, currency });
-  const valid = Boolean(account) && !errors.title && !errors.amount;
+  const valid = Boolean(account && isLinkReceivingAccount(account)) && !errors.title && !errors.amount;
 
   if (created) {
     return (
@@ -135,17 +138,25 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
           submit();
         }}
       >
-        {accounts.length > 1 ? (
+        {accounts.length > 0 ? (
           <ChoicePicker
             id="payment-link-account"
             label="Paid into"
             title="Choose an account"
+            labelStyle="form"
+            searchable={accounts.length > 6}
+            compactSheet={accounts.length <= 8}
             value={accountId}
-            options={accounts.map((a) => ({ value: a.accountId, label: a.label }))}
+            options={accounts.map((a) => ({
+              value: a.accountId,
+              label: a.label,
+              leading: <AccountMark account={a} />,
+              description: a.reason ?? undefined,
+              disabled: !isLinkReceivingAccount(a),
+              keywords: [a.currency, a.network, a.label].filter(Boolean).join(" "),
+            }))}
             onChange={setAccountId}
           />
-        ) : account ? (
-          <p className="text-body text-muted-foreground">Paid into your {account.label}.</p>
         ) : null}
         <p className="text-caption text-muted-foreground">{LINK_ACCOUNTS_HINT}</p>
 
