@@ -61,8 +61,11 @@ export type AccountDetailScreenProps = {
   canSend?: boolean;
   /** Why Send is unavailable; defaults to the closed-account wording. */
   sendDisabledReason?: string;
-  /** Shown between the balance and the summary, e.g. the bank-details offer. */
-  notice?: React.ReactNode;
+  /**
+   * Shown inside the balance card, under the balance and actions, in place of
+   * the (still empty) balance-history shell. Used for the bank-details offer.
+   */
+  heroExtra?: React.ReactNode;
   /** Close is offered for stablecoin wallets (block or delete). */
   canClose?: boolean;
   closeDisabledReason?: string;
@@ -94,7 +97,7 @@ export default function AccountDetailScreen({
   fundDisabledReason,
   canSend = true,
   sendDisabledReason,
-  notice,
+  heroExtra,
   canClose = false,
   closeDisabledReason,
   onBack,
@@ -261,6 +264,10 @@ export default function AccountDetailScreen({
           </div>
         </div>
 
+        {heroExtra ? (
+          <div className="ep-acct-detail__hero-extra">{heroExtra}</div>
+        ) : (
+          <>
         <div
           className="ep-acct-detail__ranges"
           role="tablist"
@@ -288,9 +295,9 @@ export default function AccountDetailScreen({
         <div className="ep-acct-detail__chart-empty" role="status">
           Balance history not yet available
         </div>
+          </>
+        )}
       </section>
-
-      {notice ?? null}
 
       {summaryLines.length ? (
         <div className="ep-acct-detail__summary" aria-label="Account summary">

@@ -1,10 +1,8 @@
 "use client";
 import * as React from "react";
 import { Notice } from "@/components/patterns/flow";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { CopyButton } from "./BankDetails";
+import { copyText } from "@/lib/clipboard";
 
 export type BankDetailsOfferProps = {
   /** ISO currency of the account, e.g. "USD". */
@@ -27,7 +25,7 @@ export type BankDetailsOfferProps = {
 
 function BankGlyph() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden className="size-5">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className="size-4">
       <path
         d="M3 9.5 12 4l9 5.5M5 10v7m4.5-7v7m5-7v7M19 10v7M3.5 20h17"
         stroke="currentColor"
@@ -40,9 +38,9 @@ function BankGlyph() {
 }
 
 /**
- * Shown on a fiat account that is open but has no bank details yet. It says
- * what the account can already do, shows its Mboka number, and lets the user
- * generate the bank details when they want to be paid from a bank.
+ * One quiet row inside the account's balance card, for a fiat account that is
+ * open but has no bank details yet: its Mboka number (copyable) and the action
+ * that generates the bank details when the user wants to be paid from a bank.
  */
 export default function BankDetailsOffer({
   currency,
@@ -54,10 +52,17 @@ export default function BankDetailsOffer({
   const [busy, setBusy] = React.useState(false);
   const [requested, setRequested] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [copied, setCopied] = React.useState(false);
   const code = currency.trim().toUpperCase();
   const number = (mbokaNumber || "").trim();
 
-  async function generate() {
+  React.useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  async function act() {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -73,63 +78,53 @@ export default function BankDetailsOffer({
   }
 
   return (
-    <Card aria-labelledby={titleId} className="flex flex-col gap-4 p-4 desktop:flex-row desktop:gap-5 desktop:p-5">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-        <BankGlyph />
-      </span>
-
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h2 id={titleId} className="font-display text-title font-bold tracking-title text-foreground">
-            Get {code} bank details
-          </h2>
-          <p className="text-lead leading-body text-muted-foreground">
-            This account is open. Bank details let you get paid from a bank, locally or from abroad.
-          </p>
+    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-xl bg-muted p-3 desktop:flex-row desktop:items-center desktop:justify-between desktop:gap-4 desktop:px-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+            <BankGlyph />
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p id={titleId} className="m-0 font-display text-body-lg font-bold text-foreground">
+              Get paid from a bank
+            </p>
+            <p className="m-0 text-body leading-snug text-muted-foreground">
+              Generate {code} bank details to receive locally or from abroad.
+              {number ? (
+                <>
+                  {" "}
+                  Your Mboka number is{" "}
+                  <span className="font-mono tabular-nums text-foreground">{number}</span>.
+                </>
+              ) : null}
+            </p>
+          </div>
         </div>
 
-        <ul aria-label="Available now" className="flex flex-wrap gap-2">
-          <li>
-            <Badge tone="brand">Move between your accounts</Badge>
-          </li>
-          <li>
-            <Badge tone="brand">{code === "USD" ? "Fund cards" : "Hold a balance"}</Badge>
-          </li>
-          <li>
-            <Badge tone="neutral" dot={false}>
-              Bank transfers in: after bank details
-            </Badge>
-          </li>
-        </ul>
-
-        {number ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-muted px-4 py-2.5">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-label font-bold uppercase tracking-label text-subtle-foreground">
-                Mboka number
-              </span>
-              <span className="truncate font-mono text-lead tabular-nums text-foreground">{number}</span>
-              <span className="text-caption text-muted-foreground">
-                Use it to receive from other Mboka accounts.
-              </span>
-            </div>
-            <CopyButton label="Mboka number" value={number} />
-          </div>
-        ) : null}
-
-        {error ? <Notice tone="danger">{error}</Notice> : null}
-        {requested && !error ? (
-          <Notice tone="info" role="status">
-            Requested. The bank details aren&rsquo;t ready yet. They&rsquo;ll show here once they are issued.
-          </Notice>
-        ) : null}
-
-        <div>
-          <Button onClick={() => void generate()} loading={busy} className="w-full desktop:w-auto">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {number ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-11 desktop:min-h-9"
+              aria-label={copied ? "Mboka number copied" : "Copy Mboka number"}
+              onClick={async () => setCopied(await copyText(number))}
+            >
+              {copied ? "Copied" : "Copy number"}
+            </Button>
+          ) : null}
+          <Button size="sm" className="min-h-11 desktop:min-h-9" onClick={() => void act()} loading={busy}>
             {requested ? (busy ? "Checking" : "Check again") : busy ? "Generating" : "Generate bank details"}
           </Button>
         </div>
       </div>
-    </Card>
+
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+      {requested && !error ? (
+        <Notice tone="info" role="status">
+          Requested. The bank details aren&rsquo;t ready yet. They&rsquo;ll show here once they are issued.
+        </Notice>
+      ) : null}
+    </div>
   );
 }

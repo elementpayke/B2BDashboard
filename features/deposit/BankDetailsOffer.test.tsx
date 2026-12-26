@@ -5,22 +5,23 @@ import { describe, expect, it, vi } from "vitest";
 import BankDetailsOffer from "./BankDetailsOffer";
 
 describe("BankDetailsOffer", () => {
-  it("says what the account can do now and shows its Mboka number", () => {
-    render(<BankDetailsOffer currency="usd" mbokaNumber="8800112233" onGenerate={vi.fn()} onCheck={vi.fn()} />);
+  it("is one labelled row with the Mboka number and both actions", () => {
+    render(
+      <BankDetailsOffer currency="usd" mbokaNumber="8800112233" onGenerate={vi.fn()} onCheck={vi.fn()} />,
+    );
 
-    expect(screen.getByRole("region", { name: "Get USD bank details" })).toBeInTheDocument();
-    const now = screen.getByRole("list", { name: "Available now" });
-    expect(now.textContent).toContain("Move between your accounts");
-    expect(now.textContent).toContain("Fund cards");
+    const row = screen.getByRole("group", { name: "Get paid from a bank" });
+    expect(row.textContent).toContain("Generate USD bank details");
     expect(screen.getByText("8800112233")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Mboka number" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate bank details" })).toBeInTheDocument();
   });
 
-  it("leaves the number out when the account has none, and cards out for other currencies", () => {
+  it("leaves the number and its copy action out when the account has none", () => {
     render(<BankDetailsOffer currency="KES" onGenerate={vi.fn()} onCheck={vi.fn()} />);
-    expect(screen.queryByText("Mboka number")).not.toBeInTheDocument();
-    expect(screen.queryByText("Fund cards")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Get KES bank details" })).toBeInTheDocument();
+    expect(screen.queryByText(/Mboka number/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("group").textContent).toContain("Generate KES bank details");
   });
 
   it("does nothing until the user asks, then generates once", async () => {

@@ -8143,6 +8143,10 @@ button.ep-home__stat:focus-visible {
   line-height: 1.35;
 }
 
+.ep-acct-detail__hero-extra {
+  margin-top: 16px;
+}
+
 .ep-acct-detail__ranges {
   display: flex;
   gap: 4px;

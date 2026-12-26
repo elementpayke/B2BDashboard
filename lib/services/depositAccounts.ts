@@ -547,7 +547,7 @@ export type DepositAccountEligibility = {
  * from outside waits for the bank details.
  */
 export function isPendingButUsable(
-  account: Pick<DepositAccount, "status" | "internal_account_number"> | null | undefined,
+  account: { status?: string | null; internal_account_number?: string | null } | null | undefined,
 ): boolean {
   if (!account) return false;
   return (

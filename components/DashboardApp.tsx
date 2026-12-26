@@ -6965,28 +6965,32 @@ export default function DashboardApp(props: Props = {}) {
   recent={accountDetailRecent}
   canConvert={
     Boolean(acctDetail.showConvert) &&
-    (!selectedDepositAccount || selectedDepositAccount.status === "active")
+    (!selectedDepositAccount ||
+      selectedDepositAccount.status === "active" ||
+      isPendingButUsable(selectedDepositAccount))
   }
   canFund={
     selectedDepositAccount
-      ? selectedDepositAccount.status === "active" && !selectedFiatUnavailable
+      ? (selectedDepositAccount.status === "active" ||
+          isPendingButUsable(selectedDepositAccount)) &&
+        !selectedFiatUnavailable
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
   fundDisabledReason={
-    selectedDepositAccount && selectedDepositAccount.status === "pending"
-      ? isPendingButUsable(selectedDepositAccount)
-        ? "This account has no bank details yet. Move money in from another account (More), or generate the bank details below."
-        : "This account is pending until the bank details are issued."
+    selectedDepositAccount &&
+    selectedDepositAccount.status === "pending" &&
+    !isPendingButUsable(selectedDepositAccount)
+      ? "This account is still being opened."
       : selectedDepositAccount && selectedFiatUnavailable
         ? "Deposit rail unavailable for this account."
         : undefined
   }
   canSend={
     selectedDepositAccount
-      ? selectedDepositAccount.status === "active"
+      ? selectedDepositAccount.status === "active" || isPendingButUsable(selectedDepositAccount)
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
-  notice={
+  heroExtra={
     selectedDepositAccount && selectedDepositAccount.status === "pending" && selectedDepositAccount.id ? (
       <BankDetailsOffer
         key={String(selectedDepositAccount.id)}
@@ -6999,9 +7003,7 @@ export default function DashboardApp(props: Props = {}) {
   }
   sendDisabledReason={
     selectedDepositAccount && selectedDepositAccount.status === "pending"
-      ? isPendingButUsable(selectedDepositAccount)
-        ? "Sending out needs bank details. You can move money between your accounts from More."
-        : "This account is pending until the bank details are issued."
+      ? "This account is still being opened."
       : undefined
   }
   canClose={

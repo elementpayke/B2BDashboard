@@ -30,11 +30,7 @@ export const PendingWithBankDetailsOffer: Story = {
         onSend={() => {}}
         onViewAllTx={() => {}}
         onMove={() => {}}
-        canSend={false}
-        canFund={false}
-        sendDisabledReason="Sending out needs bank details. You can move money between your accounts from More."
-        fundDisabledReason="This account has no bank details yet. Move money in from another account (More), or generate the bank details below."
-        notice={
+        heroExtra={
           <BankDetailsOffer
             currency="USD"
             mbokaNumber="8800112233"

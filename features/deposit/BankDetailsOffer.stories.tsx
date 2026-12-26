@@ -6,8 +6,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The offer sits inside the account's balance card, so frame it on a panel. */
 const Frame = ({ children }: { children: React.ReactNode }) => (
-  <div className="mx-auto max-w-3xl bg-background p-4 desktop:p-6">{children}</div>
+  <div className="mx-auto max-w-3xl bg-background p-4 desktop:p-6">
+    <div className="rounded-2xl border border-border bg-card p-5">{children}</div>
+  </div>
 );
 
 /** A new USD account: open, with its Mboka number, no bank details yet. */
