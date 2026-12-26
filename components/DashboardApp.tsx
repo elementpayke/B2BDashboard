@@ -302,7 +302,6 @@ import {
   cardsApi,
   cardholderPrefillFromKybProfile,
   describeCardStatus,
-  describeUsdFundingIssueNote,
   formatCardExpiry,
   formatCardPan,
   formatMaskedPan,
@@ -312,12 +311,12 @@ import {
   isValidCardholderEmail,
   newCardReference,
   defaultDisposableExpiry,
-  disposableExpiryError,
   reconcileIssuedCardsList,
   resolveCardBrand,
   resolveUsdFundingAccounts,
   describeUsdFundingOption,
   CARD_TYPE_COPY,
+  formatCardExpiryMonth,
   defaultCardName,
   isCardRemovable,
   isCardFrozenStatus,
@@ -576,8 +575,6 @@ export default function DashboardApp(props: Props = {}) {
     newCardEmail: "",
     newCardPhone: "",
     newCardType: "virtual" as CardCreateIn["type"],
-    newCardExpMonth: "",
-    newCardExpYear: "",
     newCardDone: false,
     newCardIssuing: false,
     newCardError: "",
@@ -2726,8 +2723,6 @@ export default function DashboardApp(props: Props = {}) {
       newCardLabel: "",
       newCardAccountId: usdFundingQuery.data?.accountId ?? "",
       newCardType: "virtual",
-      newCardExpMonth: defaultDisposableExpiry().month,
-      newCardExpYear: defaultDisposableExpiry().year,
       newCardColor: nextColorForNewCard(),
       newCardHolderOpen: !holderComplete,
       newCardDone: false,
@@ -3825,21 +3820,16 @@ export default function DashboardApp(props: Props = {}) {
       return;
     }
     const disposable = state.newCardType === "disposable";
-    if (disposable) {
-      const expiryError = disposableExpiryError(state.newCardExpMonth, state.newCardExpYear);
-      if (expiryError) {
-        setState({ newCardError: expiryError });
-        return;
-      }
-    }
+    // Expiry is ours to set, not the customer's (see defaultDisposableExpiry).
+    const disposableExpiry = defaultDisposableExpiry();
     setState({ newCardIssuing: true, newCardError: "" });
     try {
       const issued = await cardsApi.create(funding.entityId, funding.accountId, {
         type: state.newCardType,
         ...(disposable
           ? {
-              expiration_month: state.newCardExpMonth.padStart(2, "0"),
-              expiration_year: state.newCardExpYear,
+              expiration_month: disposableExpiry.month,
+              expiration_year: disposableExpiry.year,
             }
           : {}),
         reference: newCardReference(label),
@@ -8280,7 +8270,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 />
 <label className="ep-card-create__name">
 <span className="ep-sr-only">Card name (optional)</span>
-<input value={newCardLabel} onChange={setNewCardLabel} placeholder={`Card name (optional), e.g. "Google Ads"`} maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
+<input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name (optional)" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
 <div role="radiogroup" aria-label="Card type" className="ep-card-create__type">
 {(["virtual", "disposable"] as const).map((kind) => (
@@ -8294,41 +8284,14 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
     onClick={() => setState({ newCardType: kind, newCardError: "" })}
   >
     <span className="ep-card-create__type-title">{CARD_TYPE_COPY[kind].title}</span>
-    <span className="ep-card-create__type-desc">{CARD_TYPE_COPY[kind].desc}</span>
+    <span className="ep-card-create__type-desc">
+      {kind === "disposable" && s.newCardType === "disposable"
+        ? `Ends ${formatCardExpiryMonth(defaultDisposableExpiry())}`
+        : CARD_TYPE_COPY[kind].desc}
+    </span>
   </button>
 ))}
 </div>
-{s.newCardType === "disposable" ? (<>
-<p className="ep-card-create__hint">Pick when this card should expire. After that date it stops working.</p>
-<div className="ep-card-create__holder-grid">
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Expiry month</span>
-<select
-  value={s.newCardExpMonth}
-  onChange={(e) => setState({ newCardExpMonth: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing}
->
-{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((mm) => (
-  <option key={mm} value={mm}>{mm}</option>
-))}
-</select>
-</label>
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Expiry year</span>
-<select
-  value={s.newCardExpYear}
-  onChange={(e) => setState({ newCardExpYear: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing}
->
-{Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + i)).map((yyyy) => (
-  <option key={yyyy} value={yyyy}>{yyyy}</option>
-))}
-</select>
-</label>
-</div>
-</>) : null}
 <CardFundingPicker
   accounts={cardFundingAccounts}
   eligibleIds={cardFundingEligibleIds}
@@ -8373,11 +8336,9 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <button type="submit" className="ep-cards__modal-primary ep-card-create__submit" disabled={!newCardFunding || newCardIssuing}>
 {newCardIssuing ? "Creating card…" : s.newCardType === "disposable" ? "Create disposable card" : "Create virtual card"}
 </button>
-<p className="ep-card-create__funding" role={!newCardFunding ? "alert" : undefined}>
-{newCardFunding
-  ? describeUsdFundingIssueNote(newCardFunding)
-  : "Open an active USD account before creating cards. Every card spends from USD."}
-</p>
+{newCardFunding ? null : (
+<p className="ep-card-create__funding" role="alert">Open an active USD account before creating cards. Every card spends from USD.</p>
+)}
 </form>
 </>) : null}
 {(newCardDone) ? (<>
