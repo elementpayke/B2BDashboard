@@ -70,7 +70,7 @@ describe("DepositFlow — which account", () => {
     renderFlow(baseProps());
     expect(title()).toHaveTextContent("Add money");
     expect(screen.getByText("Which account are you funding?")).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 6")).toBeInTheDocument();
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
     const base = screen.getByRole("button", { name: /USDC wallet · Base/ });
     expect(base).toHaveTextContent("1,240.50 USDC");
     expect(screen.getByRole("button", { name: /USDC wallet · Stellar/ })).toHaveTextContent("—");
@@ -87,7 +87,7 @@ describe("DepositFlow — which account", () => {
   it("skips the account step when opened from inside an account", () => {
     renderFlow(baseProps({ walletLocked: true }));
     expect(screen.getByText("How is the money coming in?")).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 5")).toBeInTheDocument();
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Change account/ })).not.toBeInTheDocument();
   });
 
@@ -222,6 +222,17 @@ describe("DepositFlow — fiat accounts", () => {
     expect(screen.getByRole("button", { name: /Change account/ })).toHaveTextContent("Into USD account");
   });
 
+  it("keeps the step counter moving forward through a USD account's mobile money top-up (M-18)", () => {
+    renderFlow(baseProps({ fiatAccounts: [usdConvert] }));
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
+    click(/USD account/);
+    expect(screen.getByText("Step 2")).toBeInTheDocument();
+    click(/Mobile money/);
+    expect(screen.getByText("Step 3 of 6")).toBeInTheDocument();
+    click(/Kenya/);
+    expect(screen.getByText("Step 4 of 6")).toBeInTheDocument();
+  });
+
   it("offers open banking for EUR and hands it to the parent", () => {
     const onFiatOpenBanking = vi.fn();
     renderFlow(baseProps({ fiatAccounts: [eur], onFiatOpenBanking }));
@@ -242,7 +253,7 @@ describe("DepositFlow — fiat accounts", () => {
     renderFlow(baseProps({ fiatAccounts: [usdConvert], fiatLockedAccountId: "usd-1", onOpenFiatAccount }));
     expect(screen.getByText("How is the money coming in?")).toBeInTheDocument();
     expect(onOpenFiatAccount).toHaveBeenCalledWith("usd-1");
-    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
     click(/Bank transfer/);
     expect(title()).toHaveTextContent("Fund your USD account");
@@ -253,7 +264,7 @@ describe("DepositFlow — fiat accounts", () => {
     renderFlow(baseProps({ fiatAccounts: [usdConvert], fiatResumeAccountId: "usd-1" }));
     expect(screen.getByText("How is the money coming in?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Change account/ })).toHaveTextContent("Into USD account");
-    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Step 2")).toBeInTheDocument();
     click(/Back/);
     expect(screen.getByText("Which account are you funding?")).toBeInTheDocument();
   });
@@ -303,6 +314,38 @@ describe("DepositFlow — country and provider", () => {
     renderFlow(baseProps({ walletLocked: true, ...overrides }));
     click(method);
   }
+
+  it("lists only mobile money operators under a country for mobile money, banks for bank (M-08)", () => {
+    const kenya = {
+      ...baseProps().countryRows[0],
+      providerNames: ["M-Pesa", "African Banking Corporation", "Absa Bank"],
+      providersByRail: { mobile: ["M-Pesa"], bank: ["African Banking Corporation", "Absa Bank"] },
+    };
+    toCountry(/Mobile money/, { countryRows: [kenya] });
+    const row = screen.getByRole("button", { name: /Kenya/ });
+    expect(row).toHaveTextContent("M-Pesa");
+    expect(row).not.toHaveTextContent(/Bank|Banking/);
+    cleanup();
+    toCountry(/Bank transfer/, { countryRows: [kenya] });
+    expect(screen.getByRole("button", { name: /Kenya/ })).toHaveTextContent("Absa Bank");
+  });
+
+  it("counts steps without going back or changing the total mid-flow (M-08)", () => {
+    renderFlow(baseProps({ walletLocked: true, stepIs2: false }));
+    expect(screen.getByText("Step 1")).toBeInTheDocument();
+    click(/Mobile money/);
+    expect(screen.getByText("Step 2 of 5")).toBeInTheDocument();
+    click(/Kenya/);
+    expect(screen.getByText("Step 3 of 5")).toBeInTheDocument();
+  });
+
+  it("shows the receive code it is given on the amount toggle (USD for a USD account, M-18)", () => {
+    renderFlow(reviewProps({ stepIs3: false, stepIs2: true, receiveAssetCode: "USD" }));
+    const lock = screen.getByRole("group", { name: "Amount lock" });
+    expect(within(lock).getByRole("button", { name: "KES" })).toBeInTheDocument();
+    expect(within(lock).getByRole("button", { name: "USD" })).toBeInTheDocument();
+    expect(within(lock).queryByRole("button", { name: "USDT" })).not.toBeInTheDocument();
+  });
 
   it("lists only countries that take the chosen method", () => {
     toCountry(/Mobile money/);

@@ -386,3 +386,21 @@ export function resolveAfricanFundOpenIntent(input: {
     depositAsset: "usdt",
   };
 }
+
+/**
+ * Code on the Add money "You pay / You receive" toggle's receive side.
+ *
+ * Into a stablecoin wallet it is that wallet's coin. Into a USD account the
+ * money lands as a dollar stablecoin and is converted 1:1 to USD, so the
+ * toggle reads "USD" (the quote still sends `crypto_amount`). EUR/GBP accounts
+ * keep the stablecoin code: their crypto amount is not an amount in EUR/GBP.
+ */
+export function depositReceiveCode(input: {
+  /** Fiat account being funded (fundFiatAccountId set), else null. */
+  fiatTargetCurrency?: string | null;
+  stablecoinCurrency?: string | null;
+  depositAsset?: string | null;
+}): string {
+  if ((input.fiatTargetCurrency || "").trim().toUpperCase() === "USD") return "USD";
+  return (input.stablecoinCurrency || input.depositAsset || "USDC").trim().toUpperCase();
+}

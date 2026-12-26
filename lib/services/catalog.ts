@@ -184,15 +184,38 @@ function enabledProviders(method: CatalogPaymentMethod | undefined): CatalogProv
   return (method.providers || []).filter((p) => p.enabled !== false);
 }
 
+/**
+ * The catalog carries no provider type, and some onramp corridors list banks
+ * (e.g. "Absa Bank", "African Banking Corporation") under `mobile_money`.
+ * Conservative rule: a provider whose name or code has the word "bank",
+ * "banking" or the Absa brand is a bank, never a mobile money operator.
+ */
+const BANK_PROVIDER_RE = /\b(bank|banking|absa)\b/i;
+
+export function isBankProvider(provider: Pick<CatalogProvider, "code" | "name">): boolean {
+  return BANK_PROVIDER_RE.test(provider.name || "") || BANK_PROVIDER_RE.test(provider.code || "");
+}
+
+/** Enabled providers; with `operatorsOnly`, banks are dropped (mobile money list). */
+function enabledProvidersFor(
+  method: CatalogPaymentMethod | undefined,
+  operatorsOnly: boolean,
+): CatalogProvider[] {
+  const enabled = enabledProviders(method);
+  return operatorsOnly ? enabled.filter((p) => !isBankProvider(p)) : enabled;
+}
+
 function railsFromPaymentMethods(
   methods: Record<string, CatalogPaymentMethod> | undefined,
+  ramp: "onramp" | "offramp",
 ): CatalogCorridorRail[] {
   const rails: CatalogCorridorRail[] = [];
   const seen = new Set<string>();
   for (const method of Object.values(methods ?? {})) {
     const meta = QUOTE_TYPE_TO_RAIL[method.quote_type];
     if (!meta || seen.has(meta.type)) continue;
-    const providers = enabledProviders(method);
+    // Add money (onramp) mobile money lists operators only.
+    const providers = enabledProvidersFor(method, ramp === "onramp" && meta.type === "mobile");
     if (providers.length === 0) continue;
     seen.add(meta.type);
     rails.push({
@@ -212,11 +235,14 @@ function railsFromPaymentMethods(
   return rails;
 }
 
-function corridorFromCatalogCountry(country: CatalogCountry): CatalogCorridorCountry | null {
+function corridorFromCatalogCountry(
+  country: CatalogCountry,
+  ramp: "onramp" | "offramp",
+): CatalogCorridorCountry | null {
   if (!country?.enabled) return null;
   const iso = (country.country_code || "").trim().toUpperCase();
   if (!iso || iso === "XX") return null;
-  const rails = railsFromPaymentMethods(country.payment_methods);
+  const rails = railsFromPaymentMethods(country.payment_methods, ramp);
   if (rails.length === 0) return null;
   const currency = (country.currency || "").trim().toUpperCase();
   if (!currency) return null;
@@ -236,7 +262,7 @@ function corridorFromInternationalCurrency(
   if (!intl || !intl[ramp]) return null;
   const currency = (intl.currency || "").trim().toUpperCase();
   if (!currency) return null;
-  const rails = railsFromPaymentMethods(intl.payment_methods);
+  const rails = railsFromPaymentMethods(intl.payment_methods, ramp);
   if (rails.length === 0) return null;
   const iso = (INTL_CURRENCY_ISO[currency] || currency.slice(0, 2)).toLowerCase();
   return {
@@ -257,7 +283,7 @@ function mergeCorridors(
   const out: CatalogCorridorCountry[] = [];
 
   for (const country of Object.values(countries ?? {})) {
-    const corridor = corridorFromCatalogCountry(country);
+    const corridor = corridorFromCatalogCountry(country, ramp);
     if (!corridor) continue;
     out.push(corridor);
     byCurrency.set(corridor.code, corridor);
@@ -343,17 +369,18 @@ export function onRampProvidersForRail(
 ): CatalogProvider[] | null {
   const quoteType = RAIL_TYPE_TO_QUOTE_TYPE[railType];
   if (!quoteType || !data) return null;
+  const operatorsOnly = railType === "mobile";
 
   const country = data.onramp?.countries?.[countryIso.toUpperCase()];
   if (country?.enabled) {
-    const enabled = enabledProviders(findMethodByQuoteType(country.payment_methods, quoteType));
+    const enabled = enabledProvidersFor(findMethodByQuoteType(country.payment_methods, quoteType), operatorsOnly);
     if (enabled.length > 0) return enabled;
   }
 
   if (currency) {
     const intl = data.international_bank?.currencies?.[currency.toUpperCase()];
     if (intl?.onramp) {
-      const enabled = enabledProviders(findMethodByQuoteType(intl.payment_methods, quoteType));
+      const enabled = enabledProvidersFor(findMethodByQuoteType(intl.payment_methods, quoteType), operatorsOnly);
       if (enabled.length > 0) return enabled;
     }
   }
