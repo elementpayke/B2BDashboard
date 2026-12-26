@@ -230,9 +230,9 @@ export default function AccountDetailScreen({
                         }}
                       >
                         <span className="ep-acct-detail__menu-copy">
-                          <span className="ep-acct-detail__menu-label">Move between accounts</span>
+                          <span className="ep-acct-detail__menu-label">Move or send to Mboka</span>
                           <span className="ep-acct-detail__menu-hint">
-                            Same-currency transfer to another of your accounts
+                            To one of your accounts, or another Mboka account by its number
                           </span>
                         </span>
                       </button>

@@ -80,7 +80,7 @@ describe("AccountDetailScreen actions", () => {
     render(<AccountDetailScreen {...baseProps} onMove={onMove} />);
 
     fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Move between accounts/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Move or send to Mboka/ }));
     expect(onMove).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });

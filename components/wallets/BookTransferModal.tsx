@@ -8,6 +8,7 @@ import {
   type BookTransferPreview,
 } from "@/lib/services/bookTransfers";
 import { formatConvertAmount } from "@/lib/services/conversions";
+import { depositAccountsApi, type TransferRecipient } from "@/lib/services/depositAccounts";
 import type { FinancialAccount } from "@/lib/services/entities";
 import { ApiRequestError } from "@/lib/apiClient";
 
@@ -36,7 +37,16 @@ export default function BookTransferModal({
       ),
     [candidates, source],
   );
-  const [destId, setDestId] = useState(sameCurrency[0]?.id || "");
+  // Where the money goes: one of the business's own accounts, or another
+  // Mboka account found by its Mboka number.
+  const [destKind, setDestKind] = useState<"own" | "mboka">(
+    sameCurrency.length > 0 ? "own" : "mboka",
+  );
+  const [ownDestId, setOwnDestId] = useState(sameCurrency[0]?.id || "");
+  const [mbokaNumber, setMbokaNumber] = useState("");
+  const [recipient, setRecipient] = useState<TransferRecipient | null>(null);
+  const [finding, setFinding] = useState(false);
+  const destId = destKind === "own" ? ownDestId : recipient?.account_id || "";
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,8 +62,39 @@ export default function BookTransferModal({
     return `${formatConvertAmount(String(value))}${currency ? ` ${currency}` : ""}`;
   };
 
+  const findRecipient = async () => {
+    setError("");
+    setRecipient(null);
+    const number = mbokaNumber.replace(/\s+/g, "");
+    if (!number) {
+      setError("Enter the Mboka number you want to send to.");
+      return;
+    }
+    setFinding(true);
+    try {
+      const found = await depositAccountsApi.findRecipient(number, source.currency);
+      if (found.account_id === source.id) {
+        setError("That's this account's own Mboka number. Enter the number you're sending to.");
+        return;
+      }
+      setRecipient(found);
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "We couldn't look that number up. Try again in a moment.",
+      );
+    } finally {
+      setFinding(false);
+    }
+  };
+
   const requestPreview = async () => {
     setError("");
+    if (destKind === "mboka" && !recipient) {
+      setError("Find the account you're sending to first.");
+      return;
+    }
     if (!destId || !amount.trim()) {
       setError("Choose a destination and amount.");
       return;
@@ -105,6 +146,7 @@ export default function BookTransferModal({
 
   if (preview) {
     const destination = sameCurrency.find((a) => a.id === destId);
+    const toAnother = destKind === "mboka" && recipient && !recipient.is_own ? recipient : null;
     const feeText = feeDisclosureText({
       raw: preview.fee,
       formatted: money(preview.fee),
@@ -127,9 +169,11 @@ export default function BookTransferModal({
           <div className="ep-money-review__row">
             <span className="ep-money-review__k">To</span>
             <span className="ep-money-review__v">
-              {destination
-                ? `${destination.displayName?.trim() || destination.currency} · ${destination.id}`
-                : destId}
+              {destKind === "mboka" && recipient
+                ? `${recipient.holder_name} · ${mbokaNumber.replace(/\s+/g, "")}`
+                : destination
+                  ? `${destination.displayName?.trim() || destination.currency} · ${destination.id}`
+                  : destId}
             </span>
           </div>
           <div className="ep-money-review__row ep-money-review__row--emphasis">
@@ -145,7 +189,9 @@ export default function BookTransferModal({
           />
         </div>
         <p className="ep-money-hint" role="note">
-          Same currency, no FX. Both accounts are yours, so the money stays inside Element.
+          {toAnother
+            ? `Same currency, no FX. You're sending to ${toAnother.holder_name}. Check the name: a transfer to another Mboka account can't be undone.`
+            : "Same currency, no FX. Both accounts are yours, so the money stays with you."}
         </p>
         {error ? (
           <div className="ep-money-banner ep-money-banner--danger" role="alert">
@@ -158,7 +204,7 @@ export default function BookTransferModal({
             Back
           </button>
           <button type="button" onClick={submit} disabled={busy}>
-            {busy ? "Moving…" : "Confirm move"}
+            {toAnother ? (busy ? "Sending…" : "Confirm and send") : busy ? "Moving…" : "Confirm move"}
           </button>
         </div>
       </div>
@@ -168,7 +214,8 @@ export default function BookTransferModal({
   return (
     <div className="ep-book-transfer">
       <p className="ep-fund-chooser__intro">
-        Move {source.currency} between your Element accounts (same currency, no FX).
+        Move {source.currency} between your own accounts, or send it to another Mboka account.
+        Same currency, no FX.
       </p>
       <label className="ep-field">
         <span>From</span>
@@ -179,19 +226,76 @@ export default function BookTransferModal({
         />
       </label>
       <label className="ep-field">
-        <span>To</span>
-        <select value={destId} onChange={(e) => setDestId(e.target.value)} disabled={busy}>
-          {sameCurrency.length === 0 ? (
-            <option value="">No other {source.currency} account</option>
-          ) : (
-            sameCurrency.map((a) => (
+        <span>Send to</span>
+        <select
+          aria-label="Send to"
+          value={destKind}
+          onChange={(e) => {
+            setDestKind(e.target.value === "mboka" ? "mboka" : "own");
+            setError("");
+          }}
+          disabled={busy || finding}
+        >
+          <option value="own" disabled={sameCurrency.length === 0}>
+            {sameCurrency.length === 0
+              ? `One of my accounts (no other ${source.currency} account)`
+              : "One of my accounts"}
+          </option>
+          <option value="mboka">Another Mboka account</option>
+        </select>
+      </label>
+      {destKind === "own" ? (
+        <label className="ep-field">
+          <span>To</span>
+          <select
+            aria-label="To"
+            value={ownDestId}
+            onChange={(e) => setOwnDestId(e.target.value)}
+            disabled={busy}
+          >
+            {sameCurrency.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.displayName?.trim() || a.currency} · {a.id}
               </option>
-            ))
+            ))}
+          </select>
+        </label>
+      ) : (
+        <>
+          <label className="ep-field">
+            <span>Mboka number</span>
+            <input
+              aria-label="Mboka number"
+              inputMode="text"
+              autoComplete="off"
+              value={mbokaNumber}
+              onChange={(e) => {
+                setMbokaNumber(e.target.value);
+                // A changed number is a different recipient: look it up again.
+                setRecipient(null);
+              }}
+              disabled={busy || finding}
+              placeholder="The recipient's Mboka number"
+            />
+          </label>
+          {recipient ? (
+            <p className="ep-money-hint" role="status">
+              {recipient.is_own ? "This is one of your accounts: " : "Sending to "}
+              <strong>{recipient.holder_name}</strong> · {recipient.currency}
+            </p>
+          ) : (
+            <div className="ep-modal-actions">
+              <button
+                type="button"
+                onClick={() => void findRecipient()}
+                disabled={busy || finding || !mbokaNumber.trim()}
+              >
+                {finding ? "Finding…" : "Find account"}
+              </button>
+            </div>
           )}
-        </select>
-      </label>
+        </>
+      )}
       <label className="ep-field">
         <span>Amount</span>
         <input
@@ -208,7 +312,7 @@ export default function BookTransferModal({
           Cancel
         </button>
         <button type="button" onClick={requestPreview} disabled={busy || !destId}>
-          {busy ? "Pricing…" : "Review move"}
+          {busy ? "Pricing…" : destKind === "mboka" ? "Review transfer" : "Review move"}
         </button>
       </div>
     </div>

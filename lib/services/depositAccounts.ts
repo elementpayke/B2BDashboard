@@ -1134,7 +1134,28 @@ export function buildCreateBankAccountPayload(
   return body;
 }
 
+/** Who a Mboka number belongs to, for confirming a transfer before it is sent. */
+export type TransferRecipient = {
+  /** Use as `destination_account_id` on the book-transfer preview. */
+  account_id: string;
+  currency: string;
+  holder_name: string;
+  /** True when the number is one of the caller's own accounts. */
+  is_own: boolean;
+};
+
 export const depositAccountsApi = {
+  /**
+   * Find the Mboka account a number belongs to, in one currency. A wrong,
+   * closed or other-currency number all come back as the same 404.
+   */
+  findRecipient: (mbokaNumber: string, currency: string) =>
+    apiEnvelope<TransferRecipient>(
+      "GET",
+      `/v1/iban/accounts/recipient?mboka_number=${encodeURIComponent(
+        mbokaNumber.replace(/\s+/g, ""),
+      )}&currency=${encodeURIComponent(currency.trim().toUpperCase())}`,
+    ),
   eligibility: () =>
     apiEnvelope<DepositAccountEligibility>(
       "GET",
