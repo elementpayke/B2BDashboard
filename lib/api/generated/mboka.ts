@@ -2725,7 +2725,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Recipient
+         * @description One saved recipient with full account details, to pay them again.
+         *
+         *     Needs `money:write`: the full account is only for someone who can send.
+         */
+        get: operations["get_recipient_api_v1_recipients__recipient_id__get"];
         put?: never;
         post?: never;
         /**
@@ -3900,6 +3906,14 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["RecipientDeletedOut"] | null;
+        };
+        /** ApiResponse[RecipientDetailOut] */
+        ApiResponse_RecipientDetailOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["RecipientDetailOut"] | null;
         };
         /** ApiResponse[RecipientListOut] */
         ApiResponse_RecipientListOut_: {
@@ -7438,6 +7452,13 @@ export interface components {
             /** Account */
             account: string;
             /**
+             * Details
+             * @description Rail extras the destination needs (`routing_number`, `swift_bic` …). ID numbers are dropped, never stored.
+             */
+            details?: {
+                [key: string]: string;
+            } | null;
+            /**
              * Recipient Id
              * @description Add this route to an existing recipient instead of creating a new one.
              */
@@ -7452,6 +7473,17 @@ export interface components {
              * @default true
              */
             deleted: boolean;
+        };
+        /** RecipientDetailOut */
+        RecipientDetailOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Routes */
+            routes: components["schemas"]["RecipientRouteDetailOut"][];
+            /** Send Count */
+            send_count: number;
         };
         /** RecipientIn */
         RecipientIn: {
@@ -7495,6 +7527,28 @@ export interface components {
             /** Account Masked */
             account_masked: string;
             last_sent?: components["schemas"]["LastSentOut"] | null;
+        };
+        /** RecipientRouteDetailOut */
+        RecipientRouteDetailOut: {
+            /** Route Id */
+            route_id: string;
+            /** Destination Id */
+            destination_id: string;
+            /** Account Masked */
+            account_masked: string;
+            last_sent?: components["schemas"]["LastSentOut"] | null;
+            /**
+             * Account
+             * @description Full account, phone or wallet address, to pay again.
+             */
+            account: string;
+            /**
+             * Details
+             * @description Rail extras saved with the route (SWIFT/BIC, routing number …). Never ID numbers.
+             */
+            details?: {
+                [key: string]: string;
+            };
         };
         /** RefundOut */
         RefundOut: {
@@ -13988,6 +14042,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    get_recipient_api_v1_recipients__recipient_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientDetailOut_"];
                 };
             };
             /** @description Request cannot be fulfilled. */
