@@ -417,7 +417,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
 import BankDetailsOffer from "@/features/deposit/BankDetailsOffer";
-import { linkAccounts } from "@/lib/services/paymentLinks";
+import { linkAccountChoices } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
@@ -6624,7 +6624,7 @@ export default function DashboardApp(props: Props = {}) {
       return {
         key: fiatAccountKey(stub),
         label: view.name,
-        rail: fiatRailForCurrency(view.currency),
+        rail: fiatRailLabel(view.currency),
         flagUrl: view.iso ? flagUrl(view.iso) : null,
         sections,
         ready: sections.some((section) => section.rows.some((r) => GET_PAID_BANK_ID_RE.test(r.label))),
@@ -7431,7 +7431,7 @@ export default function DashboardApp(props: Props = {}) {
 <div data-screen-label="Payment links">
 {kybApproved ? (
 <PaymentLinksScreen
-  accounts={linkAccounts(depositAccountsList)}
+  accounts={linkAccountChoices(depositAccountsList, stablecoinAccountsList)}
   accountsStatus={
     bootstrapReady || depositAccountsQuery.isSuccess
       ? "ready"

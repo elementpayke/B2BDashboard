@@ -5,7 +5,7 @@
  * calls the same-origin /api/pay BFF routes, which sign the payer's IP.
  */
 import { mboka, type MbokaSchema } from "@/lib/api/mboka";
-import { fiatAccountLabel } from "@/lib/services/depositAccounts";
+import { currencyIso, fiatAccountLabel } from "@/lib/services/depositAccounts";
 
 export type PaymentLink = MbokaSchema<"PaymentLinkOut">;
 export type PaymentLinkDetail = MbokaSchema<"PaymentLinkDetailOut">;
@@ -37,7 +37,19 @@ export function linkLimits(currency: string | null | undefined): { min: string; 
   return LIMITS[String(currency || "").trim().toUpperCase()] ?? null;
 }
 
-export type LinkAccount = { entityId: string; accountId: string; currency: string; label: string };
+export type LinkAccount = {
+  entityId: string;
+  accountId: string;
+  currency: string;
+  label: string;
+  /** Ready CAD/EUR/GBP can receive a link. Missing means eligible (legacy callers). */
+  eligible?: boolean;
+  /** Why the account is listed but not pickable. */
+  reason?: string | null;
+  network?: string | null;
+  /** Flag image for fiat; null for stablecoins and currencies with no flag. */
+  flagUrl?: string | null;
+};
 
 type FiatLike = {
   id?: string | null;
@@ -47,15 +59,72 @@ type FiatLike = {
   display_name?: string | null;
 };
 
+type StableLike = {
+  id?: string | null;
+  entityId?: string | null;
+  currency?: string | null;
+  status?: string | null;
+  network?: string | null;
+  displayName?: string | null;
+};
+
+export function isLinkReceivingAccount(account: Pick<LinkAccount, "currency" | "eligible">): boolean {
+  if (account.eligible === false) return false;
+  return Boolean(linkLimits(account.currency));
+}
+
+function flagUrlFor(currency: string): string | null {
+  const iso = currencyIso(currency);
+  return iso ? `https://flagcdn.com/w40/${iso}.png` : null;
+}
+
+function linkChoiceReason(currency: string, ready: boolean): string | null {
+  if (!linkLimits(currency)) return "Payment links take CAD, EUR or GBP";
+  if (!ready) return `This ${currency} account isn't ready to receive yet`;
+  return null;
+}
+
 export function linkAccounts(fiats: FiatLike[]): LinkAccount[] {
-  const out: LinkAccount[] = [];
+  return linkAccountChoices(fiats).filter((a) => a.eligible);
+}
+
+/** Every owned account for the create picker: eligible CAD/EUR/GBP first. */
+export function linkAccountChoices(fiats: FiatLike[], stables: StableLike[] = []): LinkAccount[] {
+  const eligible: LinkAccount[] = [];
+  const rest: LinkAccount[] = [];
   for (const a of fiats) {
     const currency = String(a.currency || "").trim().toUpperCase();
-    if (!a.id || !a.entity_id || !linkLimits(currency)) continue;
-    if (!READY.has(String(a.status || "").trim().toLowerCase())) continue;
-    out.push({ entityId: a.entity_id, accountId: a.id, currency, label: fiatAccountLabel(a) });
+    if (!a.id || !a.entity_id || !currency) continue;
+    const ready = READY.has(String(a.status || "").trim().toLowerCase());
+    const reason = linkChoiceReason(currency, ready);
+    const row: LinkAccount = {
+      entityId: a.entity_id,
+      accountId: a.id,
+      currency,
+      label: fiatAccountLabel(a),
+      eligible: reason === null,
+      reason,
+      flagUrl: flagUrlFor(currency),
+    };
+    (row.eligible ? eligible : rest).push(row);
   }
-  return out;
+  for (const a of stables) {
+    const currency = String(a.currency || "").trim().toUpperCase();
+    if (!a.id || !a.entityId || !currency) continue;
+    const network = (a.network || "").trim() || null;
+    const name = (a.displayName || "").trim();
+    rest.push({
+      entityId: a.entityId,
+      accountId: a.id,
+      currency,
+      label: name || (network ? `${currency} · ${network}` : currency),
+      eligible: false,
+      reason: "Payment links take CAD, EUR or GBP",
+      network,
+      flagUrl: null,
+    });
+  }
+  return [...eligible, ...rest];
 }
 
 /** "1,250.5" → "1250.50"; null when it isn't a plain amount with at most 2 decimals. */
