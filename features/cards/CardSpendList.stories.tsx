@@ -9,18 +9,22 @@ type Story = StoryObj<typeof meta>;
 const settled = { statusLabel: "Settled", statusColor: "var(--indigo-text)", statusSoft: "var(--indigo-tint)" };
 const failed = { statusLabel: "Failed", statusColor: "var(--red)", statusSoft: "var(--red-tint)" };
 
-// Inline SVG marks so the story renders offline (real rows use the brand CDN).
-const mark = (bg: string, fg: string, letter: string) =>
-  `data:image/svg+xml;utf8,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="9" fill="${bg}"/><text x="20" y="27" font-family="Arial" font-weight="700" font-size="18" text-anchor="middle" fill="${fg}">${letter}</text></svg>`,
-  )}`;
+// Real logos and categories from production's merchant_brands cache
+// (Context.dev / brand.dev CDN). Vercel isn't cached yet, so it shows the
+// fallback initial — exactly what the live list does today.
+const LOGO = {
+  digitalocean: "https://media.brand.dev/a3dcb90f-ad20-4c3a-aab9-2d41620faa41.svg",
+  cursor: "https://media.brand.dev/b7fa8f6d-ad44-4181-af21-8807bf6f1f03.svg",
+  openai: "https://media.brand.dev/e0f040d0-7e9a-4d61-9a63-9aa2b0241b87.svg",
+  x: "https://media.brand.dev/1211fcef-752f-4f4c-bbad-700f143a8c99.png",
+};
 
 const items: CardSpendItem[] = [
   {
     id: "1",
     merchant: "DigitalOcean",
-    merchantLogoUrl: mark("#0080FF", "#fff", "DO"),
-    category: "Cloud hosting",
+    merchantLogoUrl: LOGO.digitalocean,
+    category: "Technology",
     meta: "Today · 01:04 PM",
     cardLast4: "···· 1204",
     amount: "-$83.86",
@@ -29,16 +33,26 @@ const items: CardSpendItem[] = [
   {
     id: "2",
     merchant: "Cursor",
-    merchantLogoUrl: mark("#111", "#fff", "C"),
-    category: "Software",
+    merchantLogoUrl: LOGO.cursor,
+    category: "Technology",
     meta: "Today · 09:14 AM",
     cardLast4: "···· 4559",
     amount: "-$62.46",
     ...settled,
   },
   {
-    // Not enriched yet: clean name from the descriptor, its own initial.
     id: "3",
+    merchant: "OpenAI",
+    merchantLogoUrl: LOGO.openai,
+    category: "Technology",
+    meta: "Yesterday · 11:02 AM",
+    cardLast4: "···· 4559",
+    amount: "-$20.00",
+    ...settled,
+  },
+  {
+    // Not enriched yet: clean name from the descriptor, its own initial.
+    id: "4",
     merchant: merchantDisplayName("Payment to VERCEL INC. for 78.85 USD") ?? "",
     meta: "Yesterday · 09:15 PM",
     cardLast4: "···· 1204",
@@ -46,11 +60,13 @@ const items: CardSpendItem[] = [
     ...failed,
   },
   {
-    id: "4",
-    merchant: merchantDisplayName("ADDITIONAL CHARGE | Payment to X CORP. PAID FEATURES for 4.98 USD") ?? "",
+    id: "5",
+    merchant: "X",
+    merchantLogoUrl: LOGO.x,
+    category: "News & Media",
     meta: "Dec 10 · 03:08 PM",
     cardLast4: "···· 4559",
-    amount: "-$0.01",
+    amount: "-$4.98",
     ...settled,
   },
 ];
