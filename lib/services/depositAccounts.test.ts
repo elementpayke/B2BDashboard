@@ -7,6 +7,7 @@ import {
   buildDepositAccountDetailSections,
   currencyIso,
   currencyLabel,
+  fiatRailLabel,
   describeDepositAccountStatus,
   formatBankAddress,
   isCurrencySupported,
@@ -138,14 +139,34 @@ describe("currencyOptionsFor", () => {
     expect(currencyOptionsFor(["USD", "EUR"])).toEqual(CURRENCY_OPTIONS);
   });
 
-  it("appends a backend-declared currency with no local display metadata, using the raw code", async () => {
+  it("names a backend-declared currency with no local display metadata by its ISO name (L-10)", async () => {
     const { currencyOptionsFor } = await import("./depositAccounts");
-    const options = currencyOptionsFor(["USD", "EUR", "PHP"]);
+    const options = currencyOptionsFor(["USD", "EUR", "PHP", "UGX"]);
     expect(options.find((o) => o.code === "PHP")).toEqual({
       code: "PHP",
-      label: "PHP",
+      label: "Philippine Peso",
       iso: null,
     });
+    expect(options.find((o) => o.code === "UGX")?.label).toBe("Ugandan Shilling");
+  });
+
+  it("falls back to the raw code when the currency has no ISO name", async () => {
+    const { currencyOptionsFor } = await import("./depositAccounts");
+    const options = currencyOptionsFor(["USD", "ZZZ"]);
+    expect(options.find((o) => o.code === "ZZZ")).toEqual({ code: "ZZZ", label: "ZZZ", iso: null });
+  });
+});
+
+describe("fiatRailLabel", () => {
+  it("labels USD by its US rails, not IBAN (M-05)", () => {
+    expect(fiatRailLabel("USD")).toBe("ACH · Wire · SWIFT");
+    expect(fiatRailLabel("usd")).toBe("ACH · Wire · SWIFT");
+  });
+
+  it("keeps the other currencies' rails", () => {
+    expect(fiatRailLabel("EUR")).toBe("IBAN · SEPA");
+    expect(fiatRailLabel("KES")).toBe("Mobile money");
+    expect(fiatRailLabel("CAD")).toBe("Bank transfer");
   });
 });
 
@@ -160,6 +181,7 @@ describe("currencyIso / currencyLabel", () => {
     expect(currencyIso("ZZZ")).toBeNull();
     expect(currencyIso(null)).toBeNull();
     expect(currencyLabel("ZZZ")).toBe("ZZZ");
+    expect(currencyLabel("ugx")).toBe("Ugandan Shilling");
     expect(currencyLabel(undefined)).toBe("—");
   });
 });
