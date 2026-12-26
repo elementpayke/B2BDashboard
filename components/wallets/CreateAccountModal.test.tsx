@@ -168,3 +168,101 @@ describe("CreateAccountModal — monthly maintenance fee disclosure", () => {
     expect(screen.queryByText(/maintenance fee/i)).toBeNull();
   });
 });
+
+describe("CreateAccountModal — several accounts in one currency", () => {
+  const held = {
+    occupiedCurrencies: ["USD"],
+    currencyAccountCounts: { USD: 1 },
+    accountNamesByCurrency: { USD: ["Main"] },
+  };
+
+  it("keeps a held currency selectable when the provider allows more", () => {
+    render(<CreateAccountModal {...baseProps({ ...held, maxAccountsPerCurrency: 5 })} />);
+
+    const usd = screen.getByRole("option", { name: /US Dollar \(USD\)/ }) as HTMLOptionElement;
+    expect(usd.disabled).toBe(false);
+    expect(usd.textContent).toContain("1 open");
+    expect(usd.textContent).not.toContain("already open");
+    expect(screen.getByText(/up to 5 accounts in the same currency/i)).toBeInTheDocument();
+    expect(screen.queryByText(/one per currency/i)).not.toBeInTheDocument();
+  });
+
+  it("still blocks a held currency for a one-per-currency provider", () => {
+    render(<CreateAccountModal {...baseProps({ ...held, maxAccountsPerCurrency: 1 })} />);
+
+    const usd = screen.getByRole("option", { name: /US Dollar \(USD\)/ }) as HTMLOptionElement;
+    expect(usd.disabled).toBe(true);
+    expect(usd.textContent).toContain("already open");
+    expect(screen.getByText(/one per currency/i)).toBeInTheDocument();
+  });
+
+  it("treats a missing limit as one per currency", () => {
+    render(<CreateAccountModal {...baseProps({ occupiedCurrencies: ["USD"] })} />);
+    const usd = screen.getByRole("option", { name: /US Dollar \(USD\)/ }) as HTMLOptionElement;
+    expect(usd.disabled).toBe(true);
+  });
+
+  it("blocks a currency once it reaches the provider limit", () => {
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          occupiedCurrencies: ["USD"],
+          currencyAccountCounts: { USD: 2 },
+          maxAccountsPerCurrency: 2,
+        })}
+      />,
+    );
+    const usd = screen.getByRole("option", { name: /US Dollar \(USD\)/ }) as HTMLOptionElement;
+    expect(usd.disabled).toBe(true);
+    expect(usd.textContent).toContain("limit of 2 reached");
+  });
+
+  it("lets a second USD account through with its own name", () => {
+    const submitCreateAccount = vi.fn();
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          ...held,
+          maxAccountsPerCurrency: 5,
+          createAccountCurrency: "USD",
+          createAccountName: "Payroll",
+          submitCreateAccount,
+        })}
+      />,
+    );
+    const create = screen.getByRole("button", { name: "Create account" });
+    expect(create).not.toBeDisabled();
+    fireEvent.click(create);
+    expect(submitCreateAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a name another account in that currency already uses", () => {
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          ...held,
+          maxAccountsPerCurrency: 5,
+          createAccountCurrency: "USD",
+          createAccountName: "  main ",
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+    expect(screen.getByRole("alert").textContent).toMatch(/already have a USD account called/);
+  });
+
+  it("allows the same name in a different currency", () => {
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          ...held,
+          maxAccountsPerCurrency: 5,
+          createAccountCurrency: "EUR",
+          createAccountName: "Main",
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Create account" })).not.toBeDisabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

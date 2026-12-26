@@ -62,6 +62,8 @@ export type BootstrapEligibility = {
   /** Mirrors `GET /v1/iban/accounts/eligibility`'s field of the same name —
    * absent on today's backend. See `supportedCurrenciesFromEligibility`. */
   supported_accounts?: SupportedAccountDescriptor[];
+  /** Provider's limit on open accounts per currency; absent means one. */
+  max_accounts_per_currency?: number | null;
 };
 
 export type BootstrapOut = {
@@ -202,6 +204,7 @@ export function mapBootstrap(raw: BootstrapOut): DashboardBootstrap {
       eligible: Boolean(raw.eligibility?.eligible),
       verification_status: String(raw.eligibility?.verification_status || "pending"),
       supported_accounts: raw.eligibility?.supported_accounts,
+      max_accounts_per_currency: raw.eligibility?.max_accounts_per_currency,
     },
     primaryEntityId: raw.eligibility?.primary_entity_id ?? null,
     treasuryWallet: raw.treasury?.wallet_address ?? null,

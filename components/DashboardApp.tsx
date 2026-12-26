@@ -87,6 +87,14 @@ import {
   currencyIso,
   currencyLabel,
   occupiedFiatCurrencyCodes,
+  fiatAccountCounts,
+  fiatAccountKey,
+  fiatAccountLabel,
+  fiatAccountNamesByCurrency,
+  findFiatAccountByKey,
+  fullFiatCurrencyCodes,
+  isFiatAccountNameTaken,
+  maxAccountsPerCurrency,
   SUPPORTED_IBAN_CURRENCIES,
   supportedCurrenciesFromEligibility,
   allSupportedStablecoinSlots,
@@ -1070,6 +1078,10 @@ export default function DashboardApp(props: Props = {}) {
   // falls back to the static constant until then, same source on both the
   // bootstrap-happy-path and the eligibility-fallback path.
   const supportedFiatCurrencies = supportedCurrenciesFromEligibility(
+    bootstrapReady ? bootstrapQuery.data?.eligibility : depositEligibilityQuery.data,
+  );
+  // The banking provider's limit on accounts per currency (1 until it says more).
+  const maxFiatAccountsPerCurrency = maxAccountsPerCurrency(
     bootstrapReady ? bootstrapQuery.data?.eligibility : depositEligibilityQuery.data,
   );
   // Full descriptors (same source) — lets Create Account look up a
@@ -2632,15 +2644,10 @@ export default function DashboardApp(props: Props = {}) {
     // are disabled once bootstrap succeeds.
     const fiatList = fundingDepositAccounts;
     const stableList = resolvedStablecoinAccounts;
-    const currencyKey = fiat
-      ? fiat.currency.toUpperCase()
-      : state.selectedAcctKind === "fiat" && state.selectedAcctKey.startsWith("fiat:")
-        ? state.selectedAcctKey.slice("fiat:".length)
-        : "";
     const selectedFiat = fiat
       ? fiatList.find((a) => String(a.id) === fiat.id) ?? null
       : state.selectedAcctKind === "fiat"
-        ? fiatList.find((a) => a.currency.toUpperCase() === currencyKey) ?? null
+        ? findFiatAccountByKey(fiatList, state.selectedAcctKey)
         : null;
     const selectedStablecoin =
       !fiat && state.selectedAcctKind === "stablecoin" && state.selectedAcctKey.startsWith("stablecoin:")
@@ -2665,7 +2672,7 @@ export default function DashboardApp(props: Props = {}) {
       null;
     const intent = resolveAfricanFundOpenIntent({
       selectedKind: fiat ? "fiat" : state.selectedAcctKind,
-      selectedFiatCurrency: selectedFiat?.currency || currencyKey || "EUR",
+      selectedFiatCurrency: selectedFiat?.currency || fiat?.currency.toUpperCase() || "EUR",
       selectedStablecoin: selectedStablecoin
         ? {
             id: selectedStablecoin.id,
@@ -3714,10 +3721,15 @@ export default function DashboardApp(props: Props = {}) {
     preferredCurrency?: string,
   ) => () => {
     const slots = occupiedStablecoinSlots(resolvedStablecoinAccounts);
-    const fiatOccupied = occupiedFiatCurrencyCodes(
-      bootstrapReady
-        ? (bootstrapQuery.data?.fiatAccounts ?? [])
-        : (depositAccountsQuery.data?.accounts ?? []),
+    // A currency is unavailable once it holds the provider's limit, not as
+    // soon as it holds one account.
+    const fiatFull = fullFiatCurrencyCodes(
+      listedDepositAccounts(
+        bootstrapReady
+          ? (bootstrapQuery.data?.fiatAccounts ?? [])
+          : (depositAccountsQuery.data?.accounts ?? []),
+      ),
+      maxFiatAccountsPerCurrency,
     );
     if (kind === "stablecoin") {
       const preferredAsset = (preferredCurrency || "USDC").trim().toUpperCase() || "USDC";
@@ -3755,7 +3767,7 @@ export default function DashboardApp(props: Props = {}) {
       return;
     }
     const availableFiat = supportedFiatCurrencies.filter(
-      (code) => !fiatOccupied.has(code),
+      (code) => !fiatFull.has(code),
     );
     setState({
       modal: "createAccount",
@@ -3767,7 +3779,7 @@ export default function DashboardApp(props: Props = {}) {
       createAccountNetwork: "",
       createAccountError:
         availableFiat.length === 0
-          ? "You already have fiat accounts for USD and EUR."
+          ? "You already have the maximum number of accounts in every supported currency."
           : "",
     });
   };
@@ -4392,12 +4404,30 @@ export default function DashboardApp(props: Props = {}) {
     if (!state.createAccountCurrency) {
       return setState({ createAccountError: "Choose a currency." });
     }
-    const occupiedFiat = occupiedFiatCurrencyCodes(
-      depositAccountsQuery.data?.accounts ?? [],
+    const createCurrency = state.createAccountCurrency.trim().toUpperCase();
+    const openFiat = listedDepositAccounts(
+      bootstrapReady
+        ? (bootstrapQuery.data?.fiatAccounts ?? [])
+        : (depositAccountsQuery.data?.accounts ?? []),
     );
-    if (occupiedFiat.has(state.createAccountCurrency.trim().toUpperCase())) {
+    const heldInCurrency = fiatAccountCounts(openFiat)[createCurrency] ?? 0;
+    if (heldInCurrency >= maxFiatAccountsPerCurrency) {
       return setState({
-        createAccountError: `You already have a ${state.createAccountCurrency.toUpperCase()} account.`,
+        createAccountError:
+          maxFiatAccountsPerCurrency > 1
+            ? `You already have the maximum of ${maxFiatAccountsPerCurrency} ${createCurrency} accounts.`
+            : `You already have a ${createCurrency} account.`,
+      });
+    }
+    if (
+      isFiatAccountNameTaken(
+        fiatAccountNamesByCurrency(openFiat),
+        createCurrency,
+        state.createAccountName,
+      )
+    ) {
+      return setState({
+        createAccountError: `You already have a ${createCurrency} account called "${state.createAccountName.trim()}". Choose a different name.`,
       });
     }
     setState({ createAccountSaving: true, createAccountError: "" });
@@ -4406,6 +4436,8 @@ export default function DashboardApp(props: Props = {}) {
         {
           currency: state.createAccountCurrency,
           accountName: state.createAccountName.trim(),
+          // Already held: ask for another account rather than the existing one.
+          additional: heldInCurrency > 0,
         },
         supportedFiatCurrencies,
       );
@@ -4449,16 +4481,15 @@ export default function DashboardApp(props: Props = {}) {
     if (state.modal !== "acctDetail") return;
     if (state.selectedAcctKind !== "fiat") return;
     if (!state.selectedAcctKey.startsWith("fiat:")) return;
-    const currency = state.selectedAcctKey.slice("fiat:".length).trim();
-    if (!currency) return;
-    const stub =
-      (bootstrapQuery.data?.fiatAccounts ?? []).find(
-        (row) => (row.currency || "").trim().toUpperCase() === currency.toUpperCase(),
-      ) ?? null;
-    const overlay =
-      (depositAccountsQuery.data?.accounts ?? []).find(
-        (row) => (row.currency || "").trim().toUpperCase() === currency.toUpperCase(),
-      ) ?? null;
+    // Resolve both copies of the *same* account: a currency can hold several.
+    const stub = findFiatAccountByKey(
+      bootstrapQuery.data?.fiatAccounts ?? [],
+      state.selectedAcctKey,
+    );
+    const overlayRows = depositAccountsQuery.data?.accounts ?? [];
+    const overlay = stub?.id
+      ? overlayRows.find((row) => String(row.id ?? "") === String(stub.id)) ?? null
+      : findFiatAccountByKey(overlayRows, state.selectedAcctKey);
     const account = mergeDepositAccount(stub, overlay);
     if (!account || !needsDepositInstructionsSync(account)) return;
     const id = String(account.id ?? "").trim();
@@ -4797,22 +4828,27 @@ export default function DashboardApp(props: Props = {}) {
         ? (bootstrapQuery.data?.stablecoinAccounts ?? [])
         : (stablecoinAccountsQuery.data ?? []),
     );
-    const occupiedFiatCodes = occupiedFiatCurrencyCodes(depositAccountsList);
+    const fullFiatCodes = fullFiatCurrencyCodes(depositAccountsList, maxFiatAccountsPerCurrency);
     const occupiedStablecoinSlotKeys = occupiedStablecoinSlots(stablecoinAccountsList);
-    const selectedFiatCurrency =
-      s.selectedAcctKind === "fiat" && s.selectedAcctKey.startsWith("fiat:")
-        ? s.selectedAcctKey.slice("fiat:".length)
+    // By account id (legacy `fiat:USD` keys resolve to the first USD account),
+    // and the overlay must be the same account, not just the same currency.
+    const selectedFiatStub =
+      s.selectedAcctKind === "fiat"
+        ? findFiatAccountByKey(depositAccountsList, s.selectedAcctKey)
         : null;
-    const selectedDepositAccount = selectedFiatCurrency
-      ? mergeDepositAccount(
-          depositAccountsList.find(
-            (a) => a.currency.toUpperCase() === selectedFiatCurrency,
-          ) ?? null,
-          (depositAccountsQuery.data?.accounts ?? []).find(
-            (a) => a.currency.toUpperCase() === selectedFiatCurrency,
-          ) ?? null,
-        )
-      : null;
+    const selectedFiatOverlayRows = depositAccountsQuery.data?.accounts ?? [];
+    const selectedFiatOverlay =
+      s.selectedAcctKind !== "fiat"
+        ? null
+        : selectedFiatStub?.id
+          ? selectedFiatOverlayRows.find(
+              (a) => String(a.id ?? "") === String(selectedFiatStub.id),
+            ) ?? null
+          : findFiatAccountByKey(selectedFiatOverlayRows, s.selectedAcctKey);
+    const selectedDepositAccount =
+      selectedFiatStub || selectedFiatOverlay
+        ? mergeDepositAccount(selectedFiatStub, selectedFiatOverlay)
+        : null;
     const selectedStablecoinAccount =
       s.selectedAcctKind === "stablecoin" && s.selectedAcctKey.startsWith("stablecoin:")
         ? stablecoinAccountsList.find(
@@ -5149,7 +5185,7 @@ export default function DashboardApp(props: Props = {}) {
   const fiatAccountCards = depositAccountsList.map((a) => {
     const view = mapDepositAccountToCardView(a);
     const [statusColor, statusSoft] = depositStatusColors(view.status);
-    const key = `fiat:${view.currency.toUpperCase()}`;
+    const key = fiatAccountKey(a);
     return {
       key,
       currency: view.currency,
@@ -6812,7 +6848,7 @@ export default function DashboardApp(props: Props = {}) {
     (slot) => !occupiedStablecoinSlotKeys.has(`${slot.currency}:${slot.network}`),
   )}
   canCreateBank={supportedFiatCurrencies.some(
-    (code) => !occupiedFiatCodes.has(code),
+    (code) => !fullFiatCodes.has(code),
   )}
   accounts={accounts}
   createAccountNotice={s.createAccountNotice}
@@ -7569,7 +7605,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
           .filter((account) => account.status === "active" && account.id)
           .map((account) => ({
             value: `fiat:${account.id}`,
-            label: `${account.currency} account · convert to a stablecoin wallet to pay mobile money`,
+            label: `${fiatAccountLabel(account)} · ${account.currency} · convert to a stablecoin wallet to pay mobile money`,
           })),
       ]}
   sendRefundWalletId={sendUnifiedCountry ? sendUnifiedSource?.account_id || "" : s.sendAccountId || ""}
@@ -7740,7 +7776,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
       return {
         id: String(a.id),
         entityId: String(a.entity_id),
-        label: `${a.currency} account`,
+        label: fiatAccountLabel(a),
         flagUrl: currencyIso(a.currency) ? `https://flagcdn.com/w80/${currencyIso(a.currency)}.png` : null,
         balanceText: Number.isFinite(n)
           ? `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${a.currency}`
@@ -7765,7 +7801,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
         currency: a.currency,
         currencyName: currencyLabel(a.currency),
         flagUrl: currencyIso(a.currency) ? `https://flagcdn.com/w80/${currencyIso(a.currency)}.png` : null,
-        label: `${a.currency} account`,
+        label: fiatAccountLabel(a),
         balanceText: Number.isFinite(n)
           ? `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${a.currency}`
           : null,
@@ -7808,7 +7844,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     if (!account) return;
     setState({
       selectedAcctKind: "fiat",
-      selectedAcctKey: `fiat:${account.currency.toUpperCase()}`,
+      selectedAcctKey: fiatAccountKey(account),
       modal: "fundPaymentRequest",
       openBankingReturn: { fiatId: id, locked: s.fundFiatLockedId === id },
     });
@@ -8220,6 +8256,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     currency: String(selectedDepositAccount.currency || acctDetail?.currency || ""),
     network: "",
     status: String(selectedDepositAccount.status || ""),
+    displayName: selectedDepositAccount.display_name ?? null,
   }}
   candidates={depositAccountsList.map((a) => ({
     id: String(a.id),
@@ -8228,6 +8265,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     currency: String(a.currency || ""),
     network: "",
     status: String(a.status || ""),
+    displayName: a.display_name ?? null,
   }))}
   onDone={() => {
     // The confirm already succeeded upstream; refresh before closing so
@@ -8543,6 +8581,9 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   createAccountSaving={s.createAccountSaving}
   occupiedSlots={[...occupiedStablecoinSlots(stablecoinAccountsList)]}
   occupiedCurrencies={[...occupiedFiatCurrencyCodes(depositAccountsList)]}
+  currencyAccountCounts={fiatAccountCounts(depositAccountsList)}
+  maxAccountsPerCurrency={maxFiatAccountsPerCurrency}
+  accountNamesByCurrency={fiatAccountNamesByCurrency(depositAccountsList)}
   supportedCurrencies={supportedFiatCurrencies}
   supportedAccounts={supportedAccountDescriptors}
   closeModal={closeModal}

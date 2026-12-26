@@ -166,7 +166,11 @@ export default function BookTransferModal({
       </p>
       <label className="ep-field">
         <span>From</span>
-        <input value={`${source.currency} · ${source.id}`} disabled readOnly />
+        <input
+          value={`${source.displayName?.trim() || source.currency} · ${source.id}`}
+          disabled
+          readOnly
+        />
       </label>
       <label className="ep-field">
         <span>To</span>
@@ -176,7 +180,7 @@ export default function BookTransferModal({
           ) : (
             sameCurrency.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.currency} · {a.id}
+                {a.displayName?.trim() || a.currency} · {a.id}
               </option>
             ))
           )}

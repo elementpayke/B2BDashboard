@@ -103,8 +103,130 @@ export function supportedCurrenciesFromEligibility(
 }
 
 /**
+ * How many open accounts a business may hold in one currency.
+ *
+ * The banking provider decides this, not the dashboard: the backend forwards it
+ * as `max_accounts_per_currency`. A backend that doesn't send it yet means one
+ * per currency, which every provider supports.
+ */
+export function maxAccountsPerCurrency(
+  eligibility: { max_accounts_per_currency?: number | null } | null | undefined,
+): number {
+  const raw = Number(eligibility?.max_accounts_per_currency);
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+}
+
+/**
+ * Open accounts per ISO currency. Counts distinct account ids, so the same
+ * account listed twice (it can arrive under two entity ids) counts once.
+ */
+export function fiatAccountCounts(
+  accounts: Array<{ id?: string | null; currency?: string | null }>,
+): Record<string, number> {
+  const seen = new Set<string>();
+  const counts: Record<string, number> = {};
+  for (const account of accounts) {
+    const code = (account.currency || "").trim().toUpperCase();
+    if (!code) continue;
+    const id = String(account.id ?? "").trim();
+    if (id) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    counts[code] = (counts[code] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** ISO currencies that already hold as many accounts as the provider allows. */
+export function fullFiatCurrencyCodes(
+  accounts: Array<{ id?: string | null; currency?: string | null }>,
+  max: number,
+): Set<string> {
+  const limit = Number.isInteger(max) && max >= 1 ? max : 1;
+  const full = new Set<string>();
+  for (const [code, count] of Object.entries(fiatAccountCounts(accounts))) {
+    if (count >= limit) full.add(code);
+  }
+  return full;
+}
+
+function sameAccountName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = (a || "").trim().replace(/\s+/g, " ").toLowerCase();
+  const right = (b || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return Boolean(left) && left === right;
+}
+
+/** Names already used by open accounts, per ISO currency. */
+export function fiatAccountNamesByCurrency(
+  accounts: Array<{ currency?: string | null; display_name?: string | null }>,
+): Record<string, string[]> {
+  const names: Record<string, string[]> = {};
+  for (const account of accounts) {
+    const code = (account.currency || "").trim().toUpperCase();
+    const name = (account.display_name || "").trim();
+    if (!code || !name) continue;
+    (names[code] ??= []).push(name);
+  }
+  return names;
+}
+
+/** True when an open account in this currency already carries this name. */
+export function isFiatAccountNameTaken(
+  namesByCurrency: Record<string, readonly string[]> | null | undefined,
+  currencyCode: string,
+  name: string,
+): boolean {
+  const code = currencyCode.trim().toUpperCase();
+  return (namesByCurrency?.[code] ?? []).some((taken) => sameAccountName(taken, name));
+}
+
+/**
+ * What to call a fiat account in a picker: the name the customer gave it,
+ * else "USD account".
+ */
+export function fiatAccountLabel(account: {
+  currency?: string | null;
+  display_name?: string | null;
+}): string {
+  const name = (account.display_name || "").trim();
+  if (name) return name;
+  const code = (account.currency || "").trim().toUpperCase();
+  return code ? `${code} account` : "Account";
+}
+
+/**
+ * Selection key for a fiat account. By account id, because a currency can hold
+ * several accounts; `fiat:USD` is still understood by `findFiatAccountByKey`.
+ */
+export function fiatAccountKey(account: {
+  id?: string | null;
+  currency?: string | null;
+}): string {
+  const id = String(account.id ?? "").trim();
+  return `fiat:${id || (account.currency || "").trim().toUpperCase()}`;
+}
+
+/**
+ * Resolve a `fiat:<account id>` key, or a legacy `fiat:<CURRENCY>` key, which
+ * means the first account in that currency.
+ */
+export function findFiatAccountByKey<T extends { id?: string | null; currency?: string | null }>(
+  accounts: readonly T[],
+  key: string | null | undefined,
+): T | null {
+  if (!key || !key.startsWith("fiat:")) return null;
+  const ref = key.slice("fiat:".length).trim();
+  if (!ref) return null;
+  return (
+    accounts.find((a) => String(a.id ?? "").trim() === ref) ??
+    accounts.find((a) => (a.currency || "").trim().toUpperCase() === ref.toUpperCase()) ??
+    null
+  );
+}
+
+/**
  * ISO currencies that already have a listed fiat deposit account.
- * Create is create-or-refresh upstream — UI should not look like a second issue.
  */
 export function occupiedFiatCurrencyCodes(
   accounts: Array<{ currency?: string | null }>,
@@ -408,6 +530,8 @@ export type DepositAccountEligibility = {
   verification_status: string;
   /** Live currency/rail list — see `SupportedAccountDescriptor`. */
   supported_accounts?: SupportedAccountDescriptor[];
+  /** Provider's limit on open accounts per currency — see `maxAccountsPerCurrency`. */
+  max_accounts_per_currency?: number | null;
 };
 
 const STATUS_LABELS: Record<DepositAccountStatus, string> = {
@@ -936,14 +1060,15 @@ export type CreateBankAccountInput = {
   /** Only sent when the chosen currency's descriptor declares a country —
    * most currencies map to exactly one country and don't need this. */
   countryCode?: string;
+  /**
+   * The business already holds this currency and wants another account.
+   * Without it the backend returns the account already held. Needs a name.
+   */
+  additional?: boolean;
 };
 
 /**
  * Build the create-account request body.
- *
- * Deliberately omits the account name: `DepositAccountCreateIn` has no such
- * field and Pydantic drops unknown keys, so sending it would look like it
- * saved while silently discarding it.
  *
  * `supportedCurrencies` defaults to the static USD/EUR constant; callers
  * with live eligibility data should pass the resolved list from
@@ -958,10 +1083,20 @@ export function buildCreateBankAccountPayload(
   if (!isCurrencySupported(currency, supportedCurrencies)) {
     throw new Error(`${currency} accounts aren't available yet.`);
   }
-  const body: { currency: string; wallet_address?: string; country_code?: string; account_name?: string } = {
+  const body: {
+    currency: string;
+    wallet_address?: string;
+    country_code?: string;
+    account_name?: string;
+    additional?: boolean;
+  } = {
     currency,
   };
   if (input.accountName?.trim()) body.account_name = input.accountName.trim();
+  if (input.additional) {
+    if (!body.account_name) throw new Error("Give the account a name.");
+    body.additional = true;
+  }
   if (input.walletAddress) body.wallet_address = input.walletAddress;
   if (input.countryCode) body.country_code = input.countryCode;
   return body;

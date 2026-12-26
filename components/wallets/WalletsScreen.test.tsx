@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import WalletsScreen, { type WalletsScreenProps } from "./WalletsScreen";
 import {
+  fullFiatCurrencyCodes,
   occupiedFiatCurrencyCodes,
   supportedCurrenciesFromEligibility,
 } from "@/lib/services/depositAccounts";
@@ -82,6 +83,26 @@ describe("WalletsScreen — Bank account gating with a backend-declared extra cu
     const bankItem = screen.getByRole("menuitem", { name: /bank account/i });
     expect(bankItem).toBeDisabled();
     expect(screen.getByText("All available currencies already open")).toBeInTheDocument();
+  });
+
+  it("keeps Bank account enabled while a held currency is under the provider limit", () => {
+    const supportedFiatCurrencies = supportedCurrenciesFromEligibility({
+      eligible: true,
+      verification_status: "approved",
+    });
+    const accounts = [
+      { id: "1", currency: "USD" },
+      { id: "2", currency: "EUR" },
+    ];
+    const atOne = fullFiatCurrencyCodes(accounts, 1);
+    const atFive = fullFiatCurrencyCodes(accounts, 5);
+
+    expect(supportedFiatCurrencies.some((code) => !atOne.has(code))).toBe(false);
+    const canCreateBank = supportedFiatCurrencies.some((code) => !atFive.has(code));
+    expect(canCreateBank).toBe(true);
+
+    render(<WalletsScreen {...baseProps({ canCreateBank })} />);
+    expect(screen.getByRole("menuitem", { name: /bank account/i })).not.toBeDisabled();
   });
 
   it("opens the create-account flow when Bank account is clicked and enabled", () => {
