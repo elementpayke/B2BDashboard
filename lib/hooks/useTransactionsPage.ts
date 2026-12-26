@@ -19,10 +19,11 @@ export const TRANSACTIONS_PAGE_SIZE = 10;
 
 export function useTransactionsPage(
   statusFilter: TransactionStatus | "all",
-  options?: { enabled?: boolean; refetchIntervalMs?: number | false },
+  options?: { enabled?: boolean; refetchIntervalMs?: number | false; query?: string },
 ) {
   const [offset, setOffset] = useState(0);
   const status = statusFilter === "all" ? undefined : statusFilter;
+  const search = options?.query?.trim() || undefined;
   const enabled = options?.enabled ?? true;
 
   // A stale offset from a previous filter's page 3 would silently show an
@@ -30,11 +31,12 @@ export function useTransactionsPage(
   // filters always goes back to page 1.
   useEffect(() => {
     setOffset(0);
-  }, [status]);
+  }, [status, search]);
 
   const query = useQuery({
-    queryKey: [QK.transactionsPage, status, offset],
-    queryFn: () => transactionsApi.listPage({ status, limit: TRANSACTIONS_PAGE_SIZE, offset }),
+    queryKey: [QK.transactionsPage, status, offset, search ?? ""],
+    queryFn: () =>
+      transactionsApi.listPage({ status, limit: TRANSACTIONS_PAGE_SIZE, offset, q: search }),
     placeholderData: keepPreviousData,
     enabled,
     // Poll only while the Transactions screen is mounted/active — Home no
