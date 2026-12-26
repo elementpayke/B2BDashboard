@@ -229,6 +229,62 @@ export async function resolveUsdFundingAccount(params: {
   return null;
 }
 
+/**
+ * Every active fiat USD account a card can be issued on. The first entry is
+ * the same account `resolveUsdFundingAccount` picks, so existing single-account
+ * behaviour is unchanged; any further USD accounts follow.
+ */
+export async function resolveUsdFundingAccounts(params: {
+  depositAccounts: DepositAccount[];
+  entities?: ProviderEntity[];
+}): Promise<UsdFundingAccount[]> {
+  const entities =
+    params.entities ??
+    (await entitiesApi.list().catch(() => [] as ProviderEntity[]));
+  const scanned = entities.filter((entity) => entity?.id);
+  // Scan every entity in parallel with the primary lookup — one slow entity
+  // must not hold up the Cards page.
+  const [primary, accountLists] = await Promise.all([
+    resolveUsdFundingAccount({ ...params, entities }),
+    Promise.all(scanned.map((entity) => entitiesApi.listAccounts(entity.id).catch(() => null))),
+  ]);
+  const out: UsdFundingAccount[] = primary ? [primary] : [];
+  // Keyed by account id alone: `GET /v1/entities` can list the same business
+  // under two ids (numeric and `pcus_…`), and only one pairing works for cards.
+  const seen = new Set(out.map((a) => a.accountId));
+  for (const [index, entity] of scanned.entries()) {
+    const raw = accountLists[index];
+    if (raw == null) continue;
+    for (const row of extractAccountRows(raw)) {
+      const account = normalizeFinancialAccount(row, entity.id);
+      if (!account) continue;
+      if (account.currency !== "USD") continue;
+      if (account.assetType.toLowerCase() === "stablecoin") continue;
+      if (!isReadyStatus(account.status)) continue;
+      if (seen.has(account.id)) continue;
+      seen.add(account.id);
+      const deposit = params.depositAccounts.find((d) => String(d.id) === account.id);
+      out.push({
+        entityId: String(entity.id),
+        accountId: account.id,
+        currency: "USD",
+        balanceLabel: formatAccountBalance(deposit?.balance ?? account.balance),
+        status: account.status,
+        accountMask: maskIban(deposit?.iban),
+      });
+    }
+  }
+  return out;
+}
+
+/** One-line label for the "Funded from" picker. */
+export function describeUsdFundingOption(funding: UsdFundingAccount): string {
+  const available =
+    funding.balanceLabel !== "—" ? `$${funding.balanceLabel} available` : "balance unavailable";
+  const name = funding.accountMask ? `USD ${funding.accountMask}` : `USD account #${funding.accountId}`;
+  return `${name} · ${available}`;
+}
+
 export function describeUsdFunding(funding: UsdFundingAccount | null): string {
   if (!funding) {
     return "Cards spend from your active USD deposit account balance.";
@@ -242,7 +298,29 @@ export function describeUsdFunding(funding: UsdFundingAccount | null): string {
 export function describeUsdFundingIssueNote(funding: UsdFundingAccount): string {
   const available =
     funding.balanceLabel !== "—" ? `$${funding.balanceLabel}` : "—";
-  return `Issues a virtual card on your active USD account. Spend comes from that balance (${available}) — not a separate card wallet.`;
+  return `Purchases are paid straight from this USD account (${available} available). There's no separate card balance to top up.`;
+}
+
+/** Copy for the card-type choice in the create modal. */
+export const CARD_TYPE_COPY = {
+  virtual: {
+    title: "Virtual card",
+    desc: "Reusable. Best for subscriptions, ads and other recurring bills. Works until you freeze it.",
+  },
+  disposable: {
+    title: "Disposable card",
+    desc: "Stops working after the expiry date you choose. Best for free trials and one-off purchases.",
+  },
+} as const;
+
+/** Name used when the person leaves "Card name" empty. */
+export function defaultCardName(type: "virtual" | "disposable"): string {
+  return type === "disposable" ? "Disposable card" : "Virtual card";
+}
+
+/** A card the provider never issued (no PAN, cannot spend) — safe to remove. */
+export function isCardRemovable(card: { status?: string | null }): boolean {
+  return (card.status || "").toLowerCase() === "failed";
 }
 
 export function newCardReference(label: string): string {
@@ -427,6 +505,18 @@ export const cardsApi = {
     return apiEnvelope(
       "GET",
       `/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/cards/${encodeURIComponent(cardId)}/credentials`,
+    );
+  },
+
+  /** Remove a card that failed to issue. The API rejects live cards. */
+  remove(entityId: string, accountId: string, cardId: string): Promise<{
+    id: string;
+    account_id: string;
+    status: string;
+  }> {
+    return apiEnvelope(
+      "DELETE",
+      `/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/cards/${encodeURIComponent(cardId)}`,
     );
   },
 
