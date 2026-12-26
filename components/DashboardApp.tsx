@@ -188,6 +188,7 @@ import {
   sourceConverts,
   walletAccountError,
   findWalletDestination,
+  isFinalSend,
   isQuoteExpired as isUnifiedQuoteExpired,
   moneyText as unifiedMoneyText,
   refundText as unifiedRefundText,
@@ -2484,6 +2485,18 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [key] });
     }
   };
+  // A unified send settles after confirm, so balances refresh again once its
+  // status is final (the order path does this in useOrderStatus). Once per send.
+  const refreshedUnifiedSendRef = useRef<string | null>(null);
+  const unifiedSendData = unifiedSendQuery.data;
+  useEffect(() => {
+    const id = unifiedSendData?.send_id;
+    if (!id || refreshedUnifiedSendRef.current === id || !isFinalSend(unifiedSendData)) return;
+    refreshedUnifiedSendRef.current = id;
+    refreshMoneyViews();
+    queryClient.invalidateQueries({ queryKey: [QK.sendOptions] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshMoneyViews is recreated each render; keyed on the send.
+  }, [unifiedSendData]);
 
   const closeModal = () => {
     // Escape reaches every open modal through this shared function — block
