@@ -100,16 +100,24 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
       description="Ask for a set amount. Your customer pays from their bank."
       hideClose={create.isPending}
       footer={
-        <>
-          <DialogClose asChild>
-            <Button variant="secondary" disabled={create.isPending}>
-              Cancel
+        // H-12: the error sits next to Create link, not below the fold under Note.
+        <div className="flex w-full flex-col gap-2">
+          {create.isError ? (
+            <Notice tone="danger" role="alert">
+              {create.error.message}
+            </Notice>
+          ) : null}
+          <div className="flex flex-col-reverse gap-2 desktop:flex-row desktop:justify-end">
+            <DialogClose asChild>
+              <Button variant="secondary" disabled={create.isPending}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button onClick={submit} loading={create.isPending} disabled={touched && !valid}>
+              Create link
             </Button>
-          </DialogClose>
-          <Button onClick={submit} loading={create.isPending} disabled={touched && !valid}>
-            Create link
-          </Button>
-        </>
+          </div>
+        </div>
       }
     >
       <form
@@ -184,7 +192,6 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
           </p>
         ) : null}
 
-        {create.isError ? <Notice tone="danger">{create.error.message}</Notice> : null}
       </form>
     </DialogContent>
   );

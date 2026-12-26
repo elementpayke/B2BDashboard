@@ -148,6 +148,22 @@ describe("PaymentLinksScreen", () => {
     expect(await within(dialog).findByText("This account can't take payments right now.")).toBeInTheDocument();
   });
 
+  it("shows the create error beside Create link, not under the form (H-12)", async () => {
+    api.list.mockResolvedValue([]);
+    api.create.mockRejectedValue(new Error("Request failed (404)"));
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("What it’s for"), { target: { value: "Rent" } });
+    fireEvent.change(within(dialog).getByLabelText("Amount (EUR)"), { target: { value: "100" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    const message = await within(dialog).findByText("Request failed (404)");
+    const footer = message.closest("footer");
+    expect(footer).not.toBeNull();
+    expect(within(footer as HTMLElement).getByRole("button", { name: "Create link" })).toBeInTheDocument();
+    expect(message.closest("form")).toBeNull();
+  });
+
   it("opens a link's payments and pauses it", async () => {
     const detail: PaymentLinkDetail = {
       ...LINK,
