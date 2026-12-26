@@ -455,3 +455,52 @@ describe("cardsApi.remove", () => {
     }
   });
 });
+
+
+describe("pending USD accounts that are already open", () => {
+  it("can fund cards once they carry their internal account number", () => {
+    expect(
+      isActiveUsdFundingAccount({
+        id: "59",
+        currency: "USD",
+        status: "pending",
+        internal_account_number: "8800112233",
+      }),
+    ).toBe(true);
+    expect(
+      isActiveUsdFundingAccount({ id: "59", currency: "USD", status: "pending" }),
+    ).toBe(false);
+    expect(
+      isActiveUsdFundingAccount({
+        id: "59",
+        currency: "EUR",
+        status: "pending",
+        internal_account_number: "8800112233",
+      }),
+    ).toBe(false);
+  });
+
+  it("are listed as funding accounts alongside active ones", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+      { id: "31", currency: "USD", asset_type: "fiat", status: "pending" },
+      {
+        id: "59",
+        currency: "USD",
+        asset_type: "fiat",
+        status: "pending",
+        internal_account_number: "8800112233",
+      },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [
+        { id: "22", currency: "USD", status: "active", entity_id: "e1" } as never,
+      ],
+      entities: [{ id: "e1" }] as never,
+    });
+
+    expect(accounts.map((a) => a.accountId)).toEqual(["22", "59"]);
+  });
+});

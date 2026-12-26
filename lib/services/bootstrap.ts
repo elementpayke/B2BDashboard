@@ -37,6 +37,7 @@ export type BootstrapAccount = {
   account_number?: string | null;
   bank_code?: string | null;
   reference?: string | null;
+  internal_account_number?: string | null;
   deposit_reference_required?: boolean | null;
   deposit_disclaimer?: string | null;
   domestic_deposit_only?: boolean | null;
@@ -108,6 +109,7 @@ function mapFiat(row: BootstrapAccount): DepositAccount {
     account_number: row.account_number ?? null,
     bank_code: row.bank_code ?? null,
     reference: row.reference ?? null,
+    internal_account_number: row.internal_account_number ?? null,
     deposit_reference_required:
       row.deposit_reference_required === true ? true : null,
     deposit_disclaimer: row.deposit_disclaimer ?? null,

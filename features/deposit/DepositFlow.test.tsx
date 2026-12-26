@@ -230,11 +230,11 @@ describe("DepositFlow — fiat accounts", () => {
     expect(onFiatOpenBanking).toHaveBeenCalledWith("eur-1");
   });
 
-  it("says the details aren't ready instead of showing an empty panel", () => {
+  it("says the account has no bank details instead of showing an empty panel", () => {
     renderFlow(baseProps({ fiatAccounts: [{ ...usdAccount, sections: [], disclaimer: null }] }));
     click(/USD account/);
     click(/Bank transfer/);
-    expect(screen.getByText(/details aren’t ready yet/)).toBeInTheDocument();
+    expect(screen.getByText(/has no bank details yet/)).toBeInTheDocument();
   });
 
   it("opens on the method step when Fund is pressed inside that account", () => {

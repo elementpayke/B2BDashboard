@@ -80,7 +80,7 @@ describe("AccountDetailScreen actions", () => {
     render(<AccountDetailScreen {...baseProps} onMove={onMove} />);
 
     fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Move between accounts/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Move or send to Mboka/ }));
     expect(onMove).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
@@ -95,5 +95,29 @@ describe("AccountDetailScreen actions", () => {
   it("hides Convert when the account can't convert", () => {
     render(<AccountDetailScreen {...baseProps} onConvert={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Convert" })).not.toBeInTheDocument();
+  });
+});
+
+describe("AccountDetailScreen disabled Send", () => {
+  it("explains a pending account instead of calling it closed", () => {
+    render(
+      <AccountDetailScreen
+        {...baseProps}
+        canSend={false}
+        sendDisabledReason="Sending out is available once the bank details are issued."
+      />,
+    );
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toBeDisabled();
+    expect(send.getAttribute("title")).toBe(
+      "Sending out is available once the bank details are issued.",
+    );
+  });
+
+  it("keeps the closed wording when no reason is given", () => {
+    render(<AccountDetailScreen {...baseProps} canSend={false} />);
+    expect(screen.getByRole("button", { name: "Send" }).getAttribute("title")).toBe(
+      "This account is closed",
+    );
   });
 });

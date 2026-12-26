@@ -387,6 +387,12 @@ export type DepositAccount = {
   display_name?: string | null;
   bank_address?: Record<string, unknown> | null;
   reference?: string | null;
+  /**
+   * The account's number inside the banking partner, shown as the Mboka
+   * number. It exists before any bank details: on a `pending` account it
+   * means transfers between own accounts and card funding already work.
+   */
+  internal_account_number?: string | null;
   destination_wallet?: string | null;
   destination_asset?: string | null;
   destination_network?: string | null;
@@ -535,6 +541,29 @@ export type DepositAccountEligibility = {
   max_accounts_per_currency?: number | null;
 };
 
+/**
+ * A pending account that already exists at the banking partner. It can move
+ * money between the business's own accounts and fund cards; only receiving
+ * from outside waits for the bank details.
+ */
+export function isPendingButUsable(
+  account: { status?: string | null; internal_account_number?: string | null } | null | undefined,
+): boolean {
+  if (!account) return false;
+  return (
+    (account.status || "").trim().toLowerCase() === "pending" &&
+    Boolean((account.internal_account_number || "").trim())
+  );
+}
+
+/** Status wording for an account, aware of the pending-but-usable case. */
+export function describeDepositAccount(
+  account: Pick<DepositAccount, "status" | "internal_account_number">,
+): string {
+  if (isPendingButUsable(account)) return "Open — no bank details yet";
+  return describeDepositAccountStatus(account.status);
+}
+
 const STATUS_LABELS: Record<DepositAccountStatus, string> = {
   active: "Active",
   pending: "Pending — details being issued",
@@ -621,7 +650,7 @@ export function mapDepositAccountToCardView(account: DepositAccount): DepositAcc
     name: account.display_name?.trim() || currencyLabel(account.currency),
     iso: currencyIso(account.currency),
     status: account.status,
-    statusLabel: describeDepositAccountStatus(account.status),
+    statusLabel: describeDepositAccount(account),
     primaryDetail,
     secondaryDetail,
     balance,
@@ -687,7 +716,9 @@ export function buildDepositAccountDetailRows(account: DepositAccount): DepositA
   }
   const bankName = nonEmpty(account.bank_name);
   const holder = nonEmpty(account.account_holder_name);
-  const reference = nonEmpty(account.reference);
+  // The top-up reference and the internal account number are the same
+  // number; the latter is all a pending account has.
+  const reference = nonEmpty(account.reference) || nonEmpty(account.internal_account_number);
   const wallet = nonEmpty(account.destination_wallet);
   const bankAddress = formatBankAddress(account.bank_address);
   if (bankName) rows.push({ label: "Bank", value: bankName, copyValue: bankName });
@@ -1103,7 +1134,28 @@ export function buildCreateBankAccountPayload(
   return body;
 }
 
+/** Who a Mboka number belongs to, for confirming a transfer before it is sent. */
+export type TransferRecipient = {
+  /** Use as `destination_account_id` on the book-transfer preview. */
+  account_id: string;
+  currency: string;
+  holder_name: string;
+  /** True when the number is one of the caller's own accounts. */
+  is_own: boolean;
+};
+
 export const depositAccountsApi = {
+  /**
+   * Find the Mboka account a number belongs to, in one currency. A wrong,
+   * closed or other-currency number all come back as the same 404.
+   */
+  findRecipient: (mbokaNumber: string, currency: string) =>
+    apiEnvelope<TransferRecipient>(
+      "GET",
+      `/v1/iban/accounts/recipient?mboka_number=${encodeURIComponent(
+        mbokaNumber.replace(/\s+/g, ""),
+      )}&currency=${encodeURIComponent(currency.trim().toUpperCase())}`,
+    ),
   eligibility: () =>
     apiEnvelope<DepositAccountEligibility>(
       "GET",
@@ -1118,6 +1170,16 @@ export const depositAccountsApi = {
         "/v1/iban/accounts",
         buildCreateBankAccountPayload(input, supportedCurrencies),
       ),
+    ),
+  /**
+   * Generate the bank details of a pending account. The banking provider
+   * charges for this, so call it only from an explicit user action. Returns
+   * the account: `active` once the details exist, else still `pending`.
+   */
+  requestBankDetails: (accountId: string) =>
+    apiEnvelope<DepositAccount>(
+      "POST",
+      `/v1/iban/accounts/${encodeURIComponent(accountId)}/bank-details`,
     ),
   /**
    * On-demand sync: queries Nuvion live and reconciles Mboka's/the

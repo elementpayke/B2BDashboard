@@ -59,6 +59,13 @@ export type AccountDetailScreenProps = {
   fundDisabledReason?: string;
   /** Send is blocked once the wallet is closed. */
   canSend?: boolean;
+  /** Why Send is unavailable; defaults to the closed-account wording. */
+  sendDisabledReason?: string;
+  /**
+   * Shown inside the balance card, under the balance and actions, in place of
+   * the (still empty) balance-history shell. Used for the bank-details offer.
+   */
+  heroExtra?: React.ReactNode;
   /** Close is offered for stablecoin wallets (block or delete). */
   canClose?: boolean;
   closeDisabledReason?: string;
@@ -89,6 +96,8 @@ export default function AccountDetailScreen({
   canFund = true,
   fundDisabledReason,
   canSend = true,
+  sendDisabledReason,
+  heroExtra,
   canClose = false,
   closeDisabledReason,
   onBack,
@@ -161,7 +170,7 @@ export default function AccountDetailScreen({
               onClick={onSend}
               className="ep-acct-detail__action ep-acct-detail__action--primary"
               disabled={!canSend}
-              title={!canSend ? closedHint : undefined}
+              title={!canSend ? sendDisabledReason || closedHint : undefined}
             >
               <ActionIcon name="send" />
               <span className="ep-acct-detail__action-label">Send</span>
@@ -221,9 +230,9 @@ export default function AccountDetailScreen({
                         }}
                       >
                         <span className="ep-acct-detail__menu-copy">
-                          <span className="ep-acct-detail__menu-label">Move between accounts</span>
+                          <span className="ep-acct-detail__menu-label">Move or send to Mboka</span>
                           <span className="ep-acct-detail__menu-hint">
-                            Same-currency transfer to another of your accounts
+                            To one of your accounts, or another Mboka account by its number
                           </span>
                         </span>
                       </button>
@@ -255,6 +264,10 @@ export default function AccountDetailScreen({
           </div>
         </div>
 
+        {heroExtra ? (
+          <div className="ep-acct-detail__hero-extra">{heroExtra}</div>
+        ) : (
+          <>
         <div
           className="ep-acct-detail__ranges"
           role="tablist"
@@ -282,6 +295,8 @@ export default function AccountDetailScreen({
         <div className="ep-acct-detail__chart-empty" role="status">
           Balance history not yet available
         </div>
+          </>
+        )}
       </section>
 
       {summaryLines.length ? (

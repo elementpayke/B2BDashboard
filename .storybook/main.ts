@@ -9,6 +9,7 @@ const config: StorybookConfig = {
     "../components/ui/**/*.stories.@(ts|tsx)",
     "../components/patterns/**/*.stories.@(ts|tsx)",
     "../features/**/*.stories.@(ts|tsx)",
+    "../components/wallets/**/*.stories.@(ts|tsx)",
   ],
   addons: ["@storybook/addon-docs", "@storybook/addon-a11y", "@storybook/addon-mcp"],
   framework: { name: "@storybook/nextjs-vite", options: {} },

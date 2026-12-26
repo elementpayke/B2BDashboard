@@ -19,6 +19,11 @@ export type AccountDetailModalProps = {
     currency: string;
     name: string;
     status?: string;
+    /**
+     * A pending account that already exists at the banking partner (it has its
+     * Mboka number): it can move money now and only lacks bank details.
+     */
+    pendingUsable?: boolean;
     /** Legal / beneficiary account holder from the API — never a currency label. */
     beneficiary?: string | null;
     rows: AccountDetailRow[];
@@ -48,7 +53,12 @@ export type AccountDetailModalProps = {
    * call. Button is gated on `acctDetail.accountId` and `status === "active"`
    * so it never appears before both the account exists and this prop is wired.
    */
-  onRefreshAccount?: (accountId: string) => Promise<void>;
+  onRefreshAccount?: (accountId: string) => Promise<unknown>;
+  /**
+   * Generate the bank details of a pending account (an explicit, charged
+   * request to the banking provider). Refresh never does this.
+   */
+  onRequestBankDetails?: (accountId: string) => Promise<unknown>;
 };
 
 /** Display-only IBAN grouping — copy still uses the raw `copyValue`. */
@@ -237,20 +247,24 @@ export default function AccountDetailModal({
   copyField,
   openModalSwapFromAcct,
   onRefreshAccount,
+  onRequestBankDetails,
 }: AccountDetailModalProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
+  const [detailsRequested, setDetailsRequested] = useState(false);
   const [activeRail, setActiveRail] = useState<"domestic" | "international">("domestic");
 
   if (!acctDetail) return null;
 
   async function handleRefresh() {
     const accountId = acctDetail?.accountId;
-    if (!accountId || !onRefreshAccount || refreshing) return;
+    const act = acctDetail?.status === "pending" ? onRequestBankDetails : onRefreshAccount;
+    if (!accountId || !act || refreshing) return;
     setRefreshing(true);
     setRefreshError("");
     try {
-      await onRefreshAccount(accountId);
+      await act(accountId);
+      setDetailsRequested(true);
     } catch (err) {
       setRefreshError(err instanceof Error ? err.message : "Couldn't refresh this account.");
     } finally {
@@ -284,6 +298,7 @@ export default function AccountDetailModal({
   const mergeBankDetails = hasRailTabs && railIndices.bankDetails !== -1;
   const showLetter = acctDetail.showDownloadLetter === true && acctDetail.rows.length > 0;
   const isFund = intent === "fund";
+  const isPending = acctDetail.status === "pending";
   const depositUnavailable =
     acctDetail.status === "deposit_unavailable" || acctDetail.status === "unavailable";
 
@@ -405,18 +420,37 @@ export default function AccountDetailModal({
         })
       ) : (
         <div className="ep-wallets-detail__pending" role="status">
-          <div className="ep-wallets-detail__pending-title">Coordinates pending</div>
+          <div className="ep-wallets-detail__pending-title">No bank details yet</div>
           <div className="ep-wallets-detail__pending-body">
             {acctDetail.instructions ||
-              "Deposit coordinates are being provisioned for this account. You will be able to copy IBAN and bank details here once they are ready."}
+              "This account has no bank details yet. Generate them to get paid from a bank, locally or from abroad."}
           </div>
         </div>
       )}
 
+      {isPending && acctDetail.pendingUsable === true ? (
+        <div className="ep-wallets-detail__pending" role="status">
+          <div className="ep-wallets-detail__pending-title">No bank details yet</div>
+          <div className="ep-wallets-detail__pending-body">
+            This account is open. You can already send to and receive from Mboka accounts
+            {acctDetail.currency.trim().toUpperCase() === "USD" ? " and fund cards from it" : ""}.
+            Generate bank details to get paid from a bank, locally or from abroad.
+          </div>
+        </div>
+      ) : null}
+
+      {isPending && detailsRequested && !refreshError ? (
+        <p className="ep-wallets-detail__pending-body" role="status">
+          Requested. The bank details aren&rsquo;t ready yet. They&rsquo;ll show here once they are
+          issued.
+        </p>
+      ) : null}
+
       {(() => {
         const canDownloadLetter = showLetter && !depositUnavailable;
         const canRefresh = Boolean(
-          acctDetail.accountId && acctDetail.status === "active" && onRefreshAccount,
+          acctDetail.accountId &&
+            (isPending ? onRequestBankDetails : acctDetail.status === "active" && onRefreshAccount),
         );
         const letterButton = canDownloadLetter ? (
           <button
@@ -443,7 +477,13 @@ export default function AccountDetailModal({
             disabled={refreshing}
             className="ep-wallets-detail__letter"
           >
-            {refreshing ? "Refreshing…" : "Refresh details"}
+            {isPending
+              ? refreshing
+                ? "Generating…"
+                : "Generate bank details"
+              : refreshing
+                ? "Refreshing…"
+                : "Refresh details"}
           </button>
         ) : null;
 

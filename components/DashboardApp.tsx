@@ -87,6 +87,7 @@ import {
   currencyIso,
   currencyLabel,
   occupiedFiatCurrencyCodes,
+  isPendingButUsable,
   fiatAccountCounts,
   fiatAccountKey,
   fiatAccountLabel,
@@ -421,6 +422,7 @@ import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
+import BankDetailsOffer from "@/features/deposit/BankDetailsOffer";
 import { linkAccounts } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
@@ -4478,6 +4480,30 @@ export default function DashboardApp(props: Props = {}) {
       });
     }
   };
+  /** Explicit, charged request to the banking provider: never call this on load. */
+  const generateBankDetails = async (accountId: string): Promise<boolean> => {
+    const account = await depositAccountsApi.requestBankDetails(accountId);
+    queryClient.setQueryData<DashboardBootstrap | undefined>(
+      [QK.dashboardBootstrap],
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              fiatAccounts: applySyncedDepositAccount(prev.fiatAccounts, accountId, account),
+            }
+          : prev,
+    );
+    queryClient.setQueryData<DepositAccountListResult | undefined>(
+      [QK.depositAccounts],
+      (prev) =>
+        prev
+          ? { ...prev, accounts: applySyncedDepositAccount(prev.accounts, accountId, account) }
+          : prev,
+    );
+    queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
+    queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
+    return account.status === "active";
+  };
   const refreshDepositAccount = async (accountId: string) => {
     const synced = await depositAccountsApi.sync(accountId);
     await queryClient.cancelQueries({ queryKey: [QK.dashboardBootstrap] });
@@ -4499,6 +4525,7 @@ export default function DashboardApp(props: Props = {}) {
         accounts: applySyncedDepositAccount(prev?.accounts, accountId, synced),
       }),
     );
+    return synced.status === "active";
   };
   useEffect(() => {
     if (state.modal !== "acctDetail") return;
@@ -4992,8 +5019,10 @@ export default function DashboardApp(props: Props = {}) {
             deposit_disclaimer: resolveDepositDisclaimer(selectedDepositAccount),
             railLabel: fiatRailForCurrency(view.currency),
             showConvert: true,
-            showDownloadLetter: rows.length > 0,
+            // A pending account has no bank details to put in a letter yet.
+            showDownloadLetter: rows.length > 0 && view.status !== "pending",
             accountId: selectedDepositAccount.id ? String(selectedDepositAccount.id) : null,
+            pendingUsable: isPendingButUsable(selectedDepositAccount),
           };
         })()
       : selectedStablecoinAccount
@@ -5645,7 +5674,7 @@ export default function DashboardApp(props: Props = {}) {
   const teamConfirm = s.teamConfirm as null | { kind: "revoke" | "remove"; id: number; label: string };
   const teamConfirmBusy = !!s.teamConfirmBusy;
   const modalOpen = !!s.modal;
-  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
+  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move or send to Mboka", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
     support: "Help",
     mfaSetup: "Set up 2FA",
     invoiceDetail: "Invoice",
@@ -6937,24 +6966,46 @@ export default function DashboardApp(props: Props = {}) {
   recent={accountDetailRecent}
   canConvert={
     Boolean(acctDetail.showConvert) &&
-    (!selectedDepositAccount || selectedDepositAccount.status === "active")
+    (!selectedDepositAccount ||
+      selectedDepositAccount.status === "active" ||
+      isPendingButUsable(selectedDepositAccount))
   }
   canFund={
     selectedDepositAccount
-      ? selectedDepositAccount.status === "active" && !selectedFiatUnavailable
+      ? (selectedDepositAccount.status === "active" ||
+          isPendingButUsable(selectedDepositAccount)) &&
+        !selectedFiatUnavailable
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
   fundDisabledReason={
-    selectedDepositAccount && selectedDepositAccount.status === "pending"
-      ? "This account is pending until the bank details are issued."
+    selectedDepositAccount &&
+    selectedDepositAccount.status === "pending" &&
+    !isPendingButUsable(selectedDepositAccount)
+      ? "This account is still being opened."
       : selectedDepositAccount && selectedFiatUnavailable
         ? "Deposit rail unavailable for this account."
         : undefined
   }
   canSend={
     selectedDepositAccount
-      ? selectedDepositAccount.status === "active"
+      ? selectedDepositAccount.status === "active" || isPendingButUsable(selectedDepositAccount)
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
+  }
+  heroExtra={
+    selectedDepositAccount && selectedDepositAccount.status === "pending" && selectedDepositAccount.id ? (
+      <BankDetailsOffer
+        key={String(selectedDepositAccount.id)}
+        currency={selectedDepositAccount.currency}
+        mbokaNumber={selectedDepositAccount.internal_account_number}
+        onGenerate={() => generateBankDetails(String(selectedDepositAccount.id))}
+        onCheck={() => refreshDepositAccount(String(selectedDepositAccount.id))}
+      />
+    ) : undefined
+  }
+  sendDisabledReason={
+    selectedDepositAccount && selectedDepositAccount.status === "pending"
+      ? "This account is still being opened."
+      : undefined
   }
   canClose={
     selectedStablecoinAccount
@@ -8370,6 +8421,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   copiedField={s.copiedField}
   copyField={copyField}
   onRefreshAccount={refreshDepositAccount}
+  onRequestBankDetails={generateBankDetails}
 />
 </>) : null}
 

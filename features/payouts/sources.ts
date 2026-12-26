@@ -4,7 +4,7 @@
  * USDC on Stellar comes first and is the default when the user doesn't choose.
  */
 import { pickAvailableBalance } from "@/lib/services/balances";
-import { fiatAccountLabel } from "@/lib/services/depositAccounts";
+import { fiatAccountLabel, isPendingButUsable } from "@/lib/services/depositAccounts";
 
 export type FundingSource = {
   kind: "stablecoin" | "fiat";
@@ -32,6 +32,7 @@ type FiatLike = {
   currency?: string | null;
   status?: string | null;
   display_name?: string | null;
+  internal_account_number?: string | null;
   balance?: { available?: string | null; current?: string | null } | null;
 };
 
@@ -60,7 +61,8 @@ export function buildFundingSources(stablecoins: StableLike[], fiats: FiatLike[]
     });
   }
   for (const a of fiats) {
-    if (!a.id || !a.entity_id || !ready(a.status)) continue;
+    // A fiat account without bank details can still pay out from its balance.
+    if (!a.id || !a.entity_id || !(ready(a.status) || isPendingButUsable(a))) continue;
     const currency = (a.currency || "").toUpperCase();
     out.push({
       kind: "fiat",
