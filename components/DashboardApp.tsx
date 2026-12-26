@@ -6397,7 +6397,7 @@ export default function DashboardApp(props: Props = {}) {
       return {
         key: `fiat:${view.currency.toUpperCase()}`,
         label: view.name,
-        rail: fiatRailForCurrency(view.currency),
+        rail: fiatRailLabel(view.currency),
         flagUrl: view.iso ? flagUrl(view.iso) : null,
         sections,
         ready: sections.some((section) => section.rows.some((r) => GET_PAID_BANK_ID_RE.test(r.label))),
