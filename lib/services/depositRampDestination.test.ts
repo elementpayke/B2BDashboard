@@ -3,6 +3,7 @@ import type { FinancialAccount } from "./entities";
 import { buildDepositQuotePayload } from "./orders";
 import {
   coerceStablecoinNetworkKey,
+  depositReceiveCode,
   describeMissingOnRampDestination,
   pickFundableWalletForRail,
   resolveAfricanFundOpenIntent,
@@ -509,5 +510,21 @@ describe("pickFundableWalletForRail", () => {
         currency: "usdc",
       }),
     ).toBeNull();
+  });
+});
+
+describe("depositReceiveCode", () => {
+  it("offers USD (not the USDT intermediate) when funding a USD account (M-18)", () => {
+    expect(depositReceiveCode({ fiatTargetCurrency: "usd", stablecoinCurrency: "USDT", depositAsset: "usdt" })).toBe("USD");
+  });
+
+  it("uses the stablecoin wallet's coin when funding a wallet", () => {
+    expect(depositReceiveCode({ fiatTargetCurrency: null, stablecoinCurrency: "usdt", depositAsset: "usdc" })).toBe("USDT");
+    expect(depositReceiveCode({ depositAsset: "usdc" })).toBe("USDC");
+    expect(depositReceiveCode({})).toBe("USDC");
+  });
+
+  it("keeps the stablecoin code for EUR/GBP accounts, whose crypto amount is not EUR/GBP", () => {
+    expect(depositReceiveCode({ fiatTargetCurrency: "EUR", stablecoinCurrency: "USDT" })).toBe("USDT");
   });
 });

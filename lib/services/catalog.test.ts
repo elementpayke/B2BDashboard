@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   catalogApi,
+  isBankProvider,
   offRampCountriesFromCatalog,
   offRampProvidersForRail,
   onRampCountriesFromCatalog,
@@ -376,5 +377,113 @@ describe("offramp corridors merged with SWIFT rails", () => {
 
   it("does not list SWIFT-only countries until SWIFT rails are supported", () => {
     expect(offRampCountriesFromCatalog(merged).map((c) => c.iso)).not.toContain("us");
+  });
+});
+
+describe("Add money mobile money lists operators only (M-08)", () => {
+  const mixed: SupportedCatalogData = {
+    onramp: {
+      countries: {
+        KE: {
+          country_code: "KE",
+          country_name: "Kenya",
+          currency: "KES",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "M PESA", name: "M-Pesa", enabled: true, id: "mpesa" },
+                { code: "ABC", name: "African Banking Corporation", enabled: true, id: "abc" },
+                { code: "ABSA", name: "Absa Bank", enabled: true, id: "absa" },
+              ],
+            },
+            bank: {
+              enabled: true,
+              label: "Bank Transfer",
+              quote_type: "bank",
+              providers: [{ code: "ABSA", name: "Absa Bank", enabled: true, id: "absa-bank" }],
+            },
+          },
+        },
+        BW: {
+          country_code: "BW",
+          country_name: "Botswana",
+          currency: "BWP",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "ABSA", name: "ABSA", enabled: true, id: "bw-absa" },
+                { code: "ACCESS", name: "Access Bank", enabled: true, id: "bw-access" },
+              ],
+            },
+            bank: {
+              enabled: true,
+              label: "Bank Transfer",
+              quote_type: "bank",
+              providers: [{ code: "ACCESS", name: "Access Bank", enabled: true, id: "bw-access-bank" }],
+            },
+          },
+        },
+      },
+    },
+    offramp: {
+      countries: {
+        KE: {
+          country_code: "KE",
+          country_name: "Kenya",
+          currency: "KES",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "M PESA", name: "M-Pesa", enabled: true, id: "mpesa" },
+                { code: "ABSA", name: "Absa Bank", enabled: true, id: "absa" },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+
+  it("recognises banks by the word bank/banking or the Absa brand, not operators", () => {
+    expect(isBankProvider({ code: "ABC", name: "African Banking Corporation" })).toBe(true);
+    expect(isBankProvider({ code: "X", name: "Absa Bank" })).toBe(true);
+    expect(isBankProvider({ code: "ABSA", name: "ABSA" })).toBe(true);
+    expect(isBankProvider({ code: "ACCESS", name: "Access Bank" })).toBe(true);
+    for (const name of ["M-Pesa", "Mobile Wallet (M-PESA)", "Airtel Money", "MTN MoMo", "Orange Money", "TIGO", "Equitel"]) {
+      expect(isBankProvider({ code: name.toUpperCase(), name })).toBe(false);
+    }
+  });
+
+  it("drops banks from the onramp mobile money providers", () => {
+    expect(onRampProvidersForRail(mixed, "KE", "mobile", "KES")?.map((p) => p.name)).toEqual(["M-Pesa"]);
+    expect(onRampProvidersForRail(mixed, "BW", "mobile", "BWP")).toBeNull();
+  });
+
+  it("keeps banks on the bank rail", () => {
+    expect(onRampProvidersForRail(mixed, "KE", "bank", "KES")?.map((p) => p.name)).toEqual(["Absa Bank"]);
+  });
+
+  it("a country whose mobile money is only banks offers no mobile money rail", () => {
+    const corridors = onRampCountriesFromCatalog(mixed);
+    const ke = corridors.find((c) => c.iso === "ke");
+    const bw = corridors.find((c) => c.iso === "bw");
+    expect(ke?.rails.find((r) => r.type === "mobile")?.options).toEqual(["M-Pesa"]);
+    expect(bw?.rails.map((r) => r.type)).toEqual(["bank"]);
+  });
+
+  it("leaves the Send (offramp) catalog as it was", () => {
+    expect(offRampProvidersForRail(mixed, "KE", "mobile", "KES")?.map((p) => p.name)).toEqual(["M-Pesa", "Absa Bank"]);
   });
 });
