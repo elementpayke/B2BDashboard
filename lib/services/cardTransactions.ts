@@ -261,6 +261,35 @@ function normalizeList(raw: unknown): CardTransactionList {
   };
 }
 
+/**
+ * Merchant name from our card provider's descriptor sentence, for display when
+ * enrichment has no brand name yet. Mirrors Mboka's `strip_card_wrapper`.
+ *
+ *   "Payment to VERCEL INC. for 78.85 USD"                  -> "Vercel Inc."
+ *   "ADDITIONAL CHARGE | Payment to X CORP. PAID FEATURES …" -> "X Corp. Paid Features"
+ *   "Payment to DIGITALOCEAN.COM for 88.86 USD"             -> "digitalocean.com"
+ */
+export function merchantDisplayName(narration: string | null | undefined): string | null {
+  const original = String(narration ?? "").trim();
+  if (!original) return null;
+  let text = original;
+  if (text.includes("|")) text = text.replace(/^.*?\|\s*/, "");
+  text = text
+    .replace(/^\s*(?:reversible\s+)?(?:test\s+)?(?:payment|refund|charge|purchase)\s+(?:to|from|at)\s+/i, "")
+    .replace(/\s+for\s+[\d.,]+\s*[A-Za-z]{3}\s*$/i, "")
+    .trim();
+  if (!text) return null;
+  // A raw acquirer descriptor ("NETFLIX.COM 866-579-7172 CA") is what the
+  // cardholder sees on their statement: leave it exactly as it came.
+  if (text === original) return original;
+  // Shouting descriptors read better in title case; a bare domain stays a domain.
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(text)) return text.toLowerCase();
+  if (text !== text.toUpperCase()) return text;
+  return text
+    .toLowerCase()
+    .replace(/(^|[\s(/&-])([a-z])/g, (_, lead: string, ch: string) => lead + ch.toUpperCase());
+}
+
 export function mapCardTransactionToTransaction(txn: CardTransaction): Transaction {
   const status = mapCardTxnStatus(txn.status);
   const type = txn.type.toLowerCase();
@@ -275,7 +304,7 @@ export function mapCardTransactionToTransaction(txn: CardTransaction): Transacti
   // A resolved brand is a strictly better label than the acquirer descriptor
   // ("Uber" beats "UBER *TRIP HELP.UBER.COM"), but the descriptor is what the
   // cardholder sees on a decline, so it stays the memo.
-  const merchant = brandName || rawDescriptor;
+  const merchant = brandName || merchantDisplayName(rawDescriptor) || rawDescriptor;
   const last4 = txn.card_last_four?.trim();
   const cardLabel = txn.card_name?.trim()
     ? txn.card_name.trim()

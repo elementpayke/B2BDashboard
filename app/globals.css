@@ -16304,3 +16304,50 @@ button.ep-card-face:focus-visible {
     animation: ep-toast-in 220ms ease-out;
   }
 }
+
+/* Card spend: merchant category. Chip column on wide rows; folded into the
+   time line on narrow ones (sample: name · time · card · category · status · amount). */
+.ep-card-spend__category {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  .ep-card-spend__row {
+    /* Fixed card / status widths so the columns line up across rows. */
+    grid-template-columns: auto minmax(0, 1.4fr) 92px minmax(0, 0.8fr) 92px 104px;
+  }
+
+  .ep-card-spend__meta-category {
+    display: none;
+  }
+
+  .ep-card-spend__category {
+    display: block;
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: start;
+    max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ep-card-spend__category:empty {
+    border: 0;
+    padding: 0;
+  }
+
+  .ep-card-spend__row .ep-activity__badge {
+    grid-column: 5;
+  }
+
+  .ep-card-spend__amount {
+    grid-column: 6;
+  }
+}

@@ -8,6 +8,7 @@ import {
   normalizeCardTransaction,
   reconcileCardTransactionList,
   toCardTransactionId,
+  merchantDisplayName,
 } from "@/lib/services/cardTransactions";
 import type { CardTransactionList } from "@/lib/services/cardTransactions";
 import { presentTransaction } from "@/lib/services/transactionPresentation";
@@ -307,5 +308,24 @@ describe("card transaction list cap", () => {
     }
     expect(cached.transactions).toHaveLength(CARD_TRANSACTIONS_MAX_ROWS);
     expect(cached.transactions[0].transaction_id).toBe("txn_549");
+  });
+});
+
+describe("merchantDisplayName", () => {
+  it.each([
+    ["Payment to VERCEL INC. for 78.85 USD", "Vercel Inc."],
+    ["ADDITIONAL CHARGE | Payment to X CORP. PAID FEATURES for 4.98 USD", "X Corp. Paid Features"],
+    ["Reversible test payment to NAME CHEAP for 1 USD", "Name Cheap"],
+    ["Payment to DIGITALOCEAN.COM for 88.86 USD", "digitalocean.com"],
+    ["Payment to Spotify AB for 9.99 USD", "Spotify AB"],
+    ["UBER *TRIP", "UBER *TRIP"],
+    ["NETFLIX.COM 866-579-7172 CA", "NETFLIX.COM 866-579-7172 CA"],
+  ])("%s -> %s", (raw, expected) => {
+    expect(merchantDisplayName(raw)).toBe(expected);
+  });
+
+  it("returns null for empty input", () => {
+    expect(merchantDisplayName("")).toBeNull();
+    expect(merchantDisplayName(null)).toBeNull();
   });
 });

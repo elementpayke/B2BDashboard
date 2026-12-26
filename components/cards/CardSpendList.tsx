@@ -8,6 +8,8 @@ export type CardSpendItem = {
   merchant: string;
   /** Enriched brand logo when the backend resolved one for this descriptor. */
   merchantLogoUrl?: string | null;
+  /** Enriched brand category, e.g. "Software". Chip on desktop, in the meta line on mobile. */
+  category?: string | null;
   meta: string;
   cardLast4: string;
   statusLabel: string;
@@ -56,6 +58,7 @@ export default function CardSpendList({
                   disabled={!tx.openDetail}
                   aria-label={[
                     tx.merchant,
+                    tx.category,
                     tx.meta,
                     tx.cardLast4,
                     tx.amount,
@@ -71,12 +74,24 @@ export default function CardSpendList({
                   />
                   <div className="ep-card-spend__party">
                     <span className="ep-card-spend__merchant">{tx.merchant}</span>
-                    <span className="ep-card-spend__meta">{tx.meta}</span>
+                    <span className="ep-card-spend__meta">
+                      {tx.category ? (
+                        <span className="ep-card-spend__meta-category">{tx.category} · </span>
+                      ) : null}
+                      {tx.meta}
+                    </span>
                   </div>
                   {tx.cardLast4 ? (
                     <span className="ep-card-spend__last4">{tx.cardLast4}</span>
                   ) : (
                     <span className="ep-card-spend__last4" aria-hidden />
+                  )}
+                  {tx.category ? (
+                    <span className="ep-card-spend__category" title={tx.category}>
+                      {tx.category}
+                    </span>
+                  ) : (
+                    <span className="ep-card-spend__category" aria-hidden />
                   )}
                   <StatusBadge
                     label={tx.statusLabel}

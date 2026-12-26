@@ -75,3 +75,27 @@ describe("CardSpendList merchant marks", () => {
     expect(screen.getByText("Netflix")).toBeInTheDocument();
   });
 });
+
+describe("CardSpendList category", () => {
+  it("shows the merchant category as a chip and in the narrow meta line", () => {
+    render(
+      <CardSpendList
+        items={[
+          {
+            id: "c1",
+            merchant: "DigitalOcean",
+            category: "Hosting",
+            meta: "Yesterday · 09:15 PM",
+            cardLast4: "···· 1204",
+            statusLabel: "Settled",
+            statusColor: "var(--indigo-text)",
+            statusSoft: "var(--indigo-tint)",
+            amount: "-$83.86",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText(/Hosting/)).toHaveLength(2); // chip + meta (one is hidden by CSS per width)
+    expect(screen.getByRole("button", { name: /DigitalOcean, Hosting, Yesterday/ })).toBeInTheDocument();
+  });
+});
