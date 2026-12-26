@@ -161,6 +161,34 @@ describe("transactionsApi.listPage", () => {
     expect(page.items[1]?.id).toBe("led_2");
   });
 
+  it("sends direction, currency and date to the server (M-03)", async () => {
+    mockedApiEnvelope.mockResolvedValueOnce({ items: [], total: 0 });
+    await transactionsApi.listPage({
+      limit: 10,
+      offset: 0,
+      q: "jane",
+      direction: "out",
+      currency: "usd",
+      since: "2026-12-01T00:00:00.000Z",
+    });
+    expect(mockedApiEnvelope).toHaveBeenCalledWith(
+      "GET",
+      "/v1/transactions?q=jane&direction=out&currency=USD&since=2026-12-01T00%3A00%3A00.000Z&limit=10&offset=0",
+    );
+  });
+
+  it("keeps server statuses the badge knows instead of dropping the row", async () => {
+    mockedApiEnvelope.mockResolvedValueOnce({
+      items: [
+        { id: 1, direction: "out", status: "rejected", amount_fiat: "5", currency: "USD", created_at: "2026-12-01T00:00:00Z" },
+        { id: 2, direction: "in", status: "onramp_processing", amount_fiat: "200", currency: "KES", created_at: "2026-12-01T00:00:00Z" },
+      ],
+      total: 2,
+    });
+    const page = await transactionsApi.listPage({ limit: 10, offset: 0 });
+    expect(page.items.map((row) => row.status)).toEqual(["failed", "processing"]);
+  });
+
   it("asks the feed for the full history page when no status is set", async () => {
     mockedApiEnvelope.mockResolvedValueOnce({ items: [], total: 0 });
     await transactionsApi.listPage({ limit: 10, offset: 0 });

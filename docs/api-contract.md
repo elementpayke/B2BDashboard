@@ -323,27 +323,26 @@ credits when the endpoint is absent.
 
 ## Transaction history filters & pagination (`lib/services/transactions.ts`, `lib/hooks/useTransactionsPage.ts`)
 
-`GET /v1/transactions` takes **no query parameters** — it always returns the
-newest 50 rows for the authenticated business/user (`TransactionListOut` is
-just `{items, total}`, no `limit`/`offset` echo, and the repository call
-underneath hard-defaults to `limit=50, offset=0`). There is no way to move
-past row 50 or filter server-side through that endpoint today.
+`GET /v1/transactions` accepts optional `status`, `q`, `direction`
+(`in`/`out`), `currency` (ISO code), `since` (ISO-8601), `limit` (≤100) and
+`offset`. Every filter runs on the server over the full history (Mboka
+#448, M-03), so the screen has no "latest 50" mode: the status chips, the
+Incoming/Outgoing chips, the currency and date filters and search all go
+through `transactionsApi.listPage` → `useTransactionsPage`. Status buckets
+match the row badge (M-12): `processing` is Pending (including card
+holds), `failed` is Failed/Declined, and canceled or expired rows are
+Canceled, not Failed. The Date filter sends local midnight N days ago so
+the query key is stable all day. Page 1 of the unfiltered All view still
+merges the unpaginated feed with Horizon-only wallet rows.
 
-`GET /v1/orders` is a **same-scope, same-underlying-row** view (both read
-`merchant_orders`, filtered by the same `business_id`/`user_id` principal
-rule) that *does* accept `status`, `limit` (≤200), and `offset`, and echoes
-them back in `OrderListOut`. So the dedicated Transactions screen's status
-filter chips and Prev/Next pagination are powered by
-`ordersApi.list({status, limit, offset})`
-(`lib/services/orders.ts`), with each `OrderOut` row mapped back into the
-existing `Transaction` shape via `mapOrderToTransaction`
-(`lib/services/transactions.ts`) — including deriving `direction` from
-`order_type` (`OnRamp` → `in`, `OffRamp` → `out`), which mirrors the
-backend's own projection (`app/domain/order_direction.py`) since `OrderOut`
-has no `direction` field of its own. `OrderOut.id` is the same
-`MerchantOrder.id` used by `GET /v1/transactions/{id}` and
-`useOrderStatus`, so the tx detail modal and live-status polling work
-unchanged against rows sourced from either endpoint.
+Payout rows may carry `payment.party_name` (the recipient, M-02). A failed
+or canceled row whose fee was only quoted reads `fee_status: "not_charged"`
+(shown as "6.00 USD not charged"); an inbound Stellar credit carries
+`fee_amount: "0"` (shown as "No fee", M-01).
+
+When the API rejects the new params (an older build), `listPage` falls back
+to `GET /v1/orders` (`status`, `limit`, `offset`), mapped back into the
+`Transaction` shape via `mapOrderToTransaction`.
 
 `GET /v1/transactions/{id}` also returns `provider`, `psp_transaction_id`,
 `order_type`, and a `payment` object when available (`party_name`,

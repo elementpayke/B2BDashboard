@@ -16203,3 +16203,9 @@ button.ep-card-face:focus-visible {
     animation: ep-toast-in 220ms ease-out;
   }
 }
+
+/* L-08, L-10: title for modals that have no header of their own. */
+.ep-modal__shell-title {
+  font-size: 20px;
+  padding: 4px 48px 12px 24px;
+}

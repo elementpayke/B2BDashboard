@@ -58,7 +58,8 @@ import {
 } from "@/lib/collect/eventTimes";
 import {
   PRIMARY_TX_FILTERS,
-  searchTransactions,
+  transactionsDirection,
+  transactionsSinceIso,
   type PrimaryTransactionFilter,
 } from "@/lib/services/transactionFilters";
 import { useTransactionsPage } from "@/lib/hooks/useTransactionsPage";
@@ -432,6 +433,7 @@ import {
 import {
   coerceStablecoinNetworkKey,
   DEPOSIT_STABLECOIN_NETWORKS,
+  depositReceiveCode,
   describeMissingOnRampDestination,
   pickFundableWalletForRail,
   resolveAfricanFundOpenIntent,
@@ -469,6 +471,9 @@ type Props = {
   startAcctKey?: string;
   startTheme?: string;
 };
+
+/** Modals without their own header: the shell shows the title (L-08, L-10). */
+const MODALS_WITH_SHELL_TITLE = new Set(["support", "createAccount"]);
 
 export default function DashboardApp(props: Props = {}) {
   const router = useRouter();
@@ -904,10 +909,15 @@ export default function DashboardApp(props: Props = {}) {
     // query where freshness beats the request saved.
     staleTime: 0,
   });
+  // Anchored to local midnight, so the string (and the query key) is stable all day.
+  const txSince = transactionsSinceIso(state.txDateRange);
   const transactionsPageQuery = useTransactionsPage(txFilterStatus, {
     enabled: screen === "transactions",
     refetchIntervalMs: orderTrackingActive ? 5_000 : 15_000,
     query: state.txSearch,
+    direction: transactionsDirection(state.txFilter),
+    currency: state.txCurrency,
+    since: txSince,
   });
   const apiKeysQuery = useQuery({
     queryKey: [QK.apiKeys],
@@ -1740,7 +1750,7 @@ export default function DashboardApp(props: Props = {}) {
         sendStep: 2,
         sendQuoteError: preferred
           ? ""
-          : "No ready stablecoin wallet to refund from. Open a USDT account on Polygon and wait until it is active.",
+          : "No ready stablecoin account to refund from. Open a USDT account on Polygon and wait until it is active.",
         sendAccountId: preferred?.id || "",
         sendChain: preferred ? toUiNetworkKey(preferred.network) || state.sendChain : state.sendChain,
         sendAsset: preferred
@@ -2089,7 +2099,7 @@ export default function DashboardApp(props: Props = {}) {
           // One contract for every method: the backend picks the route and
           // returns a single combined price.
           if (!refundWallet) {
-            throw new Error("Choose a wallet to pay from, then try again.");
+            throw new Error("Choose an account to pay from, then try again.");
           }
           const sendOptions = await queryClient.fetchQuery({
             queryKey: [QK.sendOptions],
@@ -2315,7 +2325,7 @@ export default function DashboardApp(props: Props = {}) {
       if (!state.fundTargetAccountId) {
         setState({
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+            "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
         });
         return;
       }
@@ -2331,7 +2341,7 @@ export default function DashboardApp(props: Props = {}) {
     if (state.depositStep === 1 && !state.fundTargetAccountId && !fiatDestinationId) {
       setState({
         depositQuoteError:
-          "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+          "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
       });
       return;
     }
@@ -2341,7 +2351,7 @@ export default function DashboardApp(props: Props = {}) {
         setState({
           depositQuoteLoading: false,
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up before requesting a quote.",
+            "Select a ready stablecoin account to top up before requesting a quote.",
         });
         return;
       }
@@ -2846,19 +2856,10 @@ export default function DashboardApp(props: Props = {}) {
   const setSendRecipient = (e) => setState({ sendRecipient: e.target.value, sendRecipientTyped: e.target.value });
   const setSendRecipientName = (e) => setState({ sendRecipientName: e.target.value });
   const setSendMemo = (e) => setState({ sendMemo: e.target.value });
-  // Blocks typing past whichever cap is known (corridor max, wallet balance —
-  // sendMaxAmount is already the smaller of the two, in the box's currency).
-  // Never blocks below the minimum: reaching "150" means typing through "1"
-  // and "15" first, both under it.
-  const setSendAmount = (e) => {
-    const next = e.target.value;
-    const cap = sendMaxAmount ? Number(sendMaxAmount) : null;
-    if (cap != null) {
-      const n = Number(next.replace(/,/g, ""));
-      if (Number.isFinite(n) && n > cap) return;
-    }
-    setState({ sendAmount: next });
-  };
+  // Keeps every digit typed, even past the max (M-17): dropping the last key
+  // turned "200" into "20" with no word why. Over the balance or the corridor
+  // max, sendLimitError / sendBalanceError say so and hold Continue.
+  const setSendAmount = (e) => setState({ sendAmount: e.target.value });
   /** Mobile money: rewrite local numbers (07…) to E.164 (+254…) in the field. */
   const normalizeSendRecipientPhone = (e?: React.FocusEvent<HTMLInputElement>) => {
     setState((prev: any) => {
@@ -4535,10 +4536,12 @@ export default function DashboardApp(props: Props = {}) {
       cards: ["Cards", "Virtual USD cards for team spend"],
       transactions: ["Transactions", "Every payout, deposit, and swap across rails"],
       invoices: ["Invoices", "Create and manage payment requests across every payment method"],
-      reports: ["Statements", "Download period statements for reconcile and books"],
+      reports: ["Reports", "Download period statements for reconcile and books"],
       verification: ["Verification", "Submit once — then track compliance feedback"],
       team: ["Team", "Invite teammates and manage their access"],
-      developer: ["Developer", "API keys and webhooks"],
+      developer: ["Developers", "API keys and webhooks"],
+      payouts: ["Payouts", "Pay many people at once, each in their own currency"],
+      paymentLinks: ["Payment links", "Share a link and get paid into your account"],
       send: ["Send money", "Pay a bank account, mobile money wallet or stablecoin wallet"],
       deposit: [
         s.fundAfricanTargetCurrency
@@ -4625,6 +4628,7 @@ export default function DashboardApp(props: Props = {}) {
     );
     const depositProviderIdx = indexOfProviderName(depositProviderOptions, s.depositProviderName);
     const depositCountryRows = depositCountries.map((c, i) => {
+      const providersByRail: Partial<Record<"mobile" | "bank", string[]>> = {};
       const extraNames = c.rails.flatMap((rail) => {
         const catalog = onRampProvidersForRail(
           sendCatalogQuery.data,
@@ -4632,6 +4636,9 @@ export default function DashboardApp(props: Props = {}) {
           rail.type,
           c.code,
         );
+        const names = catalog ? catalog.map((p) => p.name) : rail.options;
+        const key = isMobileMoneyRail(rail.type) ? "mobile" : "bank";
+        providersByRail[key] = Array.from(new Set([...(providersByRail[key] ?? []), ...names]));
         return catalog ? catalog.map((p) => p.name) : [];
       });
       return {
@@ -4647,6 +4654,7 @@ export default function DashboardApp(props: Props = {}) {
         providerNames: Array.from(
           new Set(extraNames.length ? extraNames : c.rails.flatMap((rail) => rail.options)),
         ),
+        providersByRail,
         select: selectDepositCountry(i),
       };
     });
@@ -4710,17 +4718,13 @@ export default function DashboardApp(props: Props = {}) {
       });
     })();
     const decoratedAll = feedTransactions.map(decorateTx);
-    const txUsesLatestFifty =
-      s.txFilter === "incoming" ||
-      s.txFilter === "outgoing" ||
+    // Every filter and search now runs on the server over the full history
+    // (M-03). The unpaginated feed only backs the unfiltered first page.
+    const txHasFilters =
+      s.txFilter !== "all" ||
       s.txCurrency !== "all" ||
-      s.txDateRange !== "all";
-    const latestFiftyMatches = searchTransactions(feedTransactions, {
-      primary: s.txFilter,
-      query: s.txSearch,
-      currency: s.txCurrency,
-      dateRange: s.txDateRange,
-    }).map(decorateTx);
+      s.txDateRange !== "all" ||
+      s.txSearch.trim() !== "";
     const pageTransactions = applyCollectEventTimes(
       transactionsPageQuery.items,
       collectEventTimes,
@@ -4828,14 +4832,15 @@ export default function DashboardApp(props: Props = {}) {
     // Pending/Failed pages stay ElementPay-only. Local filters merge into latest-50 mode.
     // Prefer the /v1/transactions feed (includes payment backfill) over the
     // paginated /v1/orders page when both cover the same first-page rows.
-    const filteredTransactions = txUsesLatestFifty
-      ? mergePresentedActivityRows(latestFiftyMatches, filteredOnchainRows)
-      : s.txFilter === "all" && transactionsPageQuery.pageNumber === 1
-        ? mergePresentedActivityRows(
-            decoratedAll.length ? decoratedAll : pageTransactions,
-            unmatchedOnchainRows,
-          )
-        : pageTransactions;
+    const filteredTransactions =
+      transactionsPageQuery.pageNumber !== 1
+        ? pageTransactions
+        : txHasFilters
+          ? mergePresentedActivityRows(pageTransactions, filteredOnchainRows)
+          : mergePresentedActivityRows(
+              decoratedAll.length ? decoratedAll : pageTransactions,
+              unmatchedOnchainRows,
+            );
     // Fetched by id (txDetailQuery), independent of the list above — see
     // openTxDetail. Falls back to the list's cached copy while the detail
     // fetch is in flight so the modal isn't blank on first open.
@@ -5049,7 +5054,7 @@ export default function DashboardApp(props: Props = {}) {
   );
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
-        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
+        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV payouts from your USDC account.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
         { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardMoneyModal("getPaid"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
@@ -5105,8 +5110,8 @@ export default function DashboardApp(props: Props = {}) {
   const homeBalanceSub = !homeCurrencyChips.length
     ? "Balance not yet available"
     : homeDisplayTotal.excluded.length
-      ? `Across all wallets and accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
-      : "Across all wallets and accounts";
+      ? `Across all accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
+      : "Across all accounts";
   const homeRecent = mergePresentedActivityRows(decoratedAll, unmatchedOnchainRows, 4);
   const fiatAccountCards = depositAccountsList.map((a) => {
     const view = mapDepositAccountToCardView(a);
@@ -5345,7 +5350,7 @@ export default function DashboardApp(props: Props = {}) {
         cards.length
           ? `${activeCardCount} active card${activeCardCount === 1 ? "" : "s"}`
           : "No cards yet",
-        `USD${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
+        `USD account${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
       ].join(" · ")
     : "Cards spend from your active USD deposit account balance.";
   const cardsLoading = usdFundingQuery.isLoading || issuedCardsQuery.isLoading;
@@ -6186,6 +6191,44 @@ export default function DashboardApp(props: Props = {}) {
         sendIndicativeRate,
       )
     : sendCryptoMaxAmount;
+  // The currency the Max figure is really in. The source wallet's balance is
+  // stablecoin (USDT/USDC), counted 1:1 as dollars — so when that balance is
+  // what limits the send, say USDT rather than relabel it USD (M-17). A max
+  // converted into the local currency, or set by the corridor limit, keeps
+  // the box's currency.
+  const sendMaxCurrency = (() => {
+    if (!sendMaxAmount) return null;
+    if (!sendIsCountry) {
+      return (
+        sendBalanceAccount?.balance?.currency ||
+        sendBalanceAccount?.currency ||
+        sendAssetCode
+      ).toUpperCase();
+    }
+    const balanceBinds =
+      sendBalanceUsd != null && (sendLimitMaxUsd == null || sendBalanceUsd <= sendLimitMaxUsd);
+    if (sendAmountCurrency.toUpperCase() === "USD" && balanceBinds && sendRefundWallet?.currency) {
+      return sendRefundWallet.currency.toUpperCase();
+    }
+    return sendAmountCurrency.toUpperCase();
+  })();
+  // Mboka to Mboka (M-15) is the account page's "Move or send to Mboka" book
+  // transfer. It pays out of a fiat account, so it needs one: the account
+  // Send was opened from, else the first active one. Gated like the account
+  // page — KYB via guardMoneyModal, and only with a fiat account to send from.
+  const mbokaTransferSource =
+    (s.sendOrigin?.kind === "fiat"
+      ? depositAccountsList.find((a) => String(a.id ?? "") === s.sendOrigin?.accountId)
+      : undefined) ??
+    depositAccountsList.find((a) => a.id && a.status === "active") ??
+    depositAccountsList.find((a) => a.id) ??
+    null;
+  const openMbokaTransfer = () => {
+    if (!mbokaTransferSource) return;
+    // dev keys fiat accounts by currency; select the source before the KYB-gated open.
+    setState({ selectedAcctKind: "fiat", selectedAcctKey: `fiat:${String(mbokaTransferSource.currency ?? "").toUpperCase()}` });
+    guardMoneyModal("bookTransfer")();
+  };
   // Binding rate from the quote — exact, no "≈". Falls back to the indicative
   // line only before a quote exists, where the UI labels it as an estimate.
   // What actually leaves the account. Once quoted this is the aggregator's
@@ -6309,11 +6352,11 @@ export default function DashboardApp(props: Props = {}) {
     depositLimits.currency === depositCountry.code.toUpperCase()
       ? limitViolation(s.depositAmount, depositLimits)
       : null;
-  const depositReceiveAssetCode = (
-    resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency ||
-    s.depositAsset ||
-    "USDC"
-  ).toUpperCase();
+  const depositReceiveAssetCode = depositReceiveCode({
+    fiatTargetCurrency: s.fundFiatAccountId ? s.fundAfricanTargetCurrency : null,
+    stablecoinCurrency: resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency,
+    depositAsset: s.depositAsset,
+  });
   const depositRateLine = depositQuote
     ? formatRateLine(
         depositQuote.amounts.rate,
@@ -6980,7 +7023,7 @@ export default function DashboardApp(props: Props = {}) {
 {/* Every card spends one shared USD balance, so it — and topping it up —
     lives here once rather than repeated under each card. */}
 <div className="ep-cards__summary">
-<span className="ep-cards__summary-label">Card balance</span>
+<span className="ep-cards__summary-label">Funded from your USD account</span>
 <span className="ep-cards__summary-amount">{usdFunding ? usdSpendLabel : "—"}</span>
 <span className="ep-cards__summary-sub">{cardsSummarySub}</span>
 </div>
@@ -7100,20 +7143,20 @@ export default function DashboardApp(props: Props = {}) {
   txFilters={txFilters}
   filteredTransactions={filteredTransactions}
   emptyLabel={
-    (txUsesLatestFifty ? transactionsQuery.isLoading : transactionsPageQuery.isLoading)
+    transactionsPageQuery.isLoading
       ? "Loading…"
-      : (txUsesLatestFifty ? transactionsQuery.isError : transactionsPageQuery.isError)
+      : transactionsPageQuery.isError
         ? "Couldn't load transactions"
         : "No transactions match this filter"
   }
-  pageNumber={txUsesLatestFifty ? 1 : transactionsPageQuery.pageNumber}
-  pageCount={txUsesLatestFifty ? 1 : transactionsPageQuery.pageCount}
-  total={txUsesLatestFifty ? filteredTransactions.length : transactionsPageQuery.total}
-  hasNext={!txUsesLatestFifty && transactionsPageQuery.hasNext}
-  hasPrev={!txUsesLatestFifty && transactionsPageQuery.hasPrev}
+  pageNumber={transactionsPageQuery.pageNumber}
+  pageCount={transactionsPageQuery.pageCount}
+  total={transactionsPageQuery.total}
+  hasNext={transactionsPageQuery.hasNext}
+  hasPrev={transactionsPageQuery.hasPrev}
   onNextPage={transactionsPageQuery.nextPage}
   onPrevPage={transactionsPageQuery.prevPage}
-  isFetching={txUsesLatestFifty ? transactionsQuery.isFetching : transactionsPageQuery.isFetching}
+  isFetching={transactionsPageQuery.isFetching}
   search={s.txSearch}
   onSearchChange={(value) => setState({ txSearch: value })}
   currency={s.txCurrency}
@@ -7121,7 +7164,6 @@ export default function DashboardApp(props: Props = {}) {
   onCurrencyChange={(value) => setState({ txCurrency: value })}
   dateRange={s.txDateRange}
   onDateRangeChange={(value) => setState({ txDateRange: value })}
-  usesLatestFifty={txUsesLatestFifty}
 />
 ) }
 </>) : null}
@@ -7539,7 +7581,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setSendAmountToMax={
     !sendIsCountry && sendMaxAmount ? () => setState({ sendAmount: sendMaxAmount }) : undefined
   }
+  sendMaxCurrency={sendMaxCurrency}
   sendBalanceError={sendBalanceError}
+  onMbokaTransfer={openMbokaTransfer}
+  mbokaTransferDisabledReason={
+    mbokaTransferSource ? null : "Open a bank account first. Mboka transfers are paid from one."
+  }
   savedRecipients={savedRecipientsQuery.data ?? []}
   savedRecipientsLoading={savedRecipientsQuery.isLoading}
   onSelectSavedRecipient={applySavedRecipient}
@@ -7823,6 +7870,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     flagUrl: r.flagUrl,
     railTypes: r.railTypes,
     providerNames: r.providerNames,
+    providersByRail: r.providersByRail,
     select: r.select,
   }))}
   catalogLoading={sendCatalogLoading}
@@ -8000,6 +8048,16 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <div className="ep-modal__grabber" aria-hidden="true">
 <span className="ep-modal__grabber-bar" />
 </div>
+{/* L-08, L-10: Help and New account have no header of their own; every other
+    modal renders its own, so the title stays for screen readers only there. */}
+{modalTitle ? (
+  <h2
+    id="ep-modal-title"
+    className={MODALS_WITH_SHELL_TITLE.has(String(s.modal)) ? "ep-modal__title ep-modal__shell-title" : "sr-only"}
+  >
+    {modalTitle}
+  </h2>
+) : null}
 
 <div style={{ position: "absolute", top: "12px", right: "12px", zIndex: 1 }}>
 {isModalBulk ? (

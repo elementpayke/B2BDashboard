@@ -475,6 +475,27 @@ describe("fee disclosure on transaction rows", () => {
     expect(p.feeLabel).toBe("Fee not reported");
   });
 
+  it("leaves an incoming row's unknown fee blank rather than 'not reported' (M-01)", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", direction: "in", fee_amount: null }),
+    );
+    expect(p.feeLabel).toBeNull();
+  });
+
+  it("says a failed payout's fee was not charged (M-01)", () => {
+    const p = presentTransaction(
+      transaction({
+        status: "failed",
+        direction: "out",
+        currency: "USD",
+        fee_amount: "6.00",
+        fee_currency: "USD",
+        fee_status: "not_charged",
+      }),
+    );
+    expect(p.feeLabel).toBe("6.00 USD not charged");
+  });
+
   it("promises nothing while the transaction is still moving", () => {
     const p = presentTransaction(transaction({ status: "processing", fee_amount: null }));
     expect(p.feeLabel).toBeNull();
@@ -535,6 +556,52 @@ describe("fiat-account deposit rows", () => {
       payment: { network_name: "M-Pesa" } as Transaction["payment"],
       ...overrides,
     });
+
+  it("shows the order number the deposit confirmation showed (M-21)", () => {
+    const row = fund({
+      merchant_order_id: 126,
+      aggregator_order_id: "b69c8c91d6a1f0e2c3b4a5968778695a4b3c2d1e0f96d06",
+      psp_transaction_id: "SKL4ABC123",
+    });
+    expect(transactionReference(row)).toBe("#126");
+    expect(presentTransaction(row).meta).toContain("Ref #126");
+  });
+
+  it("falls back to the old reference without an order number", () => {
+    const row = fund({ merchant_order_id: null, aggregator_order_id: "agg_1" });
+    expect(transactionReference(row)).toBe("agg_1");
+  });
+
+  it("keeps other rows on their own reference", () => {
+    const row = transaction({ merchant_order_id: 126, aggregator_order_id: "agg_2" });
+    expect(transactionReference(row)).toBe("agg_2");
+  });
+
+  it("names the payer by a masked phone, not the account holder (M-21)", () => {
+    const view = presentTransaction(
+      fund({
+        payment: {
+          network_name: "M-Pesa",
+          account_kind: "phone",
+          account_number: "+254712345678",
+          party_name: "isafari inc",
+        } as Transaction["payment"],
+      }),
+    );
+    expect(view.meta).toContain("From •••• 5678");
+    expect(view.meta).not.toContain("712345678");
+    expect(view.client).toBe("M-Pesa → EUR");
+  });
+
+  it("shows no payer for bank deposits or a missing number", () => {
+    const bank = presentTransaction(
+      fund({
+        payment: { network_name: "Bank", account_kind: "bank_account", account_number: "0123456789" } as Transaction["payment"],
+      }),
+    );
+    expect(bank.meta).not.toContain("From");
+    expect(presentTransaction(fund()).meta).not.toContain("From");
+  });
 
   it("reads as one M-Pesa → EUR row while converting", () => {
     const view = presentTransaction(

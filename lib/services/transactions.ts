@@ -123,6 +123,12 @@ export type TransactionPageParams = {
   offset?: number;
   /** Server-side search across the caller's history. */
   q?: string;
+  /** Server-side direction filter (Incoming / Outgoing chips). */
+  direction?: "in" | "out";
+  /** Server-side currency filter (ISO code). */
+  currency?: string;
+  /** Server-side date floor, ISO-8601. */
+  since?: string;
 };
 
 /**
@@ -387,10 +393,13 @@ function parseStatus(value: unknown): TransactionStatus | null {
     key === "accepted" ||
     key === "quoted" ||
     key === "new" ||
-    key === "submitted"
+    key === "submitted" ||
+    key === "onramp_processing"
   ) {
     return "processing";
   }
+  if (key === "rejected") return "failed";
+  if (key === "paid") return "completed";
   if (key === "cancelled" || key === "void" || key === "expired") return "canceled";
   if (
     key === "processing" ||
@@ -541,6 +550,9 @@ export const transactionsApi = {
     const query = new URLSearchParams();
     if (status) query.set("status", status);
     if (params.q?.trim()) query.set("q", params.q.trim());
+    if (params.direction) query.set("direction", params.direction);
+    if (params.currency?.trim()) query.set("currency", params.currency.trim().toUpperCase());
+    if (params.since) query.set("since", params.since);
     query.set("limit", String(limit));
     query.set("offset", String(offset));
     try {

@@ -138,14 +138,62 @@ describe("SendToManyFlow", () => {
     expect(screen.getAllByLabelText("Currency")).toHaveLength(1);
   });
 
-  it("keeps the table's currency field while you type", () => {
+  it("starts typing in with one clean row and nothing flagged", () => {
     renderFlow();
     fireEvent.click(screen.getByRole("button", { name: "Type them in" }));
-    const first = () => screen.getAllByLabelText("Currency")[0] as HTMLInputElement;
-    fireEvent.change(first(), { target: { value: "K" } });
-    fireEvent.change(first(), { target: { value: "KES" } });
-    expect(first().value).toBe("KES");
-    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(3);
+    expect(screen.getByRole("heading", { name: "Who are you paying?" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Needs fixing 0" })).toBeTruthy();
+    expect(screen.queryByText("Add a phone number or a wallet address.")).toBeNull();
+    // Trying to continue shows what's missing.
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: "Needs fixing 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Add a phone number or a wallet address.")).toBeTruthy();
+  });
+
+  it("flags a typed-in row only once it's touched", () => {
+    renderFlow();
+    fireEvent.click(screen.getByRole("button", { name: "Type them in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getAllByLabelText("Name")[0], { target: { value: "Jane Wanjiru" } });
+    expect(screen.getByRole("heading", { name: "All 2 people" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Needs fixing 1" })).toBeTruthy();
+    expect(screen.getAllByText("Add a phone number or a wallet address.")).toHaveLength(1);
+  });
+
+  it("picks country, network and currency from lists in the table", () => {
+    renderFlow();
+    fireEvent.click(screen.getByRole("button", { name: "Type them in" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jane Wanjiru" } });
+    fireEvent.change(screen.getByLabelText("Phone or wallet"), { target: { value: "+254711111111" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1500" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Country:/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Kenya" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Network or chain:/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["M-Pesa", "Airtel Money"]);
+    fireEvent.click(screen.getByRole("option", { name: "M-Pesa" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Currency:/ }));
+    // Local currency first, then the funding accounts'.
+    expect(screen.getAllByRole("option").slice(0, 2).map((o) => o.textContent)).toEqual(["KES", "USDC"]);
+    fireEvent.click(screen.getByRole("option", { name: "KES" }));
+    expect(screen.getByRole("button", { name: "Continue with 1 person" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Country" })).toBeNull();
+  });
+
+  it("doesn't save a draft for blank rows", async () => {
+    vi.useFakeTimers();
+    try {
+      renderFlow();
+      fireEvent.click(screen.getByRole("button", { name: "Type them in" }));
+      vi.advanceTimersByTime(1000);
+      expect(loadDraft("biz_1")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Jane" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+      vi.advanceTimersByTime(1000);
+      expect(loadDraft("biz_1")?.people.map((p) => p.name)).toEqual(["Jane"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it(`opens the table when more than ${ONE_BY_ONE_LIMIT} people need fixing`, () => {
