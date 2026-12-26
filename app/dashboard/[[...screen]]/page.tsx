@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import DashboardApp from "@/components/DashboardApp";
 import DashboardErrorBoundary from "@/components/DashboardErrorBoundary";
-import { screenForSegments } from "@/lib/navigation/dashboardRoutes";
+import { routeForSegments } from "@/lib/navigation/dashboardRoutes";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -14,11 +14,11 @@ export const metadata: Metadata = {
 // DashboardApp keeps the URL in sync itself without remounting.
 export default async function DashboardPage(props: { params: Promise<{ screen?: string[] }> }) {
   const { screen } = await props.params;
-  const startScreen = screenForSegments(screen);
-  if (!startScreen) notFound();
+  const route = routeForSegments(screen);
+  if (!route) notFound();
   return (
     <DashboardErrorBoundary>
-      <DashboardApp startScreen={startScreen} />
+      <DashboardApp startScreen={route.screen} startAcctKey={route.selectedAcctKey} />
     </DashboardErrorBoundary>
   );
 }
