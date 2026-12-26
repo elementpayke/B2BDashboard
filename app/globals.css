@@ -16127,3 +16127,67 @@ button.ep-card-face:focus-visible {
 .ep-card-create__type-option {
   padding: 8px 12px;
 }
+
+/* Card detail: named actions (icon + label), Delete in the danger tone. */
+.ep-card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.ep-card-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface2);
+  color: var(--ink);
+  font-family: "Space Grotesk", sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ep-card-action:hover:not(:disabled) {
+  background: var(--surface3);
+}
+
+.ep-card-action:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
+.ep-card-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ep-card-action[data-active="true"] {
+  border-color: var(--indigo);
+  color: var(--indigo-text);
+  background: var(--indigo-tint);
+}
+
+.ep-card-action__icon {
+  display: flex;
+}
+
+.ep-card-action__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ep-card-action--danger {
+  color: var(--red);
+}
+
+.ep-card-action--danger:hover:not(:disabled) {
+  background: var(--red-tint);
+}
