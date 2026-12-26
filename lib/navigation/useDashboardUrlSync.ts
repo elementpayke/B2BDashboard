@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { pathForScreen, screenForPath, type RoutableScreen } from "./dashboardRoutes";
+import { pathForRoute, routeForPath, type DashboardRoute } from "./dashboardRoutes";
 
 /**
  * Keep the address bar in sync with `screen`, and follow Back/Forward.
  * Uses native history (supported by the Next 16 router — see
  * node_modules/next/dist/docs/01-app/02-guides/single-page-applications.md,
  * "Shallow routing on the client"), so switching screens never refetches or
- * remounts the dashboard.
+ * remounts the dashboard. On `accountDetail`, `acctKey` (the selected
+ * account's key) gives it `/dashboard/accounts/<kind>-<id>`.
  */
-export function useDashboardUrlSync(screen: string, onNavigate: (screen: RoutableScreen) => void): void {
+export function useDashboardUrlSync(
+  screen: string,
+  onNavigate: (route: DashboardRoute) => void,
+  acctKey?: string | null,
+): void {
   const onNavigateRef = useRef(onNavigate);
   const syncedOnce = useRef(false);
 
@@ -19,7 +24,7 @@ export function useDashboardUrlSync(screen: string, onNavigate: (screen: Routabl
   });
 
   useEffect(() => {
-    const path = pathForScreen(screen);
+    const path = pathForRoute(screen, acctKey);
     if (path === null) return;
     const url = new URL(window.location.href);
     // Legacy deep links (?screen=…) are normalised into the path; replace
@@ -32,11 +37,11 @@ export function useDashboardUrlSync(screen: string, onNavigate: (screen: Routabl
     if (target === current) return;
     if (replace) window.history.replaceState(null, "", target);
     else window.history.pushState(null, "", target);
-  }, [screen]);
+  }, [screen, acctKey]);
 
   useEffect(() => {
     const onPopState = () => {
-      const next = screenForPath(window.location.pathname);
+      const next = routeForPath(window.location.pathname);
       if (next) onNavigateRef.current(next);
     };
     window.addEventListener("popstate", onPopState);
