@@ -33,10 +33,11 @@ import DepositStatus from "./DepositStatus";
 import FiatAccountDetails from "./FiatAccountDetails";
 import InteracFund from "./InteracFund";
 import StablecoinAddress from "./StablecoinAddress";
+import { depositStepCounter, type DepositScreen } from "./stepCounter";
 import type { DepositFlowProps, DepositMethod } from "./types";
 
 type View = "account" | "method" | "country" | "provider" | "network" | "interac" | "fiat";
-type Screen = View | "amount" | "review" | "address";
+type Screen = DepositScreen;
 
 const TITLE_ID = "deposit-flow-title";
 /** More rows than this and the account or network step gets a search box. */
@@ -205,20 +206,17 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
         : view;
 
   const fiatConverting = Boolean(fiatAccount && (method === "mobile" || method === "bank"));
-  const path: Screen[] = fiatAccount && !fiatConverting ? [
-    ...(locked ? [] : (["account"] as Screen[])),
-    "method",
-    "fiat",
-  ] : [
-    ...(locked ? [] : (["account"] as Screen[])),
-    "method",
-    ...((method === "crypto" || (method === null && p.group === "crypto" && p.stepIs2)
-      ? ["network", "address"]
-      : method === "interac"
-        ? ["interac"]
-        : ["country", "provider", "amount", "review"]) as Screen[]),
-  ];
-  const position = Math.max(1, path.indexOf(screen) + 1);
+  const { position, total } = depositStepCounter({
+    locked,
+    fiatAccount: Boolean(fiatAccount),
+    fiatConverting,
+    method,
+    screen,
+    group: p.group,
+    stepIs2: p.stepIs2,
+  });
+  // Bar length before the method is known: the longest way through.
+  const barTotal = total ?? (locked ? 5 : 6);
 
   const go = (next: View) => {
     setQuery("");
@@ -709,7 +707,9 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
                     key={r.idx}
                     leading={<Flag url={r.flagUrl} className="size-8" />}
                     title={r.name}
-                    meta={[r.code, r.providerNames.slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
+                    meta={[r.code, (r.providersByRail?.[want] ?? r.providerNames).slice(0, 3).join(", ")]
+                      .filter(Boolean)
+                      .join(" · ")}
                     selected={p.countryName === r.name}
                     onClick={() => {
                       r.select();
@@ -937,7 +937,7 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
           <header className="flex items-center justify-between px-3 py-2.5 desktop:px-6 desktop:py-4">
             <MbokaLogo size={28} />
             <span className="text-dense font-semibold text-muted-foreground">
-              Step {position} of {path.length}
+              {total ? `Step ${position} of ${total}` : `Step ${position}`}
             </span>
             <button
               type="button"
@@ -952,13 +952,13 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             role="progressbar"
             aria-label="Add money progress"
             aria-valuemin={1}
-            aria-valuemax={path.length}
+            aria-valuemax={barTotal}
             aria-valuenow={position}
             className="h-0.75 shrink-0 bg-muted"
           >
             <div
               className="h-full bg-primary transition-[width] duration-250 ease-standard"
-              style={{ width: `${Math.round((position / path.length) * 100)}%` }}
+              style={{ width: `${Math.round((Math.min(position, barTotal) / barTotal) * 100)}%` }}
             />
           </div>
         </>

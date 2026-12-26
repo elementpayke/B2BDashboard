@@ -448,6 +448,7 @@ import {
 import {
   coerceStablecoinNetworkKey,
   DEPOSIT_STABLECOIN_NETWORKS,
+  depositReceiveCode,
   describeMissingOnRampDestination,
   pickFundableWalletForRail,
   resolveAfricanFundOpenIntent,
@@ -4766,6 +4767,7 @@ export default function DashboardApp(props: Props = {}) {
     );
     const depositProviderIdx = indexOfProviderName(depositProviderOptions, s.depositProviderName);
     const depositCountryRows = depositCountries.map((c, i) => {
+      const providersByRail: Partial<Record<"mobile" | "bank", string[]>> = {};
       const extraNames = c.rails.flatMap((rail) => {
         const catalog = onRampProvidersForRail(
           sendCatalogQuery.data,
@@ -4773,6 +4775,9 @@ export default function DashboardApp(props: Props = {}) {
           rail.type,
           c.code,
         );
+        const names = catalog ? catalog.map((p) => p.name) : rail.options;
+        const key = isMobileMoneyRail(rail.type) ? "mobile" : "bank";
+        providersByRail[key] = Array.from(new Set([...(providersByRail[key] ?? []), ...names]));
         return catalog ? catalog.map((p) => p.name) : [];
       });
       return {
@@ -4788,6 +4793,7 @@ export default function DashboardApp(props: Props = {}) {
         providerNames: Array.from(
           new Set(extraNames.length ? extraNames : c.rails.flatMap((rail) => rail.options)),
         ),
+        providersByRail,
         select: selectDepositCountry(i),
       };
     });
@@ -6466,11 +6472,11 @@ export default function DashboardApp(props: Props = {}) {
     depositLimits.currency === depositCountry.code.toUpperCase()
       ? limitViolation(s.depositAmount, depositLimits)
       : null;
-  const depositReceiveAssetCode = (
-    resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency ||
-    s.depositAsset ||
-    "USDC"
-  ).toUpperCase();
+  const depositReceiveAssetCode = depositReceiveCode({
+    fiatTargetCurrency: s.fundFiatAccountId ? s.fundAfricanTargetCurrency : null,
+    stablecoinCurrency: resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency,
+    depositAsset: s.depositAsset,
+  });
   const depositRateLine = depositQuote
     ? formatRateLine(
         depositQuote.amounts.rate,
@@ -7947,6 +7953,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     flagUrl: r.flagUrl,
     railTypes: r.railTypes,
     providerNames: r.providerNames,
+    providersByRail: r.providersByRail,
     select: r.select,
   }))}
   catalogLoading={sendCatalogLoading}

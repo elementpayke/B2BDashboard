@@ -57,6 +57,11 @@ export type DepositCountryRow = {
   railTypes: ("mobile" | "bank")[];
   /** Provider names, for search and the row's meta line. */
   providerNames: string[];
+  /**
+   * Provider names per rail, so the meta line under "Mobile money" lists
+   * operators only (not the country's banks). Falls back to `providerNames`.
+   */
+  providersByRail?: Partial<Record<"mobile" | "bank", string[]>>;
   select: () => void;
 };
 
