@@ -11,6 +11,7 @@ import {
 } from "./mockData";
 import { applyThemeVars, clearThemeVars } from "@/lib/theme/applyThemeVars";
 import { useDashboardUrlSync } from "@/lib/navigation/useDashboardUrlSync";
+import { useAccountDeepLinkFallback } from "@/lib/navigation/useAccountDeepLinkFallback";
 import {
   dashboardApi,
   liveRateRowsFromSummary,
@@ -441,6 +442,7 @@ import {
 } from "@/lib/services/depositRampDestination";
 import DepositFlow from "@/features/deposit/DepositFlow";
 import ReceiveModal from "@/components/deposit/ReceiveModal";
+import GetPaidModal, { type GetPaidAccount } from "@/components/deposit/GetPaidModal";
 import KybStatusPanel from "@/features/kyb/KybStatusPanel";
 import KybFlow from "@/features/kyb/KybFlow";
 import { clearAllLocalKybDrafts } from "@/lib/services/kybDraftStore";
@@ -457,10 +459,15 @@ import { mfaApi } from "@/lib/services/mfa";
 import MfaReminderBanner from "@/components/auth/MfaReminderBanner";
 import TotpEnrollment from "@/components/auth/TotpEnrollment";
 
+/** A bank identifier a payer can send to (a Mboka number alone isn't one). */
+const GET_PAID_BANK_ID_RE = /^(IBAN|Account number|Routing number|Sort code|CLABE|BIC|Transit number|Institution number|Bank code|Branch code)/i;
+
 type Props = {
   boostDarkContrast?: boolean;
   forceMobile?: boolean;
   startScreen?: string;
+  /** `/dashboard/accounts/<id>` deep link: the account to open (`fiat:<id>` / `stablecoin:<id>`). */
+  startAcctKey?: string;
   startTheme?: string;
 };
 
@@ -520,8 +527,10 @@ export default function DashboardApp(props: Props = {}) {
     selectedTxId: null as number | string | null,
     selectedInvoiceId: null as number | null,
     /** Stable key: `fiat:EUR` or `stablecoin:{accountId}` — not list index. */
-    selectedAcctKey: "" as string,
-    selectedAcctKind: "fiat" as "fiat" | "stablecoin",
+    selectedAcctKey: (props.startAcctKey ?? "") as string,
+    selectedAcctKind: (props.startAcctKey?.startsWith("stablecoin:") ? "stablecoin" : "fiat") as
+      | "fiat"
+      | "stablecoin",
     selectedCardId: "" as string,
     /** "details" | "fund" — same coords modal, fund reframes copy for bank transfer. */
     acctDetailIntent: "details" as "details" | "fund",
@@ -644,10 +653,25 @@ export default function DashboardApp(props: Props = {}) {
     }));
   }, [setState]);
 
-  // Real URLs per top-level screen (/dashboard/transactions…): address bar
-  // follows state.screen, Back/Forward switch screens and close any modal.
-  useDashboardUrlSync(state.screen, (screen) =>
-    setState({ screen, modal: null, sidebarOpen: false, moreOpen: false }),
+  // Real URLs per top-level screen (/dashboard/transactions…) and per account
+  // (/dashboard/accounts/<kind>-<id>): address bar follows state.screen,
+  // Back/Forward switch screens and close any modal.
+  useDashboardUrlSync(
+    state.screen,
+    (route) =>
+      setState({
+        screen: route.screen,
+        ...(route.selectedAcctKey
+          ? {
+              selectedAcctKey: route.selectedAcctKey,
+              selectedAcctKind: route.selectedAcctKey.startsWith("stablecoin:") ? "stablecoin" : "fiat",
+            }
+          : {}),
+        modal: null,
+        sidebarOpen: false,
+        moreOpen: false,
+      }),
+    state.screen === "accountDetail" ? state.selectedAcctKey : null,
   );
 
   // Portaled overlays (ChoicePicker) mount under document.body and miss the
@@ -1054,10 +1078,11 @@ export default function DashboardApp(props: Props = {}) {
       ? bootstrapQuery.data?.eligibility.supported_accounts
       : depositEligibilityQuery.data?.supported_accounts) ?? [];
   const needsFullFiatCoords =
-    state.selectedAcctKind === "fiat" &&
-    (state.modal === "acctDetail" ||
-      state.modal === "receive" ||
-      state.screen === "accountDetail");
+    state.modal === "getPaid" ||
+    (state.selectedAcctKind === "fiat" &&
+      (state.modal === "acctDetail" ||
+        state.modal === "receive" ||
+        state.screen === "accountDetail"));
   const depositAccountsQuery = useQuery({
     queryKey: [QK.depositAccounts],
     queryFn: depositAccountsApi.list,
@@ -4895,6 +4920,19 @@ export default function DashboardApp(props: Props = {}) {
             };
           })()
       : null;
+    // Accounts still arriving: a deep-linked account isn't "not found" yet.
+    const acctListLoading =
+      bootstrapQuery.isLoading ||
+      (!bootstrapReady && (depositAccountsQuery.isLoading || stablecoinAccountsQuery.isLoading));
+    // A direct load of /dashboard/accounts/<id> whose account doesn't exist
+    // (closed, someone else's, mistyped) lands on the Accounts list instead.
+    useAccountDeepLinkFallback({
+      startedOnAccount: props.startScreen === "accountDetail",
+      onAccountScreen: s.screen === "accountDetail",
+      loading: acctListLoading,
+      found: Boolean(acctDetail),
+      onMissing: () => setState({ screen: "wallets", modal: null }),
+    });
     // The hero already shows the balance and the identity line the rail and
     // status, so the summary strip only carries rows that add something.
     const repeatsHero = (label: string) => /balance|^rail$|^status$/i.test(label.trim());
@@ -5015,7 +5053,7 @@ export default function DashboardApp(props: Props = {}) {
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
         { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
-        { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardScreenNav("wallets"), iconBg: "var(--amber)", iconColor: "#fff" },
+        { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardMoneyModal("getPaid"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
   const liveRates = liveRateRowsFromSummary(homeFxRates);
@@ -5491,7 +5529,7 @@ export default function DashboardApp(props: Props = {}) {
   const teamConfirm = s.teamConfirm as null | { kind: "revoke" | "remove"; id: number; label: string };
   const teamConfirmBusy = !!s.teamConfirmBusy;
   const modalOpen = !!s.modal;
-  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", payout: "Bank payout", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create virtual card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
+  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", getPaid: "Get paid", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", payout: "Bank payout", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create virtual card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
     support: "Help",
     mfaSetup: "Set up 2FA",
     invoiceDetail: "Invoice",
@@ -6309,6 +6347,53 @@ export default function DashboardApp(props: Props = {}) {
       }
     : null;
   const depositLiveOrderStatus = s.depositAccept ? depositStatusQuery.data?.status ?? "processing" : null;
+  // Home → Get paid: every account, with the details a payer needs. Bank
+  // coordinates come from the full deposit-accounts list (bootstrap rows
+  // can be stubs), merged onto the listed account like the detail screen.
+  const getPaidAccounts: GetPaidAccount[] = s.modal !== "getPaid" ? [] : [
+    ...depositAccountsList.map((stub) => {
+      const overlay = stub.id
+        ? (depositAccountsQuery.data?.accounts ?? []).find((a) => String(a.id ?? "") === String(stub.id)) ?? null
+        : null;
+      const account = mergeDepositAccount(stub, overlay);
+      const view = mapDepositAccountToCardView(account);
+      const sections = buildDepositAccountDetailSections(account).map((section) => ({
+        title: section.title,
+        rows: section.rows.filter((r) => r.label !== "Settles to wallet"),
+      }));
+      return {
+        key: `fiat:${view.currency.toUpperCase()}`,
+        label: view.name,
+        rail: fiatRailForCurrency(view.currency),
+        flagUrl: view.iso ? flagUrl(view.iso) : null,
+        sections,
+        ready: sections.some((section) => section.rows.some((r) => GET_PAID_BANK_ID_RE.test(r.label))),
+        note: resolveDepositDisclaimer(account),
+      };
+    }),
+    ...stablecoinAccountsList.map((a) => {
+      const networkLabel = formatNetworkLabel(a.network);
+      const address = a.walletAddress?.trim() ?? "";
+      return {
+        key: `stablecoin:${a.id}`,
+        label: `${a.currency} · ${networkLabel}`,
+        rail: `Stablecoin · ${networkLabel}`,
+        flagUrl: null,
+        sections: [{
+          title: "Stablecoin deposit",
+          rows: [
+            { label: "Asset", value: a.currency, copyValue: a.currency },
+            { label: "Network", value: networkLabel, copyValue: networkLabel },
+            ...(address ? [{ label: "Deposit address", value: address, copyValue: address }] : []),
+          ],
+        }],
+        ready: isFundableStablecoinAccount(a),
+        note:
+          a.chainDisclaimer ||
+          `Send only ${a.currency} on ${networkLabel}. Funds sent on the wrong network may be lost.`,
+      };
+    }),
+  ];
   const receiveGroups = ["fiat","crypto"].map(g => ({ key: g, label: g === "fiat" ? "Fiat account" : "Stablecoin", select: setReceiveGroup(g), bg: s.receiveGroup === g ? "var(--ink)" : "var(--surface2)", color: s.receiveGroup === g ? "var(--bg)" : "var(--muted)" }));
   const receiveIsFiat = s.receiveGroup === "fiat";
   const receiveIsCrypto = s.receiveGroup === "crypto";
@@ -6874,7 +6959,15 @@ export default function DashboardApp(props: Props = {}) {
   onViewAllTx={goTransactions}
 />
 </>) : null}
-{(isAccountDetail && !acctDetail) ? (<>
+{(isAccountDetail && !acctDetail && acctListLoading) ? (<>
+<div className="ep-acct-detail" data-screen-label="Account detail">
+<button type="button" onClick={backToWallets} className="ep-acct-detail__back">← Accounts</button>
+<div className="ep-wallets__empty" role="status">
+<div className="ep-wallets__empty-body">Loading account…</div>
+</div>
+</div>
+</>) : null}
+{(isAccountDetail && !acctDetail && !acctListLoading) ? (<>
 <div className="ep-acct-detail" data-screen-label="Account detail">
 <button type="button" onClick={backToWallets} className="ep-acct-detail__back">← Accounts</button>
 <div className="ep-wallets__empty">
@@ -8205,6 +8298,14 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     await queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
     backToWallets();
   }}
+/>
+</>) : null}
+
+{(s.modal === "getPaid") ? (<>
+<GetPaidModal
+  accounts={getPaidAccounts}
+  onCreatePaymentLink={() => setState({ modal: null, screen: "paymentLinks", sidebarOpen: false, moreOpen: false })}
+  onOpenAccounts={() => setState({ modal: null, screen: "wallets", sidebarOpen: false, moreOpen: false })}
 />
 </>) : null}
 
