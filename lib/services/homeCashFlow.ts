@@ -30,6 +30,16 @@ function parseFiatAmount(value: string): number | null {
  * shouldn't hide every other transaction's total. Never invents a rate for
  * the skipped row; it's just left out of the sum.
  */
+/**
+ * A conversion between the customer's own accounts, or one of its ledger
+ * legs. Money changes currency but never enters or leaves the business, so it
+ * is not Money in / Money out (H-03 counted one conversion up to five times).
+ */
+export function isOwnAccountConversion(tx: Pick<Transaction, "source" | "order_type">): boolean {
+  if (String(tx.source ?? "").toLowerCase() === "currency_conversion") return true;
+  return String(tx.order_type ?? "").trim().toLowerCase() === "conversion";
+}
+
 export function moneyFlowFromTransactions(
   transactions: Transaction[],
   fx: ExchangeRates | null | undefined,
@@ -41,6 +51,7 @@ export function moneyFlowFromTransactions(
 
   for (const tx of transactions) {
     if (tx.status !== "completed") continue;
+    if (isOwnAccountConversion(tx)) continue;
     const created = Date.parse(tx.created_at);
     if (!Number.isFinite(created) || created < cutoff) continue;
 
