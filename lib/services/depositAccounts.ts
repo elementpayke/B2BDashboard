@@ -261,6 +261,7 @@ export type DepositAccount = {
   /** Mexico. */
   clabe?: string | null;
   bank_name?: string | null;
+  display_name?: string | null;
   bank_address?: Record<string, unknown> | null;
   reference?: string | null;
   destination_wallet?: string | null;
@@ -411,7 +412,7 @@ export type DepositAccountEligibility = {
 
 const STATUS_LABELS: Record<DepositAccountStatus, string> = {
   active: "Active",
-  pending: "Pending",
+  pending: "Pending — details being issued",
   unavailable: "Unavailable",
   deposit_unavailable: "Unavailable",
   closed: "Closed",
@@ -474,19 +475,25 @@ export function formatDepositAccountBalance(
 /**
  * Pure mapper from a raw `DepositAccountOut` to display-ready card fields.
  */
+function publicBankName(value: string | null | undefined): string | null {
+  const name = (value || "").trim();
+  if (!name || /^nuv$/i.test(name)) return null;
+  return name;
+}
+
 export function mapDepositAccountToCardView(account: DepositAccount): DepositAccountCardView {
   const primaryDetail = account.iban
     ? maskAccountIdentifier(account.iban)
     : account.status === "deposit_unavailable" || account.status === "unavailable"
       ? "Deposit rail unavailable"
-      : account.bank_name || account.instructions || "Coordinates pending";
+      : publicBankName(account.bank_name) || account.instructions || "Details being issued";
   const secondaryDetail = [account.bic, account.account_holder_name]
     .filter((v): v is string => Boolean(v))
     .join(" · ");
   const balance = formatDepositAccountBalance(account);
   return {
     currency: account.currency,
-    name: currencyLabel(account.currency),
+    name: account.display_name?.trim() || currencyLabel(account.currency),
     iso: currencyIso(account.currency),
     status: account.status,
     statusLabel: describeDepositAccountStatus(account.status),
@@ -922,8 +929,7 @@ export function listedDepositAccounts(accounts: readonly DepositAccount[]): Depo
 export type CreateBankAccountInput = {
   currency: string;
   /**
-   * Label the user typed. The API has no name field yet, so this is not sent —
-   * see `buildCreateBankAccountPayload`.
+   * Label the user typed. Sent as `account_name` and stored on the account.
    */
   accountName?: string;
   walletAddress?: string;
@@ -952,9 +958,10 @@ export function buildCreateBankAccountPayload(
   if (!isCurrencySupported(currency, supportedCurrencies)) {
     throw new Error(`${currency} accounts aren't available yet.`);
   }
-  const body: { currency: string; wallet_address?: string; country_code?: string } = {
+  const body: { currency: string; wallet_address?: string; country_code?: string; account_name?: string } = {
     currency,
   };
+  if (input.accountName?.trim()) body.account_name = input.accountName.trim();
   if (input.walletAddress) body.wallet_address = input.walletAddress;
   if (input.countryCode) body.country_code = input.countryCode;
   return body;

@@ -177,7 +177,9 @@ export function maxSendableAmount(
 /** "4:05" until the quote expires, "0:00" once it has. Null without an expiry. */
 export function formatCountdown(expiresAt: string | null | undefined, nowMs: number): string | null {
   if (!expiresAt) return null;
-  const end = Date.parse(expiresAt);
+  const raw = expiresAt.trim();
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  const end = Date.parse(hasZone ? raw : `${raw}Z`);
   if (!Number.isFinite(end)) return null;
   const left = Math.max(0, Math.floor((end - nowMs) / 1000));
   const m = Math.floor(left / 60);

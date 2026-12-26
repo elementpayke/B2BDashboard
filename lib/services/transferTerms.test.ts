@@ -247,6 +247,7 @@ describe("formatCountdown", () => {
     expect(formatCountdown("2026-10-14T11:59:00Z", now)).toBe("0:00");
     expect(formatCountdown(null, now)).toBeNull();
     expect(formatCountdown("not a date", now)).toBeNull();
+    expect(formatCountdown("2026-10-14T12:04:05", now)).toBe("4:05");
   });
 });
 
