@@ -24,6 +24,7 @@ import {
   ledgerPreviewToConversionOut,
   ledgerResultToConversionOut,
   ledgerConversionsApi,
+  CONVERSION_STAGE_LABELS,
 } from "@/lib/services/ledgerConversions";
 
 describe("ledgerPreviewToConversionOut", () => {
@@ -218,5 +219,12 @@ describe("describeLedgerConversionError", () => {
     const msg = describeLedgerConversionError(err, "Convert failed");
     expect(msg.toLowerCase()).not.toMatch(/0\.00|mock/);
     expect(msg).toMatch(/not supported|Convert failed|KES|supported/i);
+  });
+});
+
+describe("conversion stage labels (H-13)", () => {
+  it("never shows the provider's raw first state", () => {
+    expect(CONVERSION_STAGE_LABELS.new).toBe("Submitted");
+    expect(CONVERSION_STAGE_LABELS.submitted).toBe("Submitted");
   });
 });
