@@ -8,6 +8,7 @@ import {
   isCurrencySupported,
   isStablecoinSupported,
   isStablecoinNetworkSupported,
+  isFiatAccountNameTaken,
   networksForStablecoin,
   type SupportedAccountDescriptor,
 } from "@/lib/services/depositAccounts";
@@ -33,6 +34,18 @@ export type CreateAccountModalProps = {
   occupiedSlots?: readonly string[];
   /** ISO currencies already held (e.g. USD, EUR). */
   occupiedCurrencies?: readonly string[];
+  /**
+   * Open accounts per ISO currency. Defaults to one for each of
+   * `occupiedCurrencies`.
+   */
+  currencyAccountCounts?: Readonly<Record<string, number>>;
+  /**
+   * Open accounts the banking provider issues per currency (from eligibility).
+   * Defaults to 1; a currency is only unavailable once it reaches this.
+   */
+  maxAccountsPerCurrency?: number;
+  /** Names of the open accounts per ISO currency, to keep new names distinct. */
+  accountNamesByCurrency?: Readonly<Record<string, readonly string[]>>;
   /**
    * Live currency list from `supportedCurrenciesFromEligibility` — defaults
    * to the static USD/EUR constant when the backend hasn't shipped
@@ -87,15 +100,25 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
   );
   const supportedCurrencies = p.supportedCurrencies ?? SUPPORTED_IBAN_CURRENCIES;
   const currencyOptions = currencyOptionsFor(supportedCurrencies);
+  const maxPerCurrency =
+    Number.isInteger(p.maxAccountsPerCurrency) && (p.maxAccountsPerCurrency as number) >= 1
+      ? (p.maxAccountsPerCurrency as number)
+      : 1;
+  const openCount = (code: string): number => {
+    const key = code.trim().toUpperCase();
+    const counted = p.currencyAccountCounts?.[key];
+    if (typeof counted === "number") return counted;
+    return occupiedCurrencies.has(key) ? 1 : 0;
+  };
+  // "Full" is the provider's limit, not "already has one".
+  const isCurrencyFull = (code: string): boolean => openCount(code) >= maxPerCurrency;
 
   const selectedCurrency = (p.createAccountStablecoin || "USDC").trim().toUpperCase();
   const networksForAsset = networksForStablecoin(selectedCurrency);
   const availableNetworks = networksForAsset.filter(
     (code) => !occupiedSlots.has(slotKey(selectedCurrency, code)),
   );
-  const availableCurrencies = supportedCurrencies.filter(
-    (code) => !occupiedCurrencies.has(code),
-  );
+  const availableCurrencies = supportedCurrencies.filter((code) => !isCurrencyFull(code));
 
   const anyStablecoinSlotOpen = STABLECOIN_OPTIONS.some((o) => {
     if (!isStablecoinSupported(o.code)) return false;
@@ -112,13 +135,23 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
     ? Boolean(p.createAccountNetwork) &&
       Boolean(p.createAccountStablecoin) &&
       occupiedSlots.has(slotKey(p.createAccountStablecoin, p.createAccountNetwork))
-    : Boolean(p.createAccountCurrency) &&
-      occupiedCurrencies.has(p.createAccountCurrency.trim().toUpperCase());
+    : Boolean(p.createAccountCurrency) && isCurrencyFull(p.createAccountCurrency);
+
+  // Same-currency accounts are told apart by name, so a second one needs its own.
+  const nameTaken =
+    !isStablecoin &&
+    Boolean(p.createAccountCurrency) &&
+    isFiatAccountNameTaken(
+      p.accountNamesByCurrency,
+      p.createAccountCurrency,
+      p.createAccountName,
+    );
 
   const canSubmit =
     !p.createAccountSaving &&
     !slotsFull &&
     !selectedSlotTaken &&
+    !nameTaken &&
     // Only a real charge needs consent. Gating on a published 0.00 would make
     // the user tick a box to agree to nothing.
     (!requiresFeeAck || feeAcknowledged);
@@ -184,7 +217,9 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
         <div className="ep-wallets-create__error" role="status">
           {isStablecoin
             ? "You already have a stablecoin account on every available asset and network."
-            : `You already have fiat accounts for every supported currency (${supportedCurrencies.join(", ")}).`}
+            : maxPerCurrency > 1
+              ? `You already have ${maxPerCurrency} accounts in every supported currency (${supportedCurrencies.join(", ")}).`
+              : `You already have fiat accounts for every supported currency (${supportedCurrencies.join(", ")}).`}
         </div>
       ) : null}
 
@@ -200,7 +235,15 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
           autoComplete="off"
           className="ep-wallets-create__control"
           disabled={slotsFull || p.createAccountSaving}
+          aria-invalid={nameTaken || undefined}
+          aria-describedby={nameTaken ? "create-account-name-error" : undefined}
         />
+        {nameTaken ? (
+          <div id="create-account-name-error" className="ep-wallets-create__error" role="alert">
+            You already have a {p.createAccountCurrency.trim().toUpperCase()} account called{" "}
+            &ldquo;{p.createAccountName.trim()}&rdquo;. Choose a different name.
+          </div>
+        ) : null}
       </div>
 
       {isStablecoin ? (
@@ -303,7 +346,8 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
             <option value="">Select currency</option>
             {currencyOptions.map((c) => {
               const supported = isCurrencySupported(c.code, supportedCurrencies);
-              const taken = occupiedCurrencies.has(c.code.trim().toUpperCase());
+              const open = openCount(c.code);
+              const taken = isCurrencyFull(c.code);
               return (
                 <option
                   key={c.code}
@@ -314,14 +358,20 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
                   {!supported
                     ? " — not available yet"
                     : taken
-                      ? " — already open"
-                      : ""}
+                      ? maxPerCurrency > 1
+                        ? ` — limit of ${maxPerCurrency} reached`
+                        : " — already open"
+                      : open > 0
+                        ? ` — ${open} open`
+                        : ""}
                 </option>
               );
             })}
           </select>
           <div className="ep-wallets-create__hint">
-            Bank accounts are issued one per currency ({supportedCurrencies.join(", ")} only).
+            {maxPerCurrency > 1
+              ? `Available in ${supportedCurrencies.join(", ")}. You can open up to ${maxPerCurrency} accounts in the same currency; the name tells them apart.`
+              : `Bank accounts are issued one per currency (${supportedCurrencies.join(", ")} only).`}
           </div>
         </div>
       )}

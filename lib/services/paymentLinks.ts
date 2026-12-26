@@ -5,6 +5,7 @@
  * calls the same-origin /api/pay BFF routes, which sign the payer's IP.
  */
 import { mboka, type MbokaSchema } from "@/lib/api/mboka";
+import { fiatAccountLabel } from "@/lib/services/depositAccounts";
 
 export type PaymentLink = MbokaSchema<"PaymentLinkOut">;
 export type PaymentLinkDetail = MbokaSchema<"PaymentLinkDetailOut">;
@@ -43,6 +44,7 @@ type FiatLike = {
   entity_id?: string | null;
   currency?: string | null;
   status?: string | null;
+  display_name?: string | null;
 };
 
 export function linkAccounts(fiats: FiatLike[]): LinkAccount[] {
@@ -51,7 +53,7 @@ export function linkAccounts(fiats: FiatLike[]): LinkAccount[] {
     const currency = String(a.currency || "").trim().toUpperCase();
     if (!a.id || !a.entity_id || !linkLimits(currency)) continue;
     if (!READY.has(String(a.status || "").trim().toLowerCase())) continue;
-    out.push({ entityId: a.entity_id, accountId: a.id, currency, label: `${currency} account` });
+    out.push({ entityId: a.entity_id, accountId: a.id, currency, label: fiatAccountLabel(a) });
   }
   return out;
 }

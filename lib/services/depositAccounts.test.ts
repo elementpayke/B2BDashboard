@@ -926,3 +926,81 @@ describe("mergeDepositAccount", () => {
     ).toBe("FR7630006000011234567890189");
   });
 });
+
+describe("several accounts in one currency", () => {
+  it("reads the provider limit from eligibility, defaulting to one", async () => {
+    const { maxAccountsPerCurrency } = await import("./depositAccounts");
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 5 })).toBe(5);
+    expect(maxAccountsPerCurrency({})).toBe(1);
+    expect(maxAccountsPerCurrency(null)).toBe(1);
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 0 })).toBe(1);
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 2.5 })).toBe(1);
+  });
+
+  it("counts accounts per currency by account id, not by row", async () => {
+    const { fiatAccountCounts, fullFiatCurrencyCodes } = await import("./depositAccounts");
+    const accounts = [
+      { id: "58", currency: "USD" },
+      { id: "58", currency: "usd" }, // same account listed under a second entity id
+      { id: "59", currency: "USD" },
+      { id: "60", currency: "EUR" },
+    ];
+    expect(fiatAccountCounts(accounts)).toEqual({ USD: 2, EUR: 1 });
+    expect([...fullFiatCurrencyCodes(accounts, 2)]).toEqual(["USD"]);
+    expect([...fullFiatCurrencyCodes(accounts, 1)].sort()).toEqual(["EUR", "USD"]);
+    expect(fullFiatCurrencyCodes(accounts, 5).size).toBe(0);
+  });
+
+  it("keys a fiat account by id and still resolves a currency key", async () => {
+    const { fiatAccountKey, findFiatAccountByKey } = await import("./depositAccounts");
+    const main = { id: "58", currency: "USD", display_name: "Main" };
+    const payroll = { id: "59", currency: "USD", display_name: "Payroll" };
+    const accounts = [main, payroll];
+    expect(fiatAccountKey(payroll)).toBe("fiat:59");
+    expect(fiatAccountKey({ currency: "eur" })).toBe("fiat:EUR");
+    expect(findFiatAccountByKey(accounts, "fiat:59")).toBe(payroll);
+    expect(findFiatAccountByKey(accounts, "fiat:58")).toBe(main);
+    expect(findFiatAccountByKey(accounts, "fiat:USD")).toBe(main);
+    expect(findFiatAccountByKey(accounts, "fiat:GBP")).toBeNull();
+    expect(findFiatAccountByKey(accounts, "stablecoin:59")).toBeNull();
+    expect(findFiatAccountByKey(accounts, "")).toBeNull();
+  });
+
+  it("labels an account by the name the customer gave it", async () => {
+    const { fiatAccountLabel } = await import("./depositAccounts");
+    expect(fiatAccountLabel({ currency: "USD", display_name: " Payroll " })).toBe("Payroll · USD");
+    expect(fiatAccountLabel({ currency: "eur", display_name: "Payroll" })).toBe("Payroll · EUR");
+    expect(fiatAccountLabel({ currency: "usd", display_name: "" })).toBe("USD account");
+    expect(fiatAccountLabel({ currency: "USD" })).toBe("USD account");
+  });
+
+  it("finds a name already used in the same currency only", async () => {
+    const { fiatAccountNamesByCurrency, isFiatAccountNameTaken } = await import(
+      "./depositAccounts"
+    );
+    const names = fiatAccountNamesByCurrency([
+      { currency: "USD", display_name: "Main" },
+      { currency: "usd", display_name: "Payroll" },
+      { currency: "EUR", display_name: null },
+    ]);
+    expect(names).toEqual({ USD: ["Main", "Payroll"] });
+    expect(isFiatAccountNameTaken(names, "usd", "  PAYROLL ")).toBe(true);
+    expect(isFiatAccountNameTaken(names, "EUR", "Payroll")).toBe(false);
+    expect(isFiatAccountNameTaken(names, "USD", "")).toBe(false);
+    expect(isFiatAccountNameTaken(undefined, "USD", "Main")).toBe(false);
+  });
+
+  it("asks for another account only when told to, and needs a name for it", async () => {
+    const { buildCreateBankAccountPayload } = await import("./depositAccounts");
+    expect(buildCreateBankAccountPayload({ currency: "usd", accountName: "Main" })).toEqual({
+      currency: "USD",
+      account_name: "Main",
+    });
+    expect(
+      buildCreateBankAccountPayload({ currency: "usd", accountName: "Payroll", additional: true }),
+    ).toEqual({ currency: "USD", account_name: "Payroll", additional: true });
+    expect(() => buildCreateBankAccountPayload({ currency: "USD", additional: true })).toThrow(
+      /name/i,
+    );
+  });
+});
