@@ -126,6 +126,19 @@ export function isFiatCurrencyOccupied(
   return occupiedFiatCurrencyCodes(accounts).has(code);
 }
 
+/**
+ * Rail chip for a fiat account card ("ACH · Wire · SWIFT"). US accounts carry
+ * a routing and account number, not an IBAN (M-05).
+ */
+export function fiatRailLabel(code: string): string {
+  const c = code.trim().toUpperCase();
+  if (c === "EUR") return "IBAN · SEPA";
+  if (c === "GBP") return "IBAN · Faster Pay";
+  if (c === "USD") return "ACH · Wire · SWIFT";
+  if (c === "KES") return "Mobile money";
+  return "Bank transfer";
+}
+
 /** Flag-image ISO for a currency code, for the same chip/card UI used elsewhere. */
 export function currencyIso(code: string | null | undefined): string | null {
   if (!code) return null;
@@ -133,16 +146,31 @@ export function currencyIso(code: string | null | undefined): string | null {
   return CURRENCY_OPTIONS.find((c) => c.code === norm)?.iso ?? null;
 }
 
-/** Human label for a currency code, falling back to the raw code. */
+/**
+ * English name of an ISO 4217 code ("Ugandan Shilling" for UGX), or null when
+ * the runtime doesn't know it. Used for currencies the backend offers before
+ * `CURRENCY_OPTIONS` has an entry for them (L-10).
+ */
+export function isoCurrencyName(code: string): string | null {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code);
+    if (!name || name.toUpperCase() === code) return null;
+    return name.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  } catch {
+    return null;
+  }
+}
+
+/** Human label for a currency code, falling back to the ISO name, then the raw code. */
 export function currencyLabel(code: string | null | undefined): string {
   if (!code) return "—";
   const norm = code.trim().toUpperCase();
-  return CURRENCY_OPTIONS.find((c) => c.code === norm)?.label ?? norm;
+  return CURRENCY_OPTIONS.find((c) => c.code === norm)?.label ?? isoCurrencyName(norm) ?? norm;
 }
 
 /**
- * `CURRENCY_OPTIONS` plus a synthetic entry (raw code as its own label, no
- * flag) for any backend-declared currency this dashboard has no display
+ * `CURRENCY_OPTIONS` plus a synthetic entry (its ISO name, or the raw code
+ * when the runtime has none; no flag) for any backend-declared currency this dashboard has no display
  * metadata for yet — so a brand-new Nuvion-backed currency still renders in
  * the picker instead of being silently dropped.
  */
@@ -153,7 +181,7 @@ export function currencyOptionsFor(supportedCurrencies: readonly string[]): Curr
     const code = raw.trim().toUpperCase();
     if (!code || known.has(code)) continue;
     known.add(code);
-    extras.push({ code, label: code, iso: null });
+    extras.push({ code, label: isoCurrencyName(code) ?? code, iso: null });
   }
   return extras.length ? [...CURRENCY_OPTIONS, ...extras] : CURRENCY_OPTIONS;
 }
