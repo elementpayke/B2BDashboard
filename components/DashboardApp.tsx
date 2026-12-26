@@ -5022,6 +5022,7 @@ export default function DashboardApp(props: Props = {}) {
             // A pending account has no bank details to put in a letter yet.
             showDownloadLetter: rows.length > 0 && view.status !== "pending",
             accountId: selectedDepositAccount.id ? String(selectedDepositAccount.id) : null,
+            pendingUsable: isPendingButUsable(selectedDepositAccount),
           };
         })()
       : selectedStablecoinAccount

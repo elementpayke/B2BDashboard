@@ -19,6 +19,11 @@ export type AccountDetailModalProps = {
     currency: string;
     name: string;
     status?: string;
+    /**
+     * A pending account that already exists at the banking partner (it has its
+     * Mboka number): it can move money now and only lacks bank details.
+     */
+    pendingUsable?: boolean;
     /** Legal / beneficiary account holder from the API — never a currency label. */
     beneficiary?: string | null;
     rows: AccountDetailRow[];
@@ -423,13 +428,13 @@ export default function AccountDetailModal({
         </div>
       )}
 
-      {isPending && bankRows.length > 0 ? (
+      {isPending && acctDetail.pendingUsable === true ? (
         <div className="ep-wallets-detail__pending" role="status">
           <div className="ep-wallets-detail__pending-title">No bank details yet</div>
           <div className="ep-wallets-detail__pending-body">
-            This account is open. You can already move money between your Mboka accounts and
-            fund cards from it. Generate bank details to get paid from a bank, locally or from
-            abroad.
+            This account is open. You can already send to and receive from Mboka accounts
+            {acctDetail.currency.trim().toUpperCase() === "USD" ? " and fund cards from it" : ""}.
+            Generate bank details to get paid from a bank, locally or from abroad.
           </div>
         </div>
       ) : null}
