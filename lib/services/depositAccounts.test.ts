@@ -1014,7 +1014,7 @@ describe("pending account that is already open at the banking partner", () => {
     expect(isPendingButUsable({ status: "pending" })).toBe(false);
     expect(isPendingButUsable({ status: "active", internal_account_number: "1" })).toBe(false);
     expect(isPendingButUsable(null)).toBe(false);
-    expect(describeDepositAccount(usable)).toBe("Open — bank details pending");
+    expect(describeDepositAccount(usable)).toBe("Open — no bank details yet");
     expect(describeDepositAccount({ status: "pending" })).toBe("Pending — details being issued");
     expect(describeDepositAccount({ status: "active" })).toBe("Active");
   });
@@ -1038,7 +1038,7 @@ describe("pending account that is already open at the banking partner", () => {
       title: "Mboka transfer",
       rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
     });
-    expect(mapDepositAccountToCardView(account).statusLabel).toBe("Open — bank details pending");
+    expect(mapDepositAccountToCardView(account).statusLabel).toBe("Open — no bank details yet");
   });
 
   it("prefers the top-up reference when both are present", async () => {

@@ -560,7 +560,7 @@ export function isPendingButUsable(
 export function describeDepositAccount(
   account: Pick<DepositAccount, "status" | "internal_account_number">,
 ): string {
-  if (isPendingButUsable(account)) return "Open — bank details pending";
+  if (isPendingButUsable(account)) return "Open — no bank details yet";
   return describeDepositAccountStatus(account.status);
 }
 
@@ -1149,6 +1149,16 @@ export const depositAccountsApi = {
         "/v1/iban/accounts",
         buildCreateBankAccountPayload(input, supportedCurrencies),
       ),
+    ),
+  /**
+   * Generate the bank details of a pending account. The banking provider
+   * charges for this, so call it only from an explicit user action. Returns
+   * the account: `active` once the details exist, else still `pending`.
+   */
+  requestBankDetails: (accountId: string) =>
+    apiEnvelope<DepositAccount>(
+      "POST",
+      `/v1/iban/accounts/${encodeURIComponent(accountId)}/bank-details`,
     ),
   /**
    * On-demand sync: queries Nuvion live and reconciles Mboka's/the

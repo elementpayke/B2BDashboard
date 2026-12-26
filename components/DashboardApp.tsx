@@ -422,6 +422,7 @@ import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
+import BankDetailsOffer from "@/features/deposit/BankDetailsOffer";
 import { linkAccounts } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
@@ -4479,6 +4480,30 @@ export default function DashboardApp(props: Props = {}) {
       });
     }
   };
+  /** Explicit, charged request to the banking provider: never call this on load. */
+  const generateBankDetails = async (accountId: string): Promise<boolean> => {
+    const account = await depositAccountsApi.requestBankDetails(accountId);
+    queryClient.setQueryData<DashboardBootstrap | undefined>(
+      [QK.dashboardBootstrap],
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              fiatAccounts: applySyncedDepositAccount(prev.fiatAccounts, accountId, account),
+            }
+          : prev,
+    );
+    queryClient.setQueryData<DepositAccountListResult | undefined>(
+      [QK.depositAccounts],
+      (prev) =>
+        prev
+          ? { ...prev, accounts: applySyncedDepositAccount(prev.accounts, accountId, account) }
+          : prev,
+    );
+    queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
+    queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
+    return account.status === "active";
+  };
   const refreshDepositAccount = async (accountId: string) => {
     const synced = await depositAccountsApi.sync(accountId);
     await queryClient.cancelQueries({ queryKey: [QK.dashboardBootstrap] });
@@ -4500,6 +4525,7 @@ export default function DashboardApp(props: Props = {}) {
         accounts: applySyncedDepositAccount(prev?.accounts, accountId, synced),
       }),
     );
+    return synced.status === "active";
   };
   useEffect(() => {
     if (state.modal !== "acctDetail") return;
@@ -6949,7 +6975,7 @@ export default function DashboardApp(props: Props = {}) {
   fundDisabledReason={
     selectedDepositAccount && selectedDepositAccount.status === "pending"
       ? isPendingButUsable(selectedDepositAccount)
-        ? "Bank details haven't been issued yet. Move money in from another account (More), or request the details under Details."
+        ? "This account has no bank details yet. Move money in from another account (More), or generate the bank details below."
         : "This account is pending until the bank details are issued."
       : selectedDepositAccount && selectedFiatUnavailable
         ? "Deposit rail unavailable for this account."
@@ -6960,10 +6986,21 @@ export default function DashboardApp(props: Props = {}) {
       ? selectedDepositAccount.status === "active"
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
+  notice={
+    selectedDepositAccount && selectedDepositAccount.status === "pending" && selectedDepositAccount.id ? (
+      <BankDetailsOffer
+        key={String(selectedDepositAccount.id)}
+        currency={selectedDepositAccount.currency}
+        mbokaNumber={selectedDepositAccount.internal_account_number}
+        onGenerate={() => generateBankDetails(String(selectedDepositAccount.id))}
+        onCheck={() => refreshDepositAccount(String(selectedDepositAccount.id))}
+      />
+    ) : undefined
+  }
   sendDisabledReason={
     selectedDepositAccount && selectedDepositAccount.status === "pending"
       ? isPendingButUsable(selectedDepositAccount)
-        ? "Sending out is available once the bank details are issued. You can move money between your accounts from More."
+        ? "Sending out needs bank details. You can move money between your accounts from More."
         : "This account is pending until the bank details are issued."
       : undefined
   }
@@ -8381,6 +8418,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   copiedField={s.copiedField}
   copyField={copyField}
   onRefreshAccount={refreshDepositAccount}
+  onRequestBankDetails={generateBankDetails}
 />
 </>) : null}
 

@@ -48,7 +48,12 @@ export type AccountDetailModalProps = {
    * call. Button is gated on `acctDetail.accountId` and `status === "active"`
    * so it never appears before both the account exists and this prop is wired.
    */
-  onRefreshAccount?: (accountId: string) => Promise<void>;
+  onRefreshAccount?: (accountId: string) => Promise<unknown>;
+  /**
+   * Generate the bank details of a pending account (an explicit, charged
+   * request to the banking provider). Refresh never does this.
+   */
+  onRequestBankDetails?: (accountId: string) => Promise<unknown>;
 };
 
 /** Display-only IBAN grouping — copy still uses the raw `copyValue`. */
@@ -237,6 +242,7 @@ export default function AccountDetailModal({
   copyField,
   openModalSwapFromAcct,
   onRefreshAccount,
+  onRequestBankDetails,
 }: AccountDetailModalProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
@@ -247,11 +253,12 @@ export default function AccountDetailModal({
 
   async function handleRefresh() {
     const accountId = acctDetail?.accountId;
-    if (!accountId || !onRefreshAccount || refreshing) return;
+    const act = acctDetail?.status === "pending" ? onRequestBankDetails : onRefreshAccount;
+    if (!accountId || !act || refreshing) return;
     setRefreshing(true);
     setRefreshError("");
     try {
-      await onRefreshAccount(accountId);
+      await act(accountId);
       setDetailsRequested(true);
     } catch (err) {
       setRefreshError(err instanceof Error ? err.message : "Couldn't refresh this account.");
@@ -408,28 +415,29 @@ export default function AccountDetailModal({
         })
       ) : (
         <div className="ep-wallets-detail__pending" role="status">
-          <div className="ep-wallets-detail__pending-title">Bank details not issued yet</div>
+          <div className="ep-wallets-detail__pending-title">No bank details yet</div>
           <div className="ep-wallets-detail__pending-body">
             {acctDetail.instructions ||
-              "The bank details for receiving money from outside Mboka haven't been issued for this account yet. They will show here once they are ready."}
+              "This account has no bank details yet. Generate them to get paid from a bank, locally or from abroad."}
           </div>
         </div>
       )}
 
       {isPending && bankRows.length > 0 ? (
         <div className="ep-wallets-detail__pending" role="status">
-          <div className="ep-wallets-detail__pending-title">Bank details not issued yet</div>
+          <div className="ep-wallets-detail__pending-title">No bank details yet</div>
           <div className="ep-wallets-detail__pending-body">
             This account is open. You can already move money between your Mboka accounts and
-            fund cards from it. The bank details for receiving money from outside Mboka
-            haven&rsquo;t been issued yet.
+            fund cards from it. Generate bank details to get paid from a bank, locally or from
+            abroad.
           </div>
         </div>
       ) : null}
 
       {isPending && detailsRequested && !refreshError ? (
         <p className="ep-wallets-detail__pending-body" role="status">
-          Requested. The bank details aren&rsquo;t ready yet; check back in a few minutes.
+          Requested. The bank details aren&rsquo;t ready yet. They&rsquo;ll show here once they are
+          issued.
         </p>
       ) : null}
 
@@ -437,8 +445,7 @@ export default function AccountDetailModal({
         const canDownloadLetter = showLetter && !depositUnavailable;
         const canRefresh = Boolean(
           acctDetail.accountId &&
-            (acctDetail.status === "active" || isPending) &&
-            onRefreshAccount,
+            (isPending ? onRequestBankDetails : acctDetail.status === "active" && onRefreshAccount),
         );
         const letterButton = canDownloadLetter ? (
           <button
@@ -467,8 +474,8 @@ export default function AccountDetailModal({
           >
             {isPending
               ? refreshing
-                ? "Requesting…"
-                : "Request bank details"
+                ? "Generating…"
+                : "Generate bank details"
               : refreshing
                 ? "Refreshing…"
                 : "Refresh details"}

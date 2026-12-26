@@ -351,27 +351,31 @@ describe("AccountDetailModal — pending account", () => {
         copiedField=""
         copyField={vi.fn(() => vi.fn())}
         acctDetail={pendingWithNumber}
-        onRefreshAccount={vi.fn()}
+        onRequestBankDetails={vi.fn()}
       />,
     );
     expect(screen.getByText("8800112233")).toBeTruthy();
-    expect(screen.getByText("Bank details not issued yet")).toBeTruthy();
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
     expect(screen.getByText(/move money between your Mboka accounts/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Download bank letter/i })).toBeNull();
   });
 
   it("lets the user request the bank details and confirms the request", async () => {
-    const onRefreshAccount = vi.fn().mockResolvedValue(undefined);
+    const onRequestBankDetails = vi.fn().mockResolvedValue(false);
+    const onRefreshAccount = vi.fn();
     render(
       <AccountDetailModal
         copiedField=""
         copyField={vi.fn(() => vi.fn())}
         acctDetail={pendingWithNumber}
+        onRequestBankDetails={onRequestBankDetails}
         onRefreshAccount={onRefreshAccount}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Request bank details" }));
-    await waitFor(() => expect(onRefreshAccount).toHaveBeenCalledWith("59"));
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
+    await waitFor(() => expect(onRequestBankDetails).toHaveBeenCalledWith("59"));
+    // A refresh must never be what generates (and pays for) bank details.
+    expect(onRefreshAccount).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText(/^Requested\./)).toBeTruthy());
   });
 
@@ -381,11 +385,11 @@ describe("AccountDetailModal — pending account", () => {
         copiedField=""
         copyField={vi.fn(() => vi.fn())}
         acctDetail={{ currency: "USD", name: "cards", status: "pending", accountId: "59", rows: [] }}
-        onRefreshAccount={vi.fn()}
+        onRequestBankDetails={vi.fn()}
       />,
     );
-    expect(screen.getByText("Bank details not issued yet")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Request bank details" })).toBeTruthy();
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Generate bank details" })).toBeTruthy();
   });
 
   it("shows why the request failed", async () => {
@@ -394,10 +398,10 @@ describe("AccountDetailModal — pending account", () => {
         copiedField=""
         copyField={vi.fn(() => vi.fn())}
         acctDetail={pendingWithNumber}
-        onRefreshAccount={vi.fn().mockRejectedValue(new Error("Try again shortly."))}
+        onRequestBankDetails={vi.fn().mockRejectedValue(new Error("Try again shortly."))}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Request bank details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Try again"));
     expect(screen.queryByText(/^Requested\./)).toBeNull();
   });
