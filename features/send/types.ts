@@ -125,6 +125,14 @@ export type SendFlowProps = {
   /** Most the corridor and/or source wallet support, in the typed
    *  currency — null when neither is known. */
   sendMaxAmount?: string | null;
+  /** The currency `sendMaxAmount` is really in — the funding wallet's asset
+   *  (e.g. USDT) when its balance is the limit. Falls back to the box's unit. */
+  sendMaxCurrency?: string | null;
+  /** Mboka to Mboka: opens the book transfer to another Mboka account.
+   *  Undefined shows the row as coming soon. */
+  onMbokaTransfer?: () => void;
+  /** Why Mboka to Mboka can't be used yet (e.g. no account to pay from). */
+  mbokaTransferDisabledReason?: string | null;
   /** Fills the amount field with `sendMaxAmount` for country sends. Undefined hides the button. */
   onMaxSendAmount?: () => void;
   /** Fills the amount field with `sendMaxAmount` for crypto/stablecoin sends. */
