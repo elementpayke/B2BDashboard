@@ -22,6 +22,12 @@ import {
   noteIssuedCardLivePatch,
   reconcileIssuedCardsList,
   resolveUsdFundingAccount,
+  resolveUsdFundingAccounts,
+  describeUsdFundingOption,
+  defaultCardName,
+  isCardRemovable,
+  CARD_TYPE_COPY,
+  cardsApi,
   stripCardSecrets,
   type IssuedCard,
   type IssuedCardsList,
@@ -118,7 +124,7 @@ describe("describeUsdFunding", () => {
         balanceLabel: "10.00",
         status: "active",
       }),
-    ).toMatch(/not a separate card wallet/);
+    ).toMatch(/no separate card balance/);
   });
 });
 
@@ -332,5 +338,112 @@ describe("reconcileIssuedCardsList", () => {
       status: "active",
       provider_ready: true,
     });
+  });
+});
+
+describe("resolveUsdFundingAccounts", () => {
+  it("puts the primary USD account first and adds other active fiat USD accounts", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+      { id: "29", currency: "KES", asset_type: "fiat", status: "active" },
+      { id: "25", currency: "USD", asset_type: "stablecoin", status: "active" },
+      { id: "31", currency: "USD", asset_type: "fiat", status: "pending" },
+      { id: "40", currency: "USD", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [
+        { id: "22", currency: "USD", status: "active", iban: "US1234567890123456", entity_id: "e1" } as never,
+      ],
+      entities: [{ id: "e1" }] as never,
+    });
+
+    expect(accounts.map((a) => a.accountId)).toEqual(["22", "40"]);
+    expect(accounts[0].accountMask).toBe("US12 ···· 3456");
+  });
+
+  it("lists an account once when the business appears under two entity ids", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [],
+      entities: [{ id: "pcus_1" }, { id: "9" }] as never,
+    });
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ entityId: "pcus_1", accountId: "22" });
+  });
+
+  it("returns an empty list when there is no active USD account", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "29", currency: "KES", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [],
+      entities: [{ id: "e1" }] as never,
+    });
+    expect(accounts).toEqual([]);
+  });
+});
+
+describe("create-card copy", () => {
+  it("labels funding options with the account and its balance", () => {
+    expect(
+      describeUsdFundingOption({
+        entityId: "e1", accountId: "22", currency: "USD", balanceLabel: "2.17", status: "active",
+        accountMask: "US12 ···· 3456",
+      }),
+    ).toBe("USD US12 ···· 3456 · $2.17 available");
+    expect(
+      describeUsdFundingOption({
+        entityId: "e1", accountId: "40", currency: "USD", balanceLabel: "—", status: "active",
+      }),
+    ).toBe("USD account #40 · balance unavailable");
+  });
+
+  it("names cards when the name is left empty", () => {
+    expect(defaultCardName("virtual")).toBe("Virtual card");
+    expect(defaultCardName("disposable")).toBe("Disposable card");
+  });
+
+  it("does not describe disposable cards as single-use", () => {
+    expect(CARD_TYPE_COPY.disposable.desc).toMatch(/expiry date/);
+    expect(CARD_TYPE_COPY.disposable.desc).not.toMatch(/single-use/i);
+  });
+});
+
+describe("isCardRemovable", () => {
+  it("only allows removing cards that failed to issue", () => {
+    expect(isCardRemovable({ status: "failed" })).toBe(true);
+    expect(isCardRemovable({ status: "FAILED" })).toBe(true);
+    for (const status of ["active", "blocked", "frozen", "pending", "closed", null]) {
+      expect(isCardRemovable({ status })).toBe(false);
+    }
+  });
+});
+
+describe("cardsApi.remove", () => {
+  it("sends DELETE to the card on its own account", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: "success", message: "Card removed.", data: { id: "1", account_id: "22", status: "closed" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const out = await cardsApi.remove("pcus_1", "22", "1");
+      expect(out).toEqual({ id: "1", account_id: "22", status: "closed" });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toContain("/v1/entities/pcus_1/accounts/22/cards/1");
+      expect(init.method).toBe("DELETE");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
