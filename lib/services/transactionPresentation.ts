@@ -143,7 +143,25 @@ function shortReference(value: string): string {
   return `${value.slice(0, 10)}…${value.slice(-5)}`;
 }
 
+/**
+ * The number the deposit confirmation showed ("#126"): a mobile money or bank
+ * top-up into an account must read the same in Activity (M-21).
+ */
+function fundOrderReference(transaction: Transaction): string | null {
+  if (!isFiatAccountDeposit(transaction)) return null;
+  const id = Number(transaction.merchant_order_id);
+  return Number.isInteger(id) && id > 0 ? `#${id}` : null;
+}
+
+/** Last four digits only: "•••• 5678". Short or empty values give null. */
+function maskedPayerNumber(raw: string | null | undefined): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 7 ? `•••• ${digits.slice(-4)}` : null;
+}
+
 export function transactionReference(transaction: Transaction): string {
+  const fundRef = fundOrderReference(transaction);
+  if (fundRef) return fundRef;
   if (isInboundStellarDeposit(transaction)) {
     const hash = transaction.tx_hash?.trim();
     if (hash) return hash;
@@ -379,8 +397,11 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // Fee moved out of `meta`: that line truncates, and a fee buried behind
   // an ellipsis is not disclosure. It renders under the amount instead.
   const feeLabel = feeMetaLabel(transaction);
+  // Who paid: the payer's phone (masked), never the account holder's name (M-21).
+  const payerNumber =
+    fiatDeposit && payment?.account_kind === "phone" ? maskedPayerNumber(accountNumber) : null;
   const metaParts = fiatDeposit
-    ? [fiatDepositStagePhrase(transaction), dateLabel]
+    ? [fiatDepositStagePhrase(transaction), payerNumber ? `From ${payerNumber}` : null, dateLabel]
     : partyName && !collect
       ? [workflowLabel, networkName, accountNumber, dateLabel]
       : [dateLabel];
@@ -401,7 +422,7 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     );
   }
   // Prefer the PSP confirmation code on fiat rails; else the order reference.
-  metaParts.push(`Ref ${shortReference(paymentRef || ref)}`);
+  metaParts.push(`Ref ${shortReference(fundOrderReference(transaction) || paymentRef || ref)}`);
   const meta = metaParts.filter(Boolean).join(" · ");
 
   // Collect Stellar deposits in flight read as Processing (not generic Pending).
