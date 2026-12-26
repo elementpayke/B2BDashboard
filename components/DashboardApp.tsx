@@ -313,6 +313,7 @@ import {
   describeUsdFundingOption,
   defaultCardName,
   isCardRemovable,
+  stripCardSecrets,
   isCardFrozenStatus,
   type IssuedCard,
   type IssuedCardsList,
@@ -340,6 +341,7 @@ import {
 } from "@/lib/services/cardColors";
 import CardSpendList, { type CardSpendItem } from "@/components/cards/CardSpendList";
 import CardFundingPicker, { type CardFundingAccount } from "@/features/cards/CardFundingPicker";
+import { Toast } from "@/components/ui/Toast";
 
 import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
 import ChoicePicker from "@/components/ui/ChoicePicker";
@@ -574,6 +576,8 @@ export default function DashboardApp(props: Props = {}) {
     /** Delete from the card detail modal (any status; confirmed in a dialog). */
     cardDeleteBusy: false,
     cardDeleteError: "",
+    /** Transient confirmation (components/ui/Toast), e.g. after creating a card. */
+    toast: null as null | { title: string; description?: string },
     cardFreezeBusy: false,
     cardFreezeError: "",
     cardSecrets: null as null | { number: string; cvv: string },
@@ -3794,12 +3798,30 @@ export default function DashboardApp(props: Props = {}) {
         },
       });
       persistCardColor(issued.id, state.newCardColor);
-      await queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+      const shown = stripCardSecrets({
+        ...issued,
+        entity_id: issued.entity_id || funding.entityId,
+        account_id: issued.account_id || funding.accountId,
+        card_name: issued.card_name || label,
+        type: issued.type || state.newCardType,
+      });
+      // Put the new card in the list now so its detail view can open at once;
+      // the refetch below then replaces it with the server's copy.
+      queryClient.setQueryData<IssuedCardsList>(
+        [QK.issuedCards, funding.entityId, funding.accountId],
+        (prev) =>
+          prev && !prev.cards.some((c) => c.id === shown.id)
+            ? { ...prev, cards: [shown, ...prev.cards] }
+            : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+      setState({ newCardIssuing: false, newCardDone: false, newlyIssuedCard: shown });
+      openCardDetail(shown.id)();
       setState({
-        newCardIssuing: false,
-        newCardDone: true,
-        newlyIssuedCard: issued,
-        selectedCardId: issued.id,
+        toast: {
+          title: "Card created",
+          description: `${shown.card_name}${shown.last_four ? ` ···· ${shown.last_four}` : ""}`,
+        },
       });
     } catch (err) {
       setState({
@@ -4885,7 +4907,11 @@ export default function DashboardApp(props: Props = {}) {
     const issuedCardsList = issuedCardsQuery.data?.cards ?? [];
     const cardColorKeys = resolveCardColors(issuedCardsList, cardColorsQuery.data ?? {});
     const cardSel =
-      issuedCardsList.find((c) => c.id === s.selectedCardId) || null;
+      issuedCardsList.find((c) => c.id === s.selectedCardId) ||
+      // Just created: show it even if the refetched list hasn't caught up yet.
+      ((s.newlyIssuedCard as IssuedCard | null)?.id === s.selectedCardId
+        ? (s.newlyIssuedCard as IssuedCard)
+        : null);
     const usdFunding: UsdFundingAccount | null = usdFundingQuery.data ?? null;
     const usdSpendLabel =
       usdFunding && usdFunding.balanceLabel !== "—"
@@ -7346,6 +7372,13 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 />
 ) : null}
 
+{s.toast ? (
+  <Toast
+    title={s.toast.title}
+    description={s.toast.description}
+    onDismiss={() => setState({ toast: null })}
+  />
+) : null}
 {isSendFlow ? (
 <SendFlow
   interacSend={
