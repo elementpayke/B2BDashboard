@@ -1,25 +1,16 @@
 /**
  * Dual-currency amount entry and display for the payout flow.
  *
- * The transparency goal is that a user always sees what leaves in USD *and*
- * what lands in the destination currency. The commercial constraint is that
- * we must never appear to promise a local figure we haven't been quoted.
+ * Amount lock:
+ *   - Typed in USD → payload ``crypto_amount`` (you send; recipient local varies).
+ *   - Typed in local fiat → payload ``local_amount`` (they get exactly; you absorb FX/fee).
  *
- * So there are deliberately two classes of number here, and they must not be
- * confused:
- *
- *   INDICATIVE — derived from `/v1/dashboard/summary`'s `fx_rates` before a
- *     quote exists. Used only to help someone size an amount. Always rendered
- *     with a "≈" and paired with a line saying the real figure is confirmed
- *     at review. Never sent anywhere.
- *
- *   QUOTED — `quote.amounts.rate` / `user_receives`, returned by the
- *     aggregator and binding until `expires_at`. Used for every number on the
- *     review step and the receipt. Exact, no "≈".
- *
- * `crypto_amount` on the payload is always the USD figure regardless of which
- * currency the user typed in, because that is what the backend prices from.
+ * INDICATIVE ≈ figures (from dashboard fx_rates) only help size the other side
+ * before a quote. Never sent on the wire. QUOTED figures from the quote are
+ * binding until expires_at.
  */
+
+import { feeOnTopUsd, totalWithFee } from "@/lib/services/transferTerms";
 
 /** Amount the payload is built from — always USD, whatever was typed. */
 export const PAYLOAD_CURRENCY = "USD";
@@ -42,15 +33,16 @@ export function indicativeRate(
 }
 
 /**
- * Whether the destination currency can be offered as an entry option.
- * Without a rate we cannot turn local input into the USD the payload needs,
- * so the toggle is hidden rather than shown broken.
+ * Whether the destination currency can be offered as a binding “they get” lock.
+ * Local entry quotes ``local_amount`` directly — an indicative rate is only
+ * used for the ≈ USD hint while typing, not for the payload.
  */
 export function canEnterInLocalCurrency(
-  rates: Record<string, number> | null | undefined,
+  _rates: Record<string, number> | null | undefined,
   currency: string,
 ): boolean {
-  return indicativeRate(rates, currency) !== null;
+  const c = (currency || "").trim().toUpperCase();
+  return Boolean(c) && c !== PAYLOAD_CURRENCY;
 }
 
 function parseAmount(raw: string): number | null {
@@ -61,13 +53,11 @@ function parseAmount(raw: string): number | null {
 }
 
 /**
- * The USD figure to put on the quote payload.
+ * USD/crypto figure for a you-send (``crypto_amount``) quote, or an
+ * approximate USD for balance checks when the box is in local currency.
  *
- * Entered in USD → passed through untouched (no rounding drift on the common
- * path). Entered in local → divided by the indicative rate and fixed to
- * cents. The resulting quote may land a little either side of the local
- * amount the user typed; that is why the local figure is only ever shown as
- * an estimate until the quote comes back.
+ * Local-lock quotes should send ``local_amount`` instead — do not use this
+ * conversion as the partner amount.
  */
 export function toPayloadUsdAmount(raw: string, mode: AmountEntryMode): string | null {
   const amount = parseAmount(raw);
@@ -79,34 +69,52 @@ export function toPayloadUsdAmount(raw: string, mode: AmountEntryMode): string |
   return (amount / mode.rate).toFixed(2);
 }
 
-/** Whether a typed amount converts to more than the known USD-equivalent balance. */
+/**
+ * Whether a typed amount — *plus the fee charged on top of it* — converts to
+ * more than the known USD-equivalent balance.
+ *
+ * Comparing the amount alone is the bug this guards against: someone holding
+ * exactly 7,000 and sending 7,000 against a 17.50 fee passed the client-side
+ * check with no warning, then got rejected by the backend. `feeUsd` is
+ * omitted until a quote or preview has returned one, at which point the
+ * check becomes exact — it is never estimated in the meantime.
+ */
 export function amountExceedsBalance(
   raw: string,
   mode: AmountEntryMode,
   availableUsd: number | null,
+  feeUsd?: string | number | null,
 ): boolean {
   if (availableUsd === null || !Number.isFinite(availableUsd) || availableUsd < 0) return false;
   const usdAmount = toPayloadUsdAmount(raw, mode);
-  return usdAmount !== null && Number(usdAmount) > availableUsd;
+  if (usdAmount === null) return false;
+  return totalWithFee(Number(usdAmount), feeOnTopUsd(feeUsd)) > availableUsd;
 }
 
-/** Maximum entry amount that converts to no more than the available USD value. */
+/**
+ * Maximum entry amount whose USD value *plus the fee* fits the available USD
+ * balance — the largest figure "Max" can fill that the rails will actually
+ * accept. Without a known fee this is the balance itself, as before.
+ */
 export function maxAmountForBalance(
   availableUsd: number,
   mode: AmountEntryMode,
+  feeUsd?: string | number | null,
 ): string | null {
   if (!Number.isFinite(availableUsd) || availableUsd <= 0) return null;
+  const budget = availableUsd - feeOnTopUsd(feeUsd);
+  if (budget <= 0) return null;
   const currency = mode.currency.toUpperCase();
   let multiplier = 1;
   if (currency !== PAYLOAD_CURRENCY) {
     if (mode.rate === null || !Number.isFinite(mode.rate) || mode.rate <= 0) return null;
     multiplier = mode.rate;
   }
-  let amount = Math.floor((availableUsd * multiplier + Number.EPSILON) * 100) / 100;
+  let amount = Math.floor((budget * multiplier + Number.EPSILON) * 100) / 100;
   while (amount > 0) {
     const entered = amount.toFixed(2);
     const usdAmount = toPayloadUsdAmount(entered, mode);
-    if (usdAmount !== null && Number(usdAmount) <= availableUsd) return entered;
+    if (usdAmount !== null && Number(usdAmount) <= budget) return entered;
     amount = Math.round((amount - 0.01) * 100) / 100;
   }
   return null;

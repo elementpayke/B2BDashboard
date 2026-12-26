@@ -5,6 +5,8 @@
 // Tokens never touch this layer — they live in httpOnly cookies handled
 // entirely server-side by the proxy (including refresh-on-401).
 
+import { friendlyStatusMessage } from "@/lib/httpMessages";
+
 export class ApiRequestError extends Error {
   readonly status: number;
   /** Optional envelope `data` from Mboka (field hints, expected dial code, …). */
@@ -77,6 +79,36 @@ type MbokaEnvelope<T> = {
 
 const MBOKA_PREFIX = "/api/mboka";
 
+/** Slightly above the BFF's 30s upstream timeout so a live server can answer
+ * with its own timeout before we give up. A dead connection must not hang. */
+const CLIENT_FETCH_TIMEOUT_MS = 35_000;
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
+}
+
+function isNetworkFailure(err: unknown): boolean {
+  if (isAbortError(err)) return true;
+  return err instanceof TypeError && /failed to fetch|network|load failed/i.test(err.message);
+}
+
+/** Fetch that fails closed on a drop, timeout, or offline browser. */
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(CLIENT_FETCH_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (err) {
+    if (isNetworkFailure(err)) {
+      throw new ApiRequestError(
+        "The connection dropped before this finished. Check your network and try again.",
+        0,
+      );
+    }
+    throw err;
+  }
+}
+
 /** Low-level fetch. Cookies ride along automatically (same-origin), no
  * Authorization header is ever set from client code. */
 async function rawFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -84,7 +116,7 @@ async function rawFetch(url: string, init: RequestInit = {}): Promise<Response> 
     "Content-Type": "application/json",
     ...(init.headers as Record<string, string> | undefined),
   };
-  return fetch(url, {
+  return fetchWithTimeout(url, {
     ...init,
     headers,
     credentials: "same-origin",
@@ -96,6 +128,8 @@ export type RequestOptions = {
    * `lib/server/mbokaProxy.ts` only strips auth/hop-by-hop headers, so a
    * custom header set here rides through to the backend untouched. */
   headers?: Record<string, string>;
+  /** Browser HTTP cache mode for this request (default: the browser's). */
+  cache?: RequestCache;
 };
 
 async function envelopeFromResponse<T>(res: Response): Promise<T> {
@@ -107,11 +141,11 @@ async function envelopeFromResponse<T>(res: Response): Promise<T> {
       sessionLostHandler?.();
       throw new SessionExpiredError();
     }
-    throw new ApiRequestError(`HTTP ${res.status}`, res.status);
+    throw new ApiRequestError(friendlyStatusMessage(res.status), res.status);
   }
 
   if (!res.ok || json.status !== "success") {
-    const message = json.message ?? `Request failed (${res.status})`;
+    const message = json.message?.trim() || friendlyStatusMessage(res.status);
     if (isAuthFailure(res.status, message, json.data)) {
       sessionLostHandler?.();
       throw new SessionExpiredError();
@@ -122,7 +156,7 @@ async function envelopeFromResponse<T>(res: Response): Promise<T> {
   // Successful envelopes may intentionally return `data: null` (e.g. DELETE).
   // Only reject when the `data` field is missing entirely.
   if (!Object.prototype.hasOwnProperty.call(json, "data") || json.data === undefined) {
-    throw new ApiRequestError(json.message ?? `Request failed (${res.status})`, res.status);
+    throw new ApiRequestError(json.message?.trim() || friendlyStatusMessage(res.status), res.status);
   }
 
   return json.data as T;
@@ -140,6 +174,7 @@ export async function apiEnvelope<T>(
     method,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     headers: options?.headers,
+    ...(options?.cache ? { cache: options.cache } : {}),
   });
   return envelopeFromResponse<T>(res);
 }
@@ -149,7 +184,7 @@ export async function apiEnvelope<T>(
  * browser to set its own `Content-Type: multipart/form-data; boundary=...`
  * header, which `rawFetch`'s hardcoded `application/json` would break. */
 export async function apiUpload<T>(method: string, path: string, formData: FormData): Promise<T> {
-  const res = await fetch(`${MBOKA_PREFIX}${path}`, {
+  const res = await fetchWithTimeout(`${MBOKA_PREFIX}${path}`, {
     method,
     body: formData,
     credentials: "same-origin",

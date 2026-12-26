@@ -48,6 +48,8 @@ import {
   validateProfileDraft,
   validateSubmitStep,
   type KybWizardProfileDraft,
+  kybFieldErrors,
+  kybOwnershipTotal,
 } from "./kyb";
 
 beforeEach(() => {
@@ -203,7 +205,7 @@ describe("validateProfileDraft", () => {
     draft.country = "US";
     draft.taxId = "";
     expect(validateBusinessStep(draft)).toMatch(/tax id|ein/i);
-    draft.taxId = "12-3456789";
+    draft.taxId = "84-2617391";
     expect(validateBusinessStep(draft)).toBeNull();
   });
 
@@ -282,7 +284,7 @@ describe("validateProfileDraft", () => {
       city: "Nairobi",
       postCode: "00200",
       idType: "NationalIDCard",
-      idNumber: "12345678",
+      idNumber: "29384756",
     };
     expect(validateAddressUboStep(draft)).toMatch(/100%/);
   });
@@ -345,6 +347,14 @@ describe("validateProfileDraft", () => {
     expect(validateKybDocumentFile(bad)).toMatch(/PDF|JPEG|PNG/i);
   });
 
+  it("doesn't require employees or revenue (optional in the API)", () => {
+    const draft = validDraft();
+    draft.estimatedEmployees = "";
+    draft.annualRevenueRange = "";
+    expect(validateBusinessStep(draft)).toBeNull();
+    expect(kybFieldErrors(draft, "activity")).toEqual({});
+  });
+
   it("accepts financials when present as known enum values", () => {
     const draft = validDraft();
     draft.estimatedEmployees = "11-50";
@@ -375,7 +385,7 @@ describe("formatKybServiceError", () => {
       formatKybServiceError(
         new ApiRequestError("Incomplete package", 422, { missing: ["website", "tax_id", "identity"] }),
       ),
-    ).toMatch(/website.*tax_id.*identity/i);
+    ).toBe("Fix 2 fields: Website, Tax ID. Still missing: identity.");
   });
 });
 
@@ -383,7 +393,7 @@ describe("labelForDocumentType", () => {
   it("maps vault document categories to readable labels", () => {
     expect(labelForDocumentType("certificate_of_incorporation")).toMatch(/certificate of incorporation/i);
     expect(labelForDocumentType("memorandum_of_association")).toMatch(/memorandum/i);
-    expect(labelForDocumentType("proof_of_address")).toMatch(/proof of address/i);
+    expect(labelForDocumentType("proof_of_address")).toBe("Proof of business address");
     expect(labelForDocumentType("identity")).toMatch(/officer|id/i);
     expect(labelForDocumentType("address")).toMatch(/address/i);
   });
@@ -422,11 +432,27 @@ describe("inferWizardStartStep", () => {
     expect(inferWizardStartStep({ profile: null })).toBe(1);
   });
 
+  it("stays on step 1 until activity is saved too (business details and activity share it)", () => {
+    const profile = {
+      legal_name: "Acme",
+      registration_number: "R1",
+      business_type: "LimitedCompany" as const,
+      registered_address: { street: "Main", city: "Lagos", post_code: "100001", country: "NG" },
+    };
+    expect(inferWizardStartStep({ profile })).toBe(1);
+    expect(
+      inferWizardStartStep({ profile: { ...profile, industry: "Logistics", website: "https://acme.example", source_of_funds: "Revenue" as const } }),
+    ).toBe(2);
+  });
+
   it("uses business legal name / registration when profile omits them", () => {
     expect(
       inferWizardStartStep({
         profile: {
           business_type: "LimitedCompany",
+          industry: "Logistics",
+          website: "https://acme.example",
+          source_of_funds: "Revenue",
           registered_address: { street: "Main", city: "Lagos", post_code: "100001", country: "NG" },
           associates: [
             {
@@ -449,6 +475,9 @@ describe("inferWizardStartStep", () => {
           legal_name: "Acme",
           registration_number: "R1",
           business_type: "LimitedCompany",
+          industry: "Logistics",
+          website: "https://acme.example",
+          source_of_funds: "Revenue",
           registered_address: { street: "Main", city: "Lagos", post_code: "100001", country: "NG" },
           associates: [
             {
@@ -470,6 +499,9 @@ describe("inferWizardStartStep", () => {
           legal_name: "Acme",
           registration_number: "R1",
           business_type: "LimitedCompany",
+          industry: "Logistics",
+          website: "https://acme.example",
+          source_of_funds: "Revenue",
           registered_address: { street: "Main", city: "Lagos", post_code: "100001", country: "NG" },
           associates: [
             {
@@ -489,6 +521,9 @@ describe("inferWizardStartStep", () => {
           legal_name: "Acme",
           registration_number: "R1",
           business_type: "LimitedCompany",
+          industry: "Logistics",
+          website: "https://acme.example",
+          source_of_funds: "Revenue",
           registered_address: { street: "Main", city: "Lagos", post_code: "100001", country: "NG" },
           associates: [
             {
@@ -715,5 +750,61 @@ describe("profileDraftFromSummary", () => {
     expect(draft.legalName).toBe("Acme");
     expect(draft.city).toBe("Lagos");
     expect(draft.associates[0].firstName).toBe("Sam");
+  });
+});
+
+describe("kybFieldErrors", () => {
+  const sections = ["business", "activity", "address", "owners"] as const;
+
+  it("returns no errors for a complete draft, matching the step validators", () => {
+    const draft = validDraft();
+    for (const s of sections) expect(kybFieldErrors(draft, s)).toEqual({});
+    expect(validateProfileDraft(draft)).toBeNull();
+  });
+
+  it("puts each problem on its own field", () => {
+    const draft = validDraft();
+    draft.legalName = "";
+    draft.businessType = "";
+    expect(Object.keys(kybFieldErrors(draft, "business")).sort()).toEqual(["businessType", "legalName"]);
+  });
+
+  it("keys owner errors by index", () => {
+    const draft = validDraft();
+    draft.associates[0].phoneNumber = "0700000000";
+    draft.associates[0].dateOfBirth = "2015-01-01";
+    const e = kybFieldErrors(draft, "owners");
+    expect(e["owners.0.phoneNumber"]).toMatch(/country code/);
+    expect(e["owners.0.dateOfBirth"]).toMatch(/18/);
+  });
+
+  it("asks who owns the rest when owners total under 100%", () => {
+    const draft = validDraft();
+    draft.associates[0].ownershipPercentage = "60";
+    draft.ownershipRemainderNote = "";
+    expect(kybFieldErrors(draft, "owners").ownershipRemainderNote).toBeTruthy();
+    expect(kybOwnershipTotal(draft)).toBe(60);
+  });
+
+  it("flags a total over 100%", () => {
+    const draft = validDraft();
+    draft.associates[0].ownershipPercentage = "80";
+    draft.associates.push({ ...draft.associates[0], id: "b", ownershipPercentage: "30" });
+    expect(kybFieldErrors(draft, "owners").ownershipTotal).toMatch(/110%/);
+  });
+
+  it("agrees with the step validators on single-field failures", () => {
+    const breakers: [(d: ReturnType<typeof validDraft>) => void, (typeof sections)[number]][] = [
+      [(d) => (d.website = "http://x.example"), "activity"],
+      [(d) => (d.city = "Kenya"), "address"],
+      [(d) => (d.country = "XX"), "business"],
+      [(d) => (d.associates[0].idNumber = ""), "owners"],
+    ];
+    for (const [breakIt, section] of breakers) {
+      const d = validDraft();
+      breakIt(d);
+      expect(Object.keys(kybFieldErrors(d, section)).length).toBeGreaterThan(0);
+      expect(validateProfileDraft(d)).not.toBeNull();
+    }
   });
 });

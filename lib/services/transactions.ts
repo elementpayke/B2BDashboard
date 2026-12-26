@@ -1,6 +1,8 @@
+import { QK } from "@/lib/api/queryKeys";
 import type { QueryClient } from "@tanstack/react-query";
-import { apiEnvelope } from "@/lib/apiClient";
-import { ordersApi, type Order, type OrderStatus } from "./orders";
+import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
+import { sanitizeMerchantOrderId } from "@/lib/orders/watchedOrderIds";
+import { ordersApi, type Order, type OrderAccept, type OrderStatus } from "./orders";
 
 // Mboka-normalized status values — all 6 canonical order statuses, since a
 // transaction is a read-view over merchant_orders (app/services/orders/status.py
@@ -80,8 +82,20 @@ export type Transaction = {
   fee_currency?: string | null;
   /** Fee lifecycle for account-ledger rows, e.g. `final` / `pending_confirm`. */
   fee_status?: string | null;
-  /** EURC/USDT sold when this row is a Collect swap. */
+  /** EURC/USDT sold when this row is a Collect swap; KES etc. on a fiat deposit. */
   source_currency?: string | null;
+  /**
+   * Fiat-account deposit rows (`source: africa_fund_orchestration`): one row
+   * for "mobile money → EUR" carrying each leg. `stage` is
+   * `paying` / `converting` / `settled` / `failed`.
+   */
+  route?: "direct" | "bridged" | null;
+  merchant_order_id?: number | null;
+  source_amount?: string | null;
+  stable_amount?: string | null;
+  stable_currency?: string | null;
+  destination_amount?: string | null;
+  destination_currency?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -107,6 +121,14 @@ export type TransactionPageParams = {
   status?: TransactionStatus;
   limit?: number;
   offset?: number;
+  /** Server-side search across the caller's history. */
+  q?: string;
+  /** Server-side direction filter (Incoming / Outgoing chips). */
+  direction?: "in" | "out";
+  /** Server-side currency filter (ISO code). */
+  currency?: string;
+  /** Server-side date floor, ISO-8601. */
+  since?: string;
 };
 
 /**
@@ -180,10 +202,10 @@ export function mergeTransactionPreferPayment(
 /** Push a polled order row into React Query caches so lists/detail update without waiting for a refetch. */
 export function patchTransactionCachesFromOrder(queryClient: QueryClient, order: Order): void {
   const tx = mapOrderToTransaction(order);
-  queryClient.setQueryData<Transaction | null>(["transaction", order.id], (prev) =>
+  queryClient.setQueryData<Transaction | null>([QK.transaction, order.id], (prev) =>
     prev ? mergeTransactionPreferPayment(prev, { ...prev, ...tx }) : tx,
   );
-  queryClient.setQueryData<TransactionList>(["transactions"], (prev) => {
+  queryClient.setQueryData<TransactionList>([QK.transactions], (prev) => {
     if (!prev?.items?.length) return prev;
     const idx = prev.items.findIndex((row) => row.id === order.id);
     if (idx < 0) return prev;
@@ -191,13 +213,100 @@ export function patchTransactionCachesFromOrder(queryClient: QueryClient, order:
     items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...tx });
     return { ...prev, items };
   });
-  queryClient.setQueriesData<TransactionPage>({ queryKey: ["transactions-page"] }, (prev) => {
+  queryClient.setQueriesData<TransactionPage>({ queryKey: [QK.transactionsPage] }, (prev) => {
     if (!prev?.items?.length) return prev;
     const idx = prev.items.findIndex((row) => row.id === order.id);
     if (idx < 0) return prev;
     const items = prev.items.slice();
     items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...tx });
     return { ...prev, items };
+  });
+}
+
+/**
+ * Build a Home/activity row from an accept response so the feed updates before
+ * the next list poll. Returns null when the merchant order id is unusable
+ * (never invents an id from quote text).
+ */
+export function transactionFromOrderAccept(accepted: OrderAccept): Transaction | null {
+  const id = sanitizeMerchantOrderId(accepted.merchant_order_id);
+  if (id == null) return null;
+  const order = accepted.order;
+  if (!order || typeof order !== "object") return null;
+  const now = new Date().toISOString();
+  return {
+    id,
+    direction: order.order_type === "OnRamp" ? "in" : order.order_type === "OffRamp" ? "out" : "unknown",
+    // Accept responses are always mid-flight; never mark completed from quote JSON.
+    status: "processing",
+    amount_fiat: String(order.amount_fiat ?? ""),
+    currency: String(order.currency ?? ""),
+    aggregator_order_id: typeof order.order_id === "string" ? order.order_id : null,
+    external_order_id: null,
+    wallet_address: order.wallet_address ?? null,
+    provider: accepted.provider || null,
+    order_type: order.order_type ?? null,
+    crypto_currency: order.crypto_currency ?? null,
+    crypto_network: order.crypto_network ?? null,
+    exchange_rate: order.exchange_rate ?? null,
+    psp_transaction_id: order.psp_transaction_id ?? null,
+    payment: null,
+    tx_hash: null,
+    memo: null,
+    financial_account_id: null,
+    source: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+/**
+ * Insert-or-update a transaction in list/detail caches (optimistic accept).
+ * Unlike {@link patchTransactionCachesFromOrder}, missing rows are prepended
+ * so Home shows the new txn immediately after Done.
+ */
+export function upsertTransactionInCaches(
+  queryClient: QueryClient,
+  tx: Transaction,
+): void {
+  const id = sanitizeMerchantOrderId(tx.id);
+  if (id == null) return;
+  const safeTx: Transaction = { ...tx, id };
+
+  queryClient.setQueryData<Transaction | null>([QK.transaction, id], (prev) =>
+    prev ? mergeTransactionPreferPayment(prev, { ...prev, ...safeTx }) : safeTx,
+  );
+
+  queryClient.setQueryData<TransactionList>([QK.transactions], (prev) => {
+    if (!prev) return { items: [safeTx], total: 1 };
+    const idx = prev.items.findIndex((row) => row.id === id);
+    if (idx >= 0) {
+      const items = prev.items.slice();
+      items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...safeTx });
+      return { ...prev, items };
+    }
+    return {
+      ...prev,
+      items: [safeTx, ...prev.items],
+      total: (prev.total ?? prev.items.length) + 1,
+    };
+  });
+
+  queryClient.setQueriesData<TransactionPage>({ queryKey: [QK.transactionsPage] }, (prev) => {
+    if (!prev) return prev;
+    const idx = prev.items.findIndex((row) => row.id === id);
+    if (idx >= 0) {
+      const items = prev.items.slice();
+      items[idx] = mergeTransactionPreferPayment(items[idx], { ...items[idx], ...safeTx });
+      return { ...prev, items };
+    }
+    // Only prepend onto the first page (offset 0); other pages stay untouched.
+    if ((prev.offset ?? 0) !== 0) return prev;
+    return {
+      ...prev,
+      items: [safeTx, ...prev.items],
+      total: (prev.total ?? prev.items.length) + 1,
+    };
   });
 }
 
@@ -282,10 +391,15 @@ function parseStatus(value: unknown): TransactionStatus | null {
     key === "authorised" ||
     key === "clearing" ||
     key === "accepted" ||
-    key === "quoted"
+    key === "quoted" ||
+    key === "new" ||
+    key === "submitted" ||
+    key === "onramp_processing"
   ) {
     return "processing";
   }
+  if (key === "rejected") return "failed";
+  if (key === "paid") return "completed";
   if (key === "cancelled" || key === "void" || key === "expired") return "canceled";
   if (
     key === "processing" ||
@@ -307,6 +421,21 @@ function parseStatus(value: unknown): TransactionStatus | null {
  * `crypto_network`. Returns `null` when required fields are missing — fail
  * closed; never invents hashes, memos, or amounts.
  */
+/** Card-spend brand from Mboka (`merchant` on card rows); null when absent. */
+function normalizeMerchant(raw: unknown): TransactionMerchant | null {
+  const m = asRecord(raw);
+  if (!m) return null;
+  const logo = optionalString(m.logo_url ?? m.logoUrl);
+  const merchant: TransactionMerchant = {
+    name: optionalString(m.name),
+    domain: optionalString(m.domain),
+    // Only https logos: this lands in an <img src> in a financial list.
+    logo_url: logo && /^https:\/\//i.test(logo) ? logo : null,
+    category: optionalString(m.category),
+  };
+  return merchant.name || merchant.logo_url ? merchant : null;
+}
+
 export function normalizeTransactionWire(raw: unknown): Transaction | null {
   const row = asRecord(raw);
   if (!row) return null;
@@ -367,8 +496,16 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
       row.financial_account_id ?? row.financialAccountId ?? row.account_id,
     ),
     card_id: optionalString(row.card_id ?? row.cardId),
+    merchant: normalizeMerchant(row.merchant),
     source,
     stage: optionalString(row.stage),
+    source_currency: optionalString(row.source_currency ?? row.sourceCurrency)?.toUpperCase() ?? null,
+    source_amount: optionalString(row.source_amount ?? row.sourceAmount),
+    stable_amount: optionalString(row.stable_amount ?? row.stableAmount),
+    stable_currency: optionalString(row.stable_currency ?? row.stableCurrency)?.toUpperCase() ?? null,
+    destination_amount: optionalString(row.destination_amount ?? row.destinationAmount),
+    destination_currency:
+      optionalString(row.destination_currency ?? row.destinationCurrency)?.toUpperCase() ?? null,
     source_chain: optionalString(row.source_chain ?? row.sourceChain),
     source_tx_hash: optionalString(row.source_tx_hash ?? row.sourceTxHash),
     burn_tx_hash: optionalString(row.burn_tx_hash ?? row.burnTxHash),
@@ -426,6 +563,32 @@ export const transactionsApi = {
     const offset = params.offset ?? 0;
     const status = params.status;
     const limit = params.limit ?? 20;
+    const query = new URLSearchParams();
+    if (status) query.set("status", status);
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    if (params.direction) query.set("direction", params.direction);
+    if (params.currency?.trim()) query.set("currency", params.currency.trim().toUpperCase());
+    if (params.since) query.set("since", params.since);
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    try {
+      const raw = await apiEnvelope<unknown>("GET", `/v1/transactions?${query.toString()}`);
+      const obj =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : null;
+      const rows = Array.isArray(obj?.items) ? obj.items : [];
+      const items = rows
+        .map((row) => normalizeTransactionWire(row))
+        .filter((row): row is Transaction => row !== null);
+      const total =
+        typeof obj?.total === "number" && Number.isFinite(obj.total) ? obj.total : items.length;
+      return { items, total, limit, offset };
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) throw err;
+      // Older API builds ignore the new query params or reject them. Fall back
+      // to the orders page so the screen still loads during rollout.
+    }
     // Orders have no "declined" status — card auth declines are card-only.
     const skipOrders = status === "declined";
     const page = skipOrders

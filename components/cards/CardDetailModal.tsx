@@ -9,7 +9,8 @@ import {
 } from "@/lib/services/cards";
 import { DEFAULT_CARD_COLOR, type CardColor } from "@/lib/services/cardColors";
 import CardFlipTile from "@/components/cards/CardFlipTile";
-import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
+import { Button } from "@/components/ui/Button";
+import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import type { BusinessAddress } from "@/lib/services/kyb";
 
 export type CardBillingAddress = {
@@ -104,6 +105,20 @@ function IconCopy() {
   );
 }
 
+function IconTrash() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 type Props = {
   card: IssuedCard;
   cardholderName: string;
@@ -111,7 +126,6 @@ type Props = {
   balance: string;
   color?: CardColor;
   billing: CardBillingAddress | null;
-  recent?: ActivityItem[];
   secrets: { number: string; cvv: string } | null;
   secretsBusy: boolean;
   secretsError: string;
@@ -121,6 +135,10 @@ type Props = {
   onCopy: (fieldKey: string, value: string) => () => void;
   onToggleReveal: () => void;
   onToggleFreeze: () => void;
+  /** Closes the card for good. Resolve on success; throw to keep the dialog open. */
+  onDelete: () => Promise<void>;
+  deleteBusy: boolean;
+  deleteError: string;
 };
 
 export default function CardDetailModal({
@@ -130,7 +148,6 @@ export default function CardDetailModal({
   balance,
   color = DEFAULT_CARD_COLOR,
   billing,
-  recent = [],
   secrets,
   secretsBusy,
   secretsError,
@@ -140,8 +157,16 @@ export default function CardDetailModal({
   onCopy,
   onToggleReveal,
   onToggleFreeze,
+  onDelete,
+  deleteBusy,
+  deleteError,
 }: Props) {
   const [flipped, setFlipped] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // The busy label follows what was clicked: the card's status can flip
+  // mid-request (optimistic patch / refetch), which used to show
+  // "Unfreezing…" while freezing.
+  const [freezeIntent, setFreezeIntent] = useState<"freeze" | "unfreeze">("freeze");
   const revealed = Boolean(secrets?.number && secrets?.cvv);
   const last4 = card.last_four || "";
   const isFrozen = isCardFrozenStatus(card.status);
@@ -182,34 +207,52 @@ export default function CardDetailModal({
         onCopy={onCopy}
       />
 
-      <p className="ep-card-flip__hint">
-        {flipped ? "Tap a number to copy it · tap the card to hide" : "Tap card to flip & reveal"}
-      </p>
+      {flipped ? <p className="ep-card-flip__hint">Tap a number to copy it</p> : null}
 
-      <div className="ep-card-face__actions" role="group" aria-label="Card actions">
+      <div className="ep-card-actions" role="group" aria-label="Card actions">
         <button
           type="button"
-          className="ep-card-face__action"
+          className="ep-card-action"
           data-active={flipped || revealed ? "true" : "false"}
           onClick={flipCard}
           disabled={secretsBusy}
           aria-pressed={flipped}
-          aria-label={flipped ? "Hide card details" : "Show card details"}
-          title={flipped ? "Hide" : "Show details"}
         >
-          <IconEye open={flipped || revealed} />
+          <span className="ep-card-action__icon"><IconEye open={flipped || revealed} /></span>
+          <span className="ep-card-action__label">
+            {secretsBusy ? "Loading…" : flipped ? "Hide details" : "Show details"}
+          </span>
         </button>
         <button
           type="button"
-          className="ep-card-face__action"
+          className="ep-card-action"
           data-active={isFrozen ? "true" : "false"}
-          onClick={onToggleFreeze}
+          onClick={() => {
+            setFreezeIntent(isFrozen ? "unfreeze" : "freeze");
+            onToggleFreeze();
+          }}
           disabled={freezeBusy}
           aria-pressed={isFrozen}
-          aria-label={isFrozen ? "Unfreeze card" : "Freeze card"}
-          title={isFrozen ? "Unfreeze" : "Freeze"}
         >
-          <IconSnowflake />
+          <span className="ep-card-action__icon"><IconSnowflake /></span>
+          <span className="ep-card-action__label">
+            {freezeBusy
+              ? freezeIntent === "freeze"
+                ? "Freezing…"
+                : "Unfreezing…"
+              : isFrozen
+                ? "Unfreeze"
+                : "Freeze"}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="ep-card-action ep-card-action--danger"
+          onClick={() => setConfirmDelete(true)}
+          disabled={deleteBusy}
+        >
+          <span className="ep-card-action__icon"><IconTrash /></span>
+          <span className="ep-card-action__label">Delete</span>
         </button>
       </div>
 
@@ -269,13 +312,39 @@ export default function CardDetailModal({
         </div>
       ) : null}
 
-      <ActivityList
-        title="Recent activity"
-        items={recent}
-        showHeader
-        forceCards
-        emptyLabel="No spend on this card yet. Declined and settled authorizations appear here after the card is used."
-      />
+      <Dialog open={confirmDelete} onOpenChange={(open) => (deleteBusy ? undefined : setConfirmDelete(open))}>
+        <DialogContent
+          layer="flow"
+          size="sm"
+          title="Delete this card?"
+          description={`${cardName}${last4 ? ` ···· ${last4}` : ""} stops working right away and can’t be restored. Your USD balance stays in your account.`}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleteBusy}>
+                Keep card
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={deleteBusy}
+                onClick={async () => {
+                  try {
+                    await onDelete();
+                    setConfirmDelete(false);
+                  } catch {
+                    // deleteError (from the parent) explains what went wrong.
+                  }
+                }}
+              >
+                {deleteBusy ? "Deleting…" : "Delete card"}
+              </Button>
+            </>
+          }
+        >
+          {deleteError ? (
+            <p role="alert" className="text-body text-destructive-text">{deleteError}</p>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

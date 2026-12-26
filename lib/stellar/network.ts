@@ -55,9 +55,29 @@ export function shouldOfferStellarWalletDeposit(opts: {
   return isLikelyStellarAddress(opts.destination);
 }
 
+const PUBLIC_KEYS = ["public", "mainnet", "pubnet"];
+
+function namesPublic(value: string): boolean {
+  return PUBLIC_KEYS.some((k) => value.includes(k));
+}
+
+/**
+ * Network for a bare "STELLAR" key, which the API sends without saying which
+ * Stellar network it means. Set NEXT_PUBLIC_STELLAR_NETWORK=public at build
+ * when Mboka's STELLAR_HORIZON_NETWORK is public; unset means testnet, which
+ * matches Mboka's default (and live today: its Stellar wallets are testnet,
+ * see Mboka-Backend docs/deployments/STELLAR_LIVE_CLEANUP.md).
+ */
+export function defaultStellarNetworkIsPublic(
+  env: string | undefined = process.env.NEXT_PUBLIC_STELLAR_NETWORK,
+): boolean {
+  return namesPublic((env || "").trim().toLowerCase());
+}
+
 export function resolveStellarNetwork(network: string | null | undefined): StellarNetworkConfig {
   const key = (network || "").trim().toLowerCase();
-  const isPublic = key.includes("public") || key.includes("mainnet") || key.includes("pubnet");
+  const explicitTestnet = key.includes("testnet");
+  const isPublic = namesPublic(key) || (!explicitTestnet && defaultStellarNetworkIsPublic());
   if (isPublic) {
     return {
       isTestnet: false,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authApi } from "@/lib/services/auth";
 import { ApiRequestError } from "@/lib/apiClient";
@@ -164,7 +165,7 @@ function ResetPasswordForm() {
           {submitting ? "Resetting…" : "Reset password"}
         </button>
         <div style={{ fontSize: "12.5px", color: "#4C4A66", textAlign: "center" }}>
-          <a href="/login" style={{ color: "#3B2ED3", fontWeight: 700 }}>Back to sign in</a>
+          <Link href="/login" style={{ color: "#3B2ED3", fontWeight: 700 }}>Back to sign in</Link>
         </div>
       </form>
     </div>

@@ -24,6 +24,24 @@ export type ConversionOut = {
   order_id: string | null;
   ledger_journal_reference: string | null;
   expires_at: string | null;
+  /**
+   * Ledger conversions only: `direct` settles in one call at a locked rate;
+   * `bridged` (a Stellar USDC leg) settles over minutes, in stages.
+   */
+  route?: "direct" | "bridged" | null;
+  /** False when the destination amount is priced on arrival — no countdown. */
+  rate_locked?: boolean;
+  /** True when `destination_amount` is an estimate, not a firm figure. */
+  destination_amount_estimated?: boolean;
+  /** "estimated" until settled: Nuvion debits its fee on top and won't quote it. */
+  fee_status?: string | null;
+  /** Backend copy to show with the quote (e.g. "takes a few minutes"). */
+  notice?: string | null;
+  /** Bridged job progress — see `ConversionJobStatus`. */
+  stage?: string | null;
+  stages?: string[];
+  return_reason?: string | null;
+  error?: string | null;
 };
 
 export type ConversionQuoteIn = {
@@ -82,12 +100,31 @@ export function describeConversionRate(quote: ConversionOut): string {
   })} ${quote.destination_currency}`;
 }
 
-/** True when this pair needs a USDC bridge (fiat↔fiat). */
-export function needsUsdcBridge(sourceCcy: string, destCcy: string): boolean {
-  const fiat = new Set(["EUR", "USD", "GBP"]);
-  const s = sourceCcy.trim().toUpperCase();
-  const d = destCcy.trim().toUpperCase();
-  return fiat.has(s) && fiat.has(d) && s !== d;
+/*
+ * There is deliberately no ledger-convert fiat list here.
+ *
+ * This file used to export `LEDGER_FIAT_CURRENCIES` (EUR/USD/GBP/CAD/NGN/GHS/
+ * AED), a mirror of the aggregator's payout-rail tuple. That tuple was never an
+ * FX limit: the aggregator converts every fiat a customer can hold (the Nuvion
+ * catalog plus anything opened on their entity) and USDC/USDT, and answers a
+ * junk code with 422 + `data.supported`, which `describeLedgerConversionError`
+ * renders. A copy here could only hide held currencies (KES, TZS, ZAR, …) from
+ * Convert. Routing lives in `convertRoutes.ts`; it has no currency gate either.
+ */
+
+/**
+ * Fiats Mboka's legacy `/v1/conversions/quote` ramp accepts against USDC|USDT.
+ *
+ * Own-account Convert no longer routes through that ramp — every cross-currency
+ * pair uses ledger FX (`convertRoutes.ts` → customer conversions/preview). Kept
+ * for the still-exported `conversionsApi` helpers and any caller that talks to
+ * the ramp API directly.
+ */
+export const RAMP_FIAT_CURRENCIES = ["EUR", "GBP", "USD"] as const;
+
+export function isRampFiatCurrency(code: string | null | undefined): boolean {
+  const upper = String(code ?? "").trim().toUpperCase();
+  return (RAMP_FIAT_CURRENCIES as readonly string[]).includes(upper);
 }
 
 export type ConvertPickAccount = {

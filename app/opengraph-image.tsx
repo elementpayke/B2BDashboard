@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-export const alt = "Mboka — Business banking, cards & payouts for Africa";
+export const alt = "Mboka — Business banking, cards & payouts";
 
 /**
  * Generated at request/build time via Satori (no external font fetch — the
@@ -35,7 +35,7 @@ export default function OpengraphImage() {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <div style={{ display: "flex", fontSize: 58, fontWeight: 700, color: "#131126", letterSpacing: "-0.03em", lineHeight: 1.08, maxWidth: 980 }}>
-            Business banking, cards &amp; payouts for Africa
+            Business banking, cards &amp; payouts
           </div>
           <div style={{ display: "flex", fontSize: 26, color: "#4C4A66", maxWidth: 920 }}>
             Local accounts, USD virtual cards, payouts and stablecoin settlement in one platform.

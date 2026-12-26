@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  catalogApi,
+  isBankProvider,
   offRampCountriesFromCatalog,
   offRampProvidersForRail,
   onRampCountriesFromCatalog,
@@ -272,5 +274,216 @@ describe("offRampCountriesFromCatalog / onRampCountriesFromCatalog", () => {
   it("returns empty when catalog is missing", () => {
     expect(offRampCountriesFromCatalog(null)).toEqual([]);
     expect(onRampCountriesFromCatalog(undefined)).toEqual([]);
+  });
+});
+
+describe("catalogApi.get", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("bypasses the browser HTTP cache so a purged backend catalog shows up", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: "success", message: "ok", data: {} }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await catalogApi.get({ country: "KE" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/mboka/v1/supported/catalog?country=KE");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", cache: "no-store" });
+  });
+});
+
+describe("offramp corridors merged with SWIFT rails", () => {
+  // Shape the aggregator returns once a country has both a local corridor and
+  // a SWIFT rail: local currency + payment methods, plus `rails`.
+  const merged = {
+    offramp: {
+      countries: {
+        KE: {
+          country_code: "KE",
+          country_name: "Kenya",
+          currency: "KES",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [{ code: "MPESA", name: "M-Pesa", enabled: true, id: "mpesa-id" }],
+            },
+            bank: {
+              enabled: true,
+              label: "Bank Transfer",
+              quote_type: "bank",
+              providers: [{ code: "EQUITY", name: "Equity Bank", enabled: true, id: "eq-id" }],
+            },
+          },
+          rails: [{ type: "BankSwift", label: "SWIFT Transfer", enabled: true, providers: [] }],
+        },
+        TZ: {
+          country_code: "TZ",
+          country_name: "Tanzania",
+          currency: "TZS",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "VODACOM - M PESA", name: "M PESA", enabled: true, id: "tz-mpesa" },
+                { code: "TIGO", name: "TIGO", enabled: true, id: "tz-tigo" },
+              ],
+            },
+            bank: { enabled: false, label: "Bank Transfer", quote_type: "bank", providers: [] },
+          },
+          rails: [{ type: "BankSwift", label: "SWIFT Transfer", enabled: true, providers: [] }],
+        },
+        US: {
+          country_code: "US",
+          country_name: "United States",
+          currency: "USD",
+          enabled: true,
+          payment_methods: {
+            mobile_money: { enabled: false, label: "Mobile Money", quote_type: "mobile_money", providers: [] },
+            bank: { enabled: false, label: "Bank Transfer", quote_type: "bank", providers: [] },
+          },
+          rails: [{ type: "BankSwift", label: "SWIFT Transfer", enabled: true, providers: [] }],
+        },
+      },
+    },
+  } as unknown as SupportedCatalogData;
+
+  it("lists Kenya and Tanzania as mobile-money destinations in local currency", () => {
+    const countries = offRampCountriesFromCatalog(merged);
+    const mobile = countries.filter((c) => c.rails.some((r) => r.type === "mobile"));
+    expect(mobile.map((c) => [c.iso, c.code])).toEqual([
+      ["ke", "KES"],
+      ["tz", "TZS"],
+    ]);
+    expect(countries.find((c) => c.iso === "ke")!.rails.map((r) => r.type)).toEqual(["mobile", "bank"]);
+  });
+
+  it("resolves the real provider ids for Kenya and Tanzania mobile money", () => {
+    expect(offRampProvidersForRail(merged, "KE", "mobile", "KES")!.map((p) => p.id)).toEqual(["mpesa-id"]);
+    expect(offRampProvidersForRail(merged, "TZ", "mobile", "TZS")!.map((p) => p.id)).toEqual([
+      "tz-mpesa",
+      "tz-tigo",
+    ]);
+  });
+
+  it("does not list SWIFT-only countries until SWIFT rails are supported", () => {
+    expect(offRampCountriesFromCatalog(merged).map((c) => c.iso)).not.toContain("us");
+  });
+});
+
+describe("Add money mobile money lists operators only (M-08)", () => {
+  const mixed: SupportedCatalogData = {
+    onramp: {
+      countries: {
+        KE: {
+          country_code: "KE",
+          country_name: "Kenya",
+          currency: "KES",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "M PESA", name: "M-Pesa", enabled: true, id: "mpesa" },
+                { code: "ABC", name: "African Banking Corporation", enabled: true, id: "abc" },
+                { code: "ABSA", name: "Absa Bank", enabled: true, id: "absa" },
+              ],
+            },
+            bank: {
+              enabled: true,
+              label: "Bank Transfer",
+              quote_type: "bank",
+              providers: [{ code: "ABSA", name: "Absa Bank", enabled: true, id: "absa-bank" }],
+            },
+          },
+        },
+        BW: {
+          country_code: "BW",
+          country_name: "Botswana",
+          currency: "BWP",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "ABSA", name: "ABSA", enabled: true, id: "bw-absa" },
+                { code: "ACCESS", name: "Access Bank", enabled: true, id: "bw-access" },
+              ],
+            },
+            bank: {
+              enabled: true,
+              label: "Bank Transfer",
+              quote_type: "bank",
+              providers: [{ code: "ACCESS", name: "Access Bank", enabled: true, id: "bw-access-bank" }],
+            },
+          },
+        },
+      },
+    },
+    offramp: {
+      countries: {
+        KE: {
+          country_code: "KE",
+          country_name: "Kenya",
+          currency: "KES",
+          enabled: true,
+          payment_methods: {
+            mobile_money: {
+              enabled: true,
+              label: "Mobile Money",
+              quote_type: "mobile_money",
+              providers: [
+                { code: "M PESA", name: "M-Pesa", enabled: true, id: "mpesa" },
+                { code: "ABSA", name: "Absa Bank", enabled: true, id: "absa" },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+
+  it("recognises banks by the word bank/banking or the Absa brand, not operators", () => {
+    expect(isBankProvider({ code: "ABC", name: "African Banking Corporation" })).toBe(true);
+    expect(isBankProvider({ code: "X", name: "Absa Bank" })).toBe(true);
+    expect(isBankProvider({ code: "ABSA", name: "ABSA" })).toBe(true);
+    expect(isBankProvider({ code: "ACCESS", name: "Access Bank" })).toBe(true);
+    for (const name of ["M-Pesa", "Mobile Wallet (M-PESA)", "Airtel Money", "MTN MoMo", "Orange Money", "TIGO", "Equitel"]) {
+      expect(isBankProvider({ code: name.toUpperCase(), name })).toBe(false);
+    }
+  });
+
+  it("drops banks from the onramp mobile money providers", () => {
+    expect(onRampProvidersForRail(mixed, "KE", "mobile", "KES")?.map((p) => p.name)).toEqual(["M-Pesa"]);
+    expect(onRampProvidersForRail(mixed, "BW", "mobile", "BWP")).toBeNull();
+  });
+
+  it("keeps banks on the bank rail", () => {
+    expect(onRampProvidersForRail(mixed, "KE", "bank", "KES")?.map((p) => p.name)).toEqual(["Absa Bank"]);
+  });
+
+  it("a country whose mobile money is only banks offers no mobile money rail", () => {
+    const corridors = onRampCountriesFromCatalog(mixed);
+    const ke = corridors.find((c) => c.iso === "ke");
+    const bw = corridors.find((c) => c.iso === "bw");
+    expect(ke?.rails.find((r) => r.type === "mobile")?.options).toEqual(["M-Pesa"]);
+    expect(bw?.rails.map((r) => r.type)).toEqual(["bank"]);
+  });
+
+  it("leaves the Send (offramp) catalog as it was", () => {
+    expect(offRampProvidersForRail(mixed, "KE", "mobile", "KES")?.map((p) => p.name)).toEqual(["M-Pesa", "Absa Bank"]);
   });
 });

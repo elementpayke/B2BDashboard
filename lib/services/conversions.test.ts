@@ -12,7 +12,6 @@ import {
   describeFiatFiatPath,
   filterCrossCurrencyFiatAccounts,
   formatConvertAmount,
-  needsUsdcBridge,
   pickPreferredConvertAccountId,
   secondsUntilExpiry,
   validateConvertAmount,
@@ -27,19 +26,6 @@ describe("validateConvertAmount", () => {
   it("rejects amounts below 1.00", () => {
     expect(() => validateConvertAmount("0.99")).toThrow(/Minimum convert amount/);
     expect(() => validateConvertAmount("")).toThrow(/Minimum convert amount/);
-  });
-});
-
-describe("needsUsdcBridge", () => {
-  it("is true for distinct fiat pairs", () => {
-    expect(needsUsdcBridge("EUR", "USD")).toBe(true);
-    expect(needsUsdcBridge("gbp", "eur")).toBe(true);
-  });
-
-  it("is false for fiat↔USDC or same fiat", () => {
-    expect(needsUsdcBridge("EUR", "USDC")).toBe(false);
-    expect(needsUsdcBridge("USDC", "USD")).toBe(false);
-    expect(needsUsdcBridge("EUR", "EUR")).toBe(false);
   });
 });
 
@@ -153,5 +139,16 @@ describe("conversionsApi.accept idempotency", () => {
 
     const opts = mocked.mock.calls[0][3] as { headers?: Record<string, string> };
     expect(opts.headers?.["Idempotency-Key"]).toBe("caller-key");
+  });
+});
+
+describe("ledger convert has no client-side fiat list", () => {
+  // The aggregator converts every fiat a customer can hold. A stale mirror of
+  // its payout-rail list here hid KES/TZS/ZAR from Convert; keep it gone.
+  it("does not export a ledger fiat allowlist", async () => {
+    const mod = (await import("./conversions")) as Record<string, unknown>;
+    expect(mod.LEDGER_FIAT_CURRENCIES).toBeUndefined();
+    expect(mod.isLedgerFiatCurrency).toBeUndefined();
+    expect(mod.needsUsdcBridge).toBeUndefined();
   });
 });

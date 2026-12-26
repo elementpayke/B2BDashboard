@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   collectStagePhrase,
+  explorerNetworkForHash,
   fiatPaymentReference,
   formatTransactionDate,
   parseApiInstant,
@@ -440,5 +441,201 @@ describe("collectStagePhrase corridor stages", () => {
     expect(collectStagePhrase("fiat_received")).toBe("Fiat received");
     expect(collectStagePhrase("bridging")).toBe("Bridging to Stellar");
     expect(collectStagePhrase("credited")).toBe("Credited");
+  });
+});
+
+describe("fee disclosure on transaction rows", () => {
+  it("shows a real fee as a bare figure, labelled by the row", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", fee_amount: "1.5", fee_currency: "KES" }),
+    );
+    // No "Fee " prefix: the slot is labelled, and repeating it reads oddly
+    // beside the amount.
+    expect(p.feeLabel).toBe("1.50 KES");
+  });
+
+  it("falls back to the transaction currency when the fee has none", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", fee_amount: "2", fee_currency: null }),
+    );
+    expect(p.feeLabel).toBe("2.00 KES");
+  });
+
+  it("states an explicit zero as free instead of going blank", () => {
+    // The old behaviour returned null here, making a free transfer and one
+    // whose fee never arrived look identical.
+    const p = presentTransaction(
+      transaction({ status: "completed", fee_amount: "0.00", fee_currency: "KES" }),
+    );
+    expect(p.feeLabel).toBe("No fee");
+  });
+
+  it("says a settled row's fee was never reported, rather than implying free", () => {
+    const p = presentTransaction(transaction({ status: "completed", fee_amount: null }));
+    expect(p.feeLabel).toBe("Fee not reported");
+  });
+
+  it("leaves an incoming row's unknown fee blank rather than 'not reported' (M-01)", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", direction: "in", fee_amount: null }),
+    );
+    expect(p.feeLabel).toBeNull();
+  });
+
+  it("says a failed payout's fee was not charged (M-01)", () => {
+    const p = presentTransaction(
+      transaction({
+        status: "failed",
+        direction: "out",
+        currency: "USD",
+        fee_amount: "6.00",
+        fee_currency: "USD",
+        fee_status: "not_charged",
+      }),
+    );
+    expect(p.feeLabel).toBe("6.00 USD not charged");
+  });
+
+  it("promises nothing while the transaction is still moving", () => {
+    const p = presentTransaction(transaction({ status: "processing", fee_amount: null }));
+    expect(p.feeLabel).toBeNull();
+  });
+
+  it("keeps the fee out of the truncating meta line", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", fee_amount: "1.5", fee_currency: "KES" }),
+    );
+    expect(p.meta).not.toMatch(/fee/i);
+  });
+});
+
+describe("explorer links for order tx hashes", () => {
+  const stellarHash = "5ff5942654d9ded8b738ee9deb51c9c5f38963d47194c0b01bad32e5f0c7f347";
+  const evmHash = `0x${"ab".repeat(32)}`;
+
+  it("links an EVM payout hash on its own chain", () => {
+    const view = presentTransaction(
+      transaction({ status: "completed", crypto_network: "BASE", tx_hash: evmHash }),
+    );
+    expect(view.explorerUrl).toBe(`https://sepolia.basescan.org/tx/${evmHash}`);
+  });
+
+  it("links a bare 64-hex hash to Stellar even when the order network is EVM", () => {
+    const view = presentTransaction(
+      transaction({ status: "completed", crypto_network: "BASE", tx_hash: stellarHash }),
+    );
+    expect(view.explorerUrl).toContain("stellar.expert/explorer/");
+    expect(view.explorerUrl).toContain(stellarHash);
+  });
+
+  it("has no explorer link without a hash", () => {
+    expect(presentTransaction(transaction({ crypto_network: "BASE" })).explorerUrl).toBeNull();
+  });
+
+  it("explorerNetworkForHash only overrides bare 64-hex hashes", () => {
+    expect(explorerNetworkForHash(evmHash, "BASE")).toBe("BASE");
+    expect(explorerNetworkForHash(stellarHash, "BASE")).toBe("stellar");
+    expect(explorerNetworkForHash(stellarHash, "stellar_testnet")).toBe("stellar_testnet");
+    expect(explorerNetworkForHash(null, "BASE")).toBe("BASE");
+    expect(explorerNetworkForHash("0xabc", null)).toBeNull();
+  });
+});
+
+describe("fiat-account deposit rows", () => {
+  const fund = (overrides: Partial<Transaction> = {}) =>
+    transaction({
+      id: "fro_abc" as never,
+      direction: "in",
+      source: "africa_fund_orchestration",
+      currency: "USDC",
+      amount_fiat: "7.68",
+      source_amount: "1000",
+      source_currency: "KES",
+      stable_currency: "USDC",
+      destination_currency: "EUR",
+      payment: { network_name: "M-Pesa" } as Transaction["payment"],
+      ...overrides,
+    });
+
+  it("shows the order number the deposit confirmation showed (M-21)", () => {
+    const row = fund({
+      merchant_order_id: 126,
+      aggregator_order_id: "b69c8c91d6a1f0e2c3b4a5968778695a4b3c2d1e0f96d06",
+      psp_transaction_id: "SKL4ABC123",
+    });
+    expect(transactionReference(row)).toBe("#126");
+    expect(presentTransaction(row).meta).toContain("Ref #126");
+  });
+
+  it("falls back to the old reference without an order number", () => {
+    const row = fund({ merchant_order_id: null, aggregator_order_id: "agg_1" });
+    expect(transactionReference(row)).toBe("agg_1");
+  });
+
+  it("keeps other rows on their own reference", () => {
+    const row = transaction({ merchant_order_id: 126, aggregator_order_id: "agg_2" });
+    expect(transactionReference(row)).toBe("agg_2");
+  });
+
+  it("names the payer by a masked phone, not the account holder (M-21)", () => {
+    const view = presentTransaction(
+      fund({
+        payment: {
+          network_name: "M-Pesa",
+          account_kind: "phone",
+          account_number: "+254712345678",
+          party_name: "isafari inc",
+        } as Transaction["payment"],
+      }),
+    );
+    expect(view.meta).toContain("From •••• 5678");
+    expect(view.meta).not.toContain("712345678");
+    expect(view.client).toBe("M-Pesa → EUR");
+  });
+
+  it("shows no payer for bank deposits or a missing number", () => {
+    const bank = presentTransaction(
+      fund({
+        payment: { network_name: "Bank", account_kind: "bank_account", account_number: "0123456789" } as Transaction["payment"],
+      }),
+    );
+    expect(bank.meta).not.toContain("From");
+    expect(presentTransaction(fund()).meta).not.toContain("From");
+  });
+
+  it("reads as one M-Pesa → EUR row while converting", () => {
+    const view = presentTransaction(
+      fund({ status: "processing", stage: "converting", route: "bridged" }),
+    );
+    expect(view.client).toBe("M-Pesa → EUR");
+    expect(view.statusLabel).toBe("Converting");
+    expect(view.meta).toContain("Converting USDC to EUR · a few minutes");
+  });
+
+  it("shows what was paid once settled in EUR", () => {
+    const view = presentTransaction(
+      fund({
+        status: "completed",
+        stage: "settled",
+        amount_fiat: "6.55",
+        currency: "EUR",
+        destination_amount: "6.55",
+      }),
+    );
+    expect(view.amount).toBe("+6.55 EUR");
+    expect(view.meta).toContain("Paid 1,000.00 KES");
+  });
+
+  it("says why a conversion failed", () => {
+    const view = presentTransaction(
+      fund({ status: "failed", stage: "failed", memo: "Payment was not completed" }),
+    );
+    expect(view.meta).toContain("Not converted · Payment was not completed");
+  });
+
+  it("falls back to Mobile money when the network is unknown", () => {
+    const view = presentTransaction(fund({ payment: null, stage: "paying" }));
+    expect(view.client).toBe("Mobile money → EUR");
+    expect(view.meta).toContain("Waiting for payment");
   });
 });

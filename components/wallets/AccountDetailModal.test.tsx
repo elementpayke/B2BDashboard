@@ -11,10 +11,6 @@ vi.mock("@/lib/documents/brandedDocument", () => ({
   openBrandedDocument: vi.fn(),
 }));
 
-vi.mock("@/lib/services/accountActivity", () => ({
-  accountActivityApi: { listPage: vi.fn().mockResolvedValue({ entries: [], total: 0, limit: 10, offset: 0 }) },
-}));
-
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
@@ -122,6 +118,129 @@ describe("AccountDetailModal", () => {
     );
   });
 
+  it("bank letter also omits Mboka transfer / Mboka number", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={() => () => undefined}
+        acctDetail={{
+          currency: "EUR",
+          name: "Euro",
+          beneficiary: "Elementpay LTD",
+          showDownloadLetter: true,
+          railLabel: "IBAN",
+          rows: [
+            { label: "IBAN", value: "FR7630006000011234567890189" },
+            { label: "Mboka number", value: "0017610033" },
+          ],
+          sections: [
+            {
+              title: "Domestic transfer",
+              rows: [{ label: "Account number", value: "FR7630006000011234567890189" }],
+            },
+            {
+              title: "Mboka transfer",
+              rows: [{ label: "Mboka number", value: "0017610033" }],
+            },
+          ],
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Download bank letter/i }));
+
+    const doc = vi.mocked(openBrandedDocument).mock.calls[0][0];
+    expect(doc.sections.map((s) => s.title)).not.toContain("Mboka transfer");
+    expect(doc.sections.flatMap((s) => s.rows.map((r) => r.label))).not.toContain(
+      "Mboka number",
+    );
+  });
+
+  it("shows domestic and international rails as a tab switch, not stacked sections", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={() => () => undefined}
+        acctDetail={{
+          currency: "SEK",
+          name: "Swedish Krona",
+          beneficiary: "Elementpay LTD",
+          rows: [
+            { label: "Account number", value: "GB74GRFR04286206171089" },
+            { label: "SWIFT/BIC", value: "GRFRGB22XXX" },
+          ],
+          sections: [
+            {
+              title: "Domestic transfer",
+              rows: [
+                { label: "Account number", value: "GB74GRFR04286206171089", copyValue: "GB74GRFR04286206171089" },
+                { label: "Bank", value: "Global Remit Financial Services Ltd" },
+              ],
+            },
+            {
+              title: "International wire",
+              rows: [
+                { label: "SWIFT/BIC", value: "GRFRGB22XXX", copyValue: "GRFRGB22XXX" },
+                { label: "IBAN", value: "GB74GRFR04286206171089", copyValue: "GB74GRFR04286206171089" },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: "Domestic transfer" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "International wire" })).toBeTruthy();
+
+    // Domestic is active by default — its rows show, international's don't.
+    expect(screen.getByText("Global Remit Financial Services Ltd")).toBeTruthy();
+    expect(screen.queryByText("GB74 GRFR 0428 6206 1710 89")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "International wire" }));
+
+    expect(screen.queryByText("Global Remit Financial Services Ltd")).toBeNull();
+    expect(screen.getByText("GB74 GRFR 0428 6206 1710 89")).toBeTruthy();
+  });
+
+  it("folds a separate Bank details section into whichever rail tab is active, with no extra header", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={() => () => undefined}
+        acctDetail={{
+          currency: "EUR",
+          name: "Euro",
+          rows: [{ label: "IBAN", value: "FR7630006000011234567890189" }],
+          sections: [
+            {
+              title: "Domestic transfer",
+              rows: [
+                { label: "Account number", value: "FR7630006000011234567890189", copyValue: "FR7630006000011234567890189" },
+              ],
+            },
+            {
+              title: "International wire",
+              rows: [
+                { label: "SWIFT/BIC", value: "MODRFR21", copyValue: "MODRFR21" },
+              ],
+            },
+            {
+              title: "Bank details",
+              rows: [{ label: "Bank", value: "SOCIETE GENERALE", copyValue: "SOCIETE GENERALE" }],
+            },
+          ],
+        }}
+      />,
+    );
+
+    // No standalone "BANK DETAILS" section header — it rides along in the tab.
+    expect(screen.queryByText("Bank details")).toBeNull();
+    expect(screen.getByText("SOCIETE GENERALE")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "International wire" }));
+    expect(screen.getByText("SOCIETE GENERALE")).toBeTruthy();
+  });
+
   it("shows no Refresh details button without both an accountId and an onRefreshAccount handler", () => {
     render(
       <AccountDetailModal
@@ -208,5 +327,123 @@ describe("AccountDetailModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh details" }));
     await waitFor(() => expect(screen.getByText("Sync failed")).toBeTruthy());
+  });
+});
+
+describe("AccountDetailModal — pending account", () => {
+  const pendingWithNumber = {
+    currency: "USD",
+    name: "cards",
+    status: "pending",
+    pendingUsable: true,
+    accountId: "59",
+    rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+    sections: [
+      {
+        title: "Mboka transfer",
+        rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+      },
+    ],
+  };
+
+  it("shows the Mboka number and says what already works", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("8800112233")).toBeTruthy();
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
+    expect(screen.getByText(/send to and receive from Mboka accounts and fund cards/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Download bank letter/i })).toBeNull();
+  });
+
+  it("lets the user request the bank details and confirms the request", async () => {
+    const onRequestBankDetails = vi.fn().mockResolvedValue(false);
+    const onRefreshAccount = vi.fn();
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={onRequestBankDetails}
+        onRefreshAccount={onRefreshAccount}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
+    await waitFor(() => expect(onRequestBankDetails).toHaveBeenCalledWith("59"));
+    // A refresh must never be what generates (and pays for) bank details.
+    expect(onRefreshAccount).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(/^Requested\./)).toBeTruthy());
+  });
+
+  it("offers the request on a pending account that has no details at all", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{ currency: "USD", name: "cards", status: "pending", accountId: "59", rows: [] }}
+        onRequestBankDetails={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Generate bank details" })).toBeTruthy();
+  });
+
+  it("shows why the request failed", async () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={vi.fn().mockRejectedValue(new Error("Try again shortly."))}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Try again"));
+    expect(screen.queryByText(/^Requested\./)).toBeNull();
+  });
+});
+
+
+describe("AccountDetailModal — pending account that is not usable yet", () => {
+  it("does not promise transfers or cards when the account has no Mboka number", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{
+          currency: "USD",
+          name: "cards",
+          status: "pending",
+          accountId: "59",
+          rows: [{ label: "Bank", value: "Some Bank", copyValue: "Some Bank" }],
+        }}
+      />,
+    );
+    expect(screen.queryByText(/This account is open/)).toBeNull();
+  });
+
+  it("leaves cards out for a currency cards can't be funded from", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{
+          currency: "EUR",
+          name: "ops",
+          status: "pending",
+          pendingUsable: true,
+          accountId: "60",
+          rows: [{ label: "Mboka number", value: "8800112244", copyValue: "8800112244" }],
+        }}
+      />,
+    );
+    const note = screen.getByText(/This account is open/);
+    expect(note.textContent).toContain("send to and receive from Mboka accounts.");
+    expect(note.textContent).not.toMatch(/cards/);
   });
 });

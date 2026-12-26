@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { QK } from "@/lib/api/queryKeys";
+import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { authApi, authMePlaceholderFromLogin, loginNeedsMfa } from "@/lib/services/auth";
@@ -8,10 +10,6 @@ import { mfaApi } from "@/lib/services/mfa";
 import { ApiRequestError } from "@/lib/apiClient";
 import { stashVerifyEmail } from "@/lib/auth/verifyHandoff";
 import {
-  authPageStyle,
-  authCardStyle,
-  authTitleStyle,
-  authSubtitleStyle,
   authLabelStyle,
   authInputStyle,
   authInputErrorStyle,
@@ -24,8 +22,9 @@ import {
   authFieldRowStyle,
   AUTH_MUTED,
 } from "@/components/auth/authStyles";
-import AuthBrand from "@/components/brand/AuthBrand";
+import { AuthCard, AuthFormCard, AuthHeader, AuthShell } from "@/features/auth/AuthShell";
 import Turnstile from "@/components/auth/Turnstile";
+import OtpInput from "@/components/auth/OtpInput";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
@@ -89,8 +88,8 @@ function loginErrorMessage(err: unknown): string {
 
 export function LoginFormFallback() {
   return (
-    <div style={authPageStyle}>
-      <div style={authCardStyle} aria-busy="true" aria-label="Loading sign in">
+    <AuthShell slot="login-screen">
+      <AuthCard aria-busy="true" aria-label="Loading sign in">
         <AuthChrome />
         <div style={authFieldRowStyle}>
           <span style={authLabelStyle}>Work email</span>
@@ -101,20 +100,16 @@ export function LoginFormFallback() {
           <div style={{ ...authInputStyle, opacity: 0.55 }} aria-hidden />
         </div>
         <button type="button" style={authButtonStateStyle(true)} disabled>
-          Sign in
+          Log in
         </button>
-      </div>
-    </div>
+      </AuthCard>
+    </AuthShell>
   );
 }
 
 function AuthChrome() {
   return (
-    <header>
-      <AuthBrand />
-      <h1 style={authTitleStyle}>Sign in to your business</h1>
-      <p style={authSubtitleStyle}>Access your Mboka dashboard with your work email.</p>
-    </header>
+    <AuthHeader title="Log in to your business" subtitle="Access your Mboka dashboard with your work email." />
   );
 }
 
@@ -170,8 +165,8 @@ export default function LoginForm() {
       }
       // Seed shell identity/KYB from login so Home doesn't wait on /me alone,
       // then invalidate so the real `/me` replaces the placeholder promptly.
-      queryClient.setQueryData(["auth-me"], authMePlaceholderFromLogin(login, email));
-      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+      queryClient.setQueryData([QK.authMe], authMePlaceholderFromLogin(login, email));
+      void queryClient.invalidateQueries({ queryKey: [QK.authMe] });
       proceedToNext();
     } catch (err) {
       setError(loginErrorMessage(err));
@@ -180,21 +175,34 @@ export default function LoginForm() {
     }
   }
 
-  async function onSubmitMfaCode(e: React.FormEvent) {
-    e.preventDefault();
-    if (!mfaCode.trim()) return;
+  const submitMfaRef = useRef<((code: string) => void) | null>(null);
+
+  async function verifyMfaCode(code: string) {
+    const trimmed = code.trim();
+    if (!trimmed || mfaSubmitting) return;
     setMfaError(null);
     setMfaSubmitting(true);
     try {
-      const login = await mfaApi.verify(mfaCode.trim());
-      queryClient.setQueryData(["auth-me"], authMePlaceholderFromLogin(login, email));
-      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+      const login = await mfaApi.verify(trimmed);
+      queryClient.setQueryData([QK.authMe], authMePlaceholderFromLogin(login, email));
+      void queryClient.invalidateQueries({ queryKey: [QK.authMe] });
       proceedToNext();
     } catch (err) {
       setMfaError(mfaErrorMessage(err));
+      // A rejected code is almost always a stale one (they rotate every 30s),
+      // so clear it: retyping over six stale digits is worse than starting
+      // fresh, and a half-cleared field invites a second failure.
+      setMfaCode("");
     } finally {
       setMfaSubmitting(false);
     }
+  }
+
+  submitMfaRef.current = verifyMfaCode;
+
+  async function onSubmitMfaCode(e: React.FormEvent) {
+    e.preventDefault();
+    await verifyMfaCode(mfaCode);
   }
 
   const inputStyle = error ? authInputErrorStyle : authInputStyle;
@@ -202,17 +210,16 @@ export default function LoginForm() {
 
   if (mfaChallenge) {
     return (
-      <div style={authPageStyle}>
-        <form style={authCardStyle} onSubmit={onSubmitMfaCode} aria-busy={mfaSubmitting}>
-          <header>
-            <AuthBrand />
-            <h1 style={authTitleStyle}>Enter your verification code</h1>
-            <p style={authSubtitleStyle}>
-              {useBackupCode
+      <AuthShell slot="login-screen">
+        <AuthFormCard onSubmit={onSubmitMfaCode} aria-busy={mfaSubmitting}>
+          <AuthHeader
+            title="Enter your verification code"
+            subtitle={
+              useBackupCode
                 ? "Enter one of your saved backup codes."
-                : "Enter the 6-digit code from your authenticator app."}
-            </p>
-          </header>
+                : "Enter the 6-digit code from your authenticator app."
+            }
+          />
 
           {mfaError ? (
             <div role="alert" style={authErrorStyle}>
@@ -221,26 +228,55 @@ export default function LoginForm() {
           ) : null}
 
           <div style={authFieldRowStyle}>
-            <label htmlFor="mfa-code" style={authLabelStyle}>
+            <label
+              htmlFor={useBackupCode ? "mfa-code" : undefined}
+              style={authLabelStyle}
+              id="mfa-code-label"
+            >
               {useBackupCode ? "Backup code" : "6-digit code"}
             </label>
-            <input
-              id="mfa-code"
-              name="mfa-code"
-              inputMode={useBackupCode ? "text" : "numeric"}
-              autoComplete="one-time-code"
-              autoFocus
-              value={mfaCode}
-              onChange={(e) => {
-                setMfaCode(useBackupCode ? e.target.value : e.target.value.replace(/[^0-9]/g, ""));
-                if (mfaError) setMfaError(null);
-              }}
-              style={mfaError ? authInputErrorStyle : authInputStyle}
-              placeholder={useBackupCode ? "xxxx-xxxx" : "000000"}
-              maxLength={useBackupCode ? 32 : 6}
-              disabled={mfaSubmitting}
-              aria-invalid={mfaError ? true : undefined}
-            />
+
+            {useBackupCode ? (
+              <input
+                id="mfa-code"
+                name="mfa-code"
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoFocus
+                value={mfaCode}
+                onChange={(e) => {
+                  setMfaCode(e.target.value);
+                  if (mfaError) setMfaError(null);
+                }}
+                style={mfaError ? authInputErrorStyle : authInputStyle}
+                placeholder="xxxx-xxxx"
+                maxLength={32}
+                disabled={mfaSubmitting}
+                aria-invalid={mfaError ? true : undefined}
+              />
+            ) : (
+              <OtpInput
+                label="6-digit verification code"
+                describedBy="mfa-code-hint"
+                value={mfaCode}
+                autoFocus
+                disabled={mfaSubmitting}
+                invalid={Boolean(mfaError)}
+                onChange={(next) => {
+                  setMfaCode(next);
+                  if (mfaError) setMfaError(null);
+                }}
+                // Six digits is the whole input — making the user then reach
+                // for a button is a pointless extra step.
+                onComplete={(code) => submitMfaRef.current?.(code)}
+              />
+            )}
+
+            <p id="mfa-code-hint" style={authHintStyle}>
+              {useBackupCode
+                ? "Each backup code works once. Enter one you haven't used yet."
+                : "Codes refresh every 30 seconds — if this one is rejected, wait for the next."}
+            </p>
           </div>
 
           <button
@@ -263,14 +299,14 @@ export default function LoginForm() {
           >
             {useBackupCode ? "Use my authenticator app instead" : "Use a backup code instead"}
           </button>
-        </form>
-      </div>
+        </AuthFormCard>
+      </AuthShell>
     );
   }
 
   return (
-    <div style={authPageStyle}>
-      <form style={authCardStyle} onSubmit={onSubmit} aria-busy={submitting}>
+    <AuthShell slot="login-screen">
+      <AuthFormCard onSubmit={onSubmit} aria-busy={submitting}>
         <AuthChrome />
 
         {error ? (
@@ -278,7 +314,7 @@ export default function LoginForm() {
             {error}
             {isUnverifiedEmailError(error) ? (
               <div style={{ marginTop: 10 }}>
-                <a
+                <Link
                   href="/verify-email"
                   style={authLinkStyle}
                   onClick={() => {
@@ -286,7 +322,7 @@ export default function LoginForm() {
                   }}
                 >
                   Verify your email
-                </a>
+                </Link>
               </div>
             ) : null}
           </div>
@@ -331,9 +367,9 @@ export default function LoginForm() {
             <label htmlFor="login-password" style={{ ...authLabelStyle, margin: 0 }}>
               Password
             </label>
-            <a href="/forgot-password" style={{ ...authTextButtonStyle, fontSize: "12.5px" }}>
+            <Link href="/forgot-password" style={{ ...authTextButtonStyle, fontSize: "12.5px" }}>
               Forgot password?
-            </a>
+            </Link>
           </div>
           <div style={{ position: "relative", marginTop: "6px" }}>
             <input
@@ -390,7 +426,7 @@ export default function LoginForm() {
           style={authButtonStateStyle(submitting || turnstileBlocked)}
           disabled={submitting || turnstileBlocked}
         >
-          {submitting ? "Signing in…" : "Sign in"}
+          {submitting ? "Logging in…" : "Log in"}
         </button>
 
         {submitting ? (
@@ -401,11 +437,11 @@ export default function LoginForm() {
 
         <p style={{ ...authFooterStyle, margin: 0 }}>
           Don&apos;t have an account?{" "}
-          <a href="https://tally.so/r/e5Ze9e" target="_blank" rel="noopener noreferrer" style={authLinkStyle}>
-            Request live access
-          </a>
+          <Link href="/signup" style={authLinkStyle}>
+            Sign up
+          </Link>
         </p>
-      </form>
-    </div>
+      </AuthFormCard>
+    </AuthShell>
   );
 }

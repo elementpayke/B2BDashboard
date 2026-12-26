@@ -165,6 +165,29 @@ describe("buildTransactionReceipt", () => {
     );
   });
 
+  it("prints a payout's on-chain hash once, not also as the payment reference", () => {
+    const hash = "5ff5942654d9ded8b738ee9deb51c9c5f38963d47194c0b01bad32e5f0c7f347";
+    const doc = buildTransactionReceipt({
+      ...settledPayout,
+      psp_transaction_id: hash,
+      tx_hash: hash,
+    });
+    const values = doc.sections.flatMap((s) => s.rows.map((r) => r.value));
+    expect(values.filter((v) => v === hash)).toHaveLength(1);
+    const refs = doc.sections.find((s) => s.title === "References");
+    expect(refs?.rows).toEqual(
+      expect.arrayContaining([{ label: "Tx hash", value: hash, mono: true }]),
+    );
+  });
+
+  it("keeps the M-Pesa reference next to a payout's tx hash", () => {
+    const hash = `0x${"ab".repeat(32)}`;
+    const doc = buildTransactionReceipt({ ...settledPayout, tx_hash: hash });
+    const values = doc.sections.flatMap((s) => s.rows.map((r) => r.value));
+    expect(values).toContain("QJH7K2M0X1");
+    expect(values).toContain(hash);
+  });
+
   it("omits Tx hash when the API did not return one", () => {
     const doc = buildTransactionReceipt(settledPayout);
     const refs = doc.sections.find((s) => s.title === "References");
@@ -203,10 +226,85 @@ describe("renderBrandedDocument", () => {
     expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
   });
 
+  it("prints the fee the backend charged", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, fee_amount: "450.00" });
+    const payment = doc.sections.find((s) => s.title === "Payment");
+    expect(payment?.rows).toEqual(
+      expect.arrayContaining([{ label: "Fee", value: "KES 450.00" }]),
+    );
+    expect(renderBrandedDocument(doc)).toContain("KES 450.00");
+  });
+
+  it("uses the fee's own currency when it differs from the transaction's", () => {
+    const doc = buildTransactionReceipt({
+      ...settledPayout,
+      fee_amount: "1.20",
+      fee_currency: "USD",
+    });
+    const payment = doc.sections.find((s) => s.title === "Payment");
+    expect(payment?.rows).toEqual(
+      expect.arrayContaining([{ label: "Fee", value: "USD 1.20" }]),
+    );
+  });
+
+  it("documents a free transfer as No fee rather than leaving it blank", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, fee_amount: "0.00" });
+    const payment = doc.sections.find((s) => s.title === "Payment");
+    expect(payment?.rows).toEqual(
+      expect.arrayContaining([{ label: "Fee", value: "No fee" }]),
+    );
+  });
+
+  it("omits the fee row when the backend sent no figure — a receipt has no 'later'", () => {
+    const doc = buildTransactionReceipt(settledPayout);
+    const payment = doc.sections.find((s) => s.title === "Payment");
+    expect(payment?.rows.some((row) => row.label === "Fee")).toBe(false);
+  });
+
+  it("never reads an unparseable fee as free", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, fee_amount: "n/a" });
+    const payment = doc.sections.find((s) => s.title === "Payment");
+    expect(payment?.rows.some((row) => row.label === "Fee")).toBe(false);
+  });
+
   it("embeds the wordmark inline rather than linking an asset", () => {
     const html = renderBrandedDocument(buildTransactionReceipt(settledPayout));
     expect(html).toContain('viewBox="0 0 166 44"');
     expect(html).toContain("#3B2ED3");
     expect(html).toContain('fill-opacity="0.45"');
+  });
+});
+
+describe("receipts for unsettled transactions", () => {
+  it("stamps the pending status on an unsettled receipt", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, status: "processing" });
+    expect(doc.heading).toBe("Payout receipt");
+    expect(doc.statusBadge).toBe("Pending");
+    expect(doc.statusTone).toBe("warning");
+    expect(doc.subheading).toMatch(/not proof of a completed payment/);
+    const refs = doc.sections.find((s) => s.title === "References")!.rows.map((r) => r.label);
+    expect(refs).not.toContain("Receipt number");
+    expect(refs).not.toContain("Date settled");
+    expect(receiptFilename({ ...settledPayout, status: "processing" })).toBe("mboka-receipt-inv-2026-014-pending");
+  });
+
+  it("marks failed transactions with the danger tone", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, status: "failed" });
+    expect(doc.statusBadge).toBe("Failed");
+    expect(doc.statusTone).toBe("danger");
+    expect(renderBrandedDocument(doc)).toContain('class="badge badge--danger"');
+  });
+
+  it("keeps the official receipt for settled transactions", () => {
+    const doc = buildTransactionReceipt(settledPayout);
+    expect(doc.statusBadge).toBe("Settled");
+    expect(doc.statusTone).toBe("success");
+    expect(receiptFilename(settledPayout)).toBe("mboka-receipt-inv-2026-014");
+  });
+
+  it("treats an unknown status as pending, never settled", () => {
+    const doc = buildTransactionReceipt({ ...settledPayout, status: "weird" });
+    expect(doc.statusBadge).toBe("Pending");
+    expect(doc.statusTone).toBe("warning");
   });
 });

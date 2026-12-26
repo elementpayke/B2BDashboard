@@ -1,6 +1,6 @@
 import { apiEnvelope } from "@/lib/apiClient";
 import { newIdempotencyKey } from "@/lib/services/orders";
-import type { DepositAccount } from "@/lib/services/depositAccounts";
+import { isPendingButUsable, type DepositAccount } from "@/lib/services/depositAccounts";
 import {
   entitiesApi,
   extractAccountRows,
@@ -134,13 +134,30 @@ export function isValidCardholderEmail(email: string): boolean {
 }
 
 export function isActiveUsdFundingAccount(
-  account: Pick<DepositAccount, "id" | "currency" | "status">,
+  account: Pick<DepositAccount, "id" | "currency" | "status" | "internal_account_number">,
 ): boolean {
   return (
     Boolean(account.id) &&
     account.currency.toUpperCase() === "USD" &&
-    (account.status === "active" || isReadyStatus(account.status))
+    (account.status === "active" || isReadyStatus(account.status) || isPendingButUsable(account))
   );
+}
+
+/**
+ * Same rule for a raw entity-account row: ready, or pending but already open
+ * at the banking partner (it carries its internal account number). Cards spend
+ * from the balance, so they don't need the bank details.
+ */
+function rowCanFundCards(row: unknown, status: string): boolean {
+  if (isReadyStatus(status)) return true;
+  const number =
+    row && typeof row === "object"
+      ? (row as Record<string, unknown>).internal_account_number
+      : null;
+  return isPendingButUsable({
+    status: status as DepositAccount["status"],
+    internal_account_number: typeof number === "string" ? number : null,
+  });
 }
 
 function maskIban(iban: string | null | undefined): string | null {
@@ -215,7 +232,7 @@ export async function resolveUsdFundingAccount(params: {
       if (!account) continue;
       if (account.currency !== "USD") continue;
       if (account.assetType.toLowerCase() === "stablecoin") continue;
-      if (!isReadyStatus(account.status)) continue;
+      if (!rowCanFundCards(row, account.status)) continue;
       return {
         entityId: String(entity.id),
         accountId: account.id,
@@ -227,6 +244,62 @@ export async function resolveUsdFundingAccount(params: {
     }
   }
   return null;
+}
+
+/**
+ * Every active fiat USD account a card can be issued on. The first entry is
+ * the same account `resolveUsdFundingAccount` picks, so existing single-account
+ * behaviour is unchanged; any further USD accounts follow.
+ */
+export async function resolveUsdFundingAccounts(params: {
+  depositAccounts: DepositAccount[];
+  entities?: ProviderEntity[];
+}): Promise<UsdFundingAccount[]> {
+  const entities =
+    params.entities ??
+    (await entitiesApi.list().catch(() => [] as ProviderEntity[]));
+  const scanned = entities.filter((entity) => entity?.id);
+  // Scan every entity in parallel with the primary lookup — one slow entity
+  // must not hold up the Cards page.
+  const [primary, accountLists] = await Promise.all([
+    resolveUsdFundingAccount({ ...params, entities }),
+    Promise.all(scanned.map((entity) => entitiesApi.listAccounts(entity.id).catch(() => null))),
+  ]);
+  const out: UsdFundingAccount[] = primary ? [primary] : [];
+  // Keyed by account id alone: `GET /v1/entities` can list the same business
+  // under two ids (numeric and `pcus_…`), and only one pairing works for cards.
+  const seen = new Set(out.map((a) => a.accountId));
+  for (const [index, entity] of scanned.entries()) {
+    const raw = accountLists[index];
+    if (raw == null) continue;
+    for (const row of extractAccountRows(raw)) {
+      const account = normalizeFinancialAccount(row, entity.id);
+      if (!account) continue;
+      if (account.currency !== "USD") continue;
+      if (account.assetType.toLowerCase() === "stablecoin") continue;
+      if (!rowCanFundCards(row, account.status)) continue;
+      if (seen.has(account.id)) continue;
+      seen.add(account.id);
+      const deposit = params.depositAccounts.find((d) => String(d.id) === account.id);
+      out.push({
+        entityId: String(entity.id),
+        accountId: account.id,
+        currency: "USD",
+        balanceLabel: formatAccountBalance(deposit?.balance ?? account.balance),
+        status: account.status,
+        accountMask: maskIban(deposit?.iban),
+      });
+    }
+  }
+  return out;
+}
+
+/** One-line label for the "Funded from" picker. */
+export function describeUsdFundingOption(funding: UsdFundingAccount): string {
+  const available =
+    funding.balanceLabel !== "—" ? `$${funding.balanceLabel} available` : "balance unavailable";
+  const name = funding.accountMask ? `USD ${funding.accountMask}` : `USD account #${funding.accountId}`;
+  return `${name} · ${available}`;
 }
 
 export function describeUsdFunding(funding: UsdFundingAccount | null): string {
@@ -242,7 +315,33 @@ export function describeUsdFunding(funding: UsdFundingAccount | null): string {
 export function describeUsdFundingIssueNote(funding: UsdFundingAccount): string {
   const available =
     funding.balanceLabel !== "—" ? `$${funding.balanceLabel}` : "—";
-  return `Issues a virtual card on your active USD account. Spend comes from that balance (${available}) — not a separate card wallet.`;
+  return `Purchases are paid straight from this USD account (${available} available). There's no separate card balance to top up.`;
+}
+
+/** Copy for the card-type choice in the create modal. */
+export const CARD_TYPE_COPY = {
+  virtual: { title: "Virtual", desc: "Reusable, for recurring bills" },
+  disposable: { title: "Disposable", desc: "For trials and one-off buys" },
+} as const;
+
+/**
+ * Disposable cards need an expiry (Mboka + Aggregator + provider all require
+ * it), but the person shouldn't have to pick one: we always issue with
+ * `defaultDisposableExpiry()` and just say when it ends, e.g. "Feb 2027".
+ */
+export function formatCardExpiryMonth(expiry: CardExpiry): string {
+  const d = new Date(Number(expiry.year), Number(expiry.month) - 1, 1);
+  return d.toLocaleString("en-US", { month: "short", year: "numeric" });
+}
+
+/** Name used when the person leaves "Card name" empty. */
+export function defaultCardName(type: "virtual" | "disposable"): string {
+  return type === "disposable" ? "Disposable card" : "Virtual card";
+}
+
+/** A card the provider never issued (no PAN, cannot spend) — safe to remove. */
+export function isCardRemovable(card: { status?: string | null }): boolean {
+  return (card.status || "").toLowerCase() === "failed";
 }
 
 export function newCardReference(label: string): string {
@@ -339,6 +438,39 @@ export function formatCardPan(number: string | null | undefined): string {
   return digits.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
 }
 
+export type CardExpiry = { month: string; year: string };
+
+/** Disposable cards need an explicit expiry; default to the month after `now`. */
+export function defaultDisposableExpiry(now: Date = new Date()): CardExpiry {
+  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return {
+    month: String(next.getMonth() + 1).padStart(2, "0"),
+    year: String(next.getFullYear()),
+  };
+}
+
+/** Returns an error message, or null when month/year is a valid, non-past expiry. */
+export function disposableExpiryError(
+  month: string,
+  year: string,
+  now: Date = new Date(),
+): string | null {
+  const mm = month.trim();
+  const yyyy = year.trim();
+  if (!/^\d{1,2}$/.test(mm) || Number(mm) < 1 || Number(mm) > 12) {
+    return "Choose an expiry month.";
+  }
+  if (!/^\d{4}$/.test(yyyy)) {
+    return "Choose an expiry year.";
+  }
+  const expiry = Number(yyyy) * 12 + (Number(mm) - 1);
+  const current = now.getFullYear() * 12 + now.getMonth();
+  if (expiry < current) {
+    return "Expiry can’t be in the past.";
+  }
+  return null;
+}
+
 export function formatCardExpiry(
   month: string | null | undefined,
   year: string | null | undefined,
@@ -427,6 +559,18 @@ export const cardsApi = {
     return apiEnvelope(
       "GET",
       `/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/cards/${encodeURIComponent(cardId)}/credentials`,
+    );
+  },
+
+  /** Remove a card that failed to issue. The API rejects live cards. */
+  remove(entityId: string, accountId: string, cardId: string): Promise<{
+    id: string;
+    account_id: string;
+    status: string;
+  }> {
+    return apiEnvelope(
+      "DELETE",
+      `/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/cards/${encodeURIComponent(cardId)}`,
     );
   },
 

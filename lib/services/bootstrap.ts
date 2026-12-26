@@ -34,6 +34,13 @@ export type BootstrapAccount = {
   bic?: string | null;
   bank_name?: string | null;
   account_holder_name?: string | null;
+  account_number?: string | null;
+  bank_code?: string | null;
+  reference?: string | null;
+  internal_account_number?: string | null;
+  deposit_reference_required?: boolean | null;
+  deposit_disclaimer?: string | null;
+  domestic_deposit_only?: boolean | null;
   wallet_address?: string | null;
   balance?: BootstrapBalance | null;
 };
@@ -56,6 +63,8 @@ export type BootstrapEligibility = {
   /** Mirrors `GET /v1/iban/accounts/eligibility`'s field of the same name —
    * absent on today's backend. See `supportedCurrenciesFromEligibility`. */
   supported_accounts?: SupportedAccountDescriptor[];
+  /** Provider's limit on open accounts per currency; absent means one. */
+  max_accounts_per_currency?: number | null;
 };
 
 export type BootstrapOut = {
@@ -96,6 +105,15 @@ function mapFiat(row: BootstrapAccount): DepositAccount {
     iban: row.iban ?? null,
     bic: row.bic ?? null,
     bank_name: row.bank_name ?? null,
+    display_name: row.display_name ?? null,
+    account_number: row.account_number ?? null,
+    bank_code: row.bank_code ?? null,
+    reference: row.reference ?? null,
+    internal_account_number: row.internal_account_number ?? null,
+    deposit_reference_required:
+      row.deposit_reference_required === true ? true : null,
+    deposit_disclaimer: row.deposit_disclaimer ?? null,
+    domestic_deposit_only: row.domestic_deposit_only === true ? true : null,
     balance: row.balance
       ? {
           available: row.balance.available ?? null,
@@ -172,7 +190,7 @@ export function mapBootstrap(raw: BootstrapOut): DashboardBootstrap {
         ? {
             id: identity.business_id,
             name: identity.business_name?.trim() || "Your business",
-            legal_name: null,
+            legal_name: identity.business_name?.trim() || null,
             country: "",
             status: "active",
             kyb_verified: identity.kyb_status === "approved",
@@ -188,6 +206,7 @@ export function mapBootstrap(raw: BootstrapOut): DashboardBootstrap {
       eligible: Boolean(raw.eligibility?.eligible),
       verification_status: String(raw.eligibility?.verification_status || "pending"),
       supported_accounts: raw.eligibility?.supported_accounts,
+      max_accounts_per_currency: raw.eligibility?.max_accounts_per_currency,
     },
     primaryEntityId: raw.eligibility?.primary_entity_id ?? null,
     treasuryWallet: raw.treasury?.wallet_address ?? null,

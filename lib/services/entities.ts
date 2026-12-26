@@ -22,6 +22,8 @@ export type FinancialAccount = {
   currency: string;
   network: string;
   status: string;
+  /** Name the customer gave the account, when it has one. */
+  displayName?: string | null;
   /** On-chain deposit address when the partner returns one. */
   walletAddress?: string | null;
   /** Partner chain warning from deposit-instructions / account payload. */
@@ -407,7 +409,9 @@ export function isLegacyNonStellarUsdcAccount(account: FinancialAccount): boolea
 export function visibleStablecoinAccounts(
   accounts: FinancialAccount[],
 ): FinancialAccount[] {
-  return accounts.filter((a) => !isLegacyNonStellarUsdcAccount(a));
+  return accounts.filter(
+    (a) => !isLegacyNonStellarUsdcAccount(a) && !isClosedStatus(a.status),
+  );
 }
 
 /**

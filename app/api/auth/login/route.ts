@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callMboka } from "@/lib/server/mbokaCall";
+import { clientIpFrom } from "@/lib/server/mbokaSignature";
 import {
   setSessionCookies,
   setMfaChallengeCookie,
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     [key: string]: unknown;
   };
 
-  const remoteip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const remoteip = clientIpFrom(request.headers);
   const turnstileOk = await verifyTurnstileToken(turnstileToken, remoteip);
   if (!turnstileOk) {
     return NextResponse.json(
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const upstream = await callMboka("/api/auth/businesses/login", {
     method: "POST",
     body: JSON.stringify(credentials),
-  });
+  }, remoteip);
 
   let json: Envelope;
   try {

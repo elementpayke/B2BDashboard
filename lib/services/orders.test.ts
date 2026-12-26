@@ -52,9 +52,21 @@ describe("buildSendQuotePayload", () => {
   it("carries the amount through as crypto_amount and the recipient fields onto destination", () => {
     const payload = buildSendQuotePayload({ ...baseParams, railType: "bank" });
     expect(payload.crypto_amount).toBe("50.00");
+    expect(payload.local_amount).toBeUndefined();
     expect(payload.destination.accountNumber).toBe("0712345678");
     expect(payload.destination.accountName).toBe("Jane Mukami");
     expect(payload.refund_address).toBe(baseParams.refundAddress);
+  });
+
+  it("locks recipient fiat via local_amount when amountLock is local", () => {
+    const payload = buildSendQuotePayload({
+      ...baseParams,
+      railType: "mobile",
+      amount: "5000",
+      amountLock: "local",
+    });
+    expect(payload.local_amount).toBe("5000");
+    expect(payload.crypto_amount).toBeUndefined();
   });
 
   it("includes destination.networkId when a real catalog provider id is supplied", () => {
@@ -256,9 +268,40 @@ describe("buildDepositQuotePayload", () => {
   it("carries the amount as local_amount and the wallet address through untouched", () => {
     const payload = buildDepositQuotePayload({ ...depositParams, railType: "bank" });
     expect(payload.local_amount).toBe("800");
+    expect(payload.crypto_amount).toBeUndefined();
     expect(payload.wallet_address).toBe(depositParams.walletAddress);
     expect(payload.source.accountNumber).toBe("0712345678");
     expect(payload.source.accountName).toBe("Acme Payments Ltd");
+  });
+
+  it("sends destination_account_id and lets the server pick the wallet", () => {
+    const payload = buildDepositQuotePayload({
+      ...depositParams,
+      railType: "mobile",
+      walletAddress: null,
+      asset: { code: "USDC", network: "stellar" } as never,
+      destinationAccountId: "acc_eur_1",
+    });
+    expect(payload.destination_account_id).toBe("acc_eur_1");
+    expect(payload.wallet_address).toBeUndefined();
+    expect(payload.asset).toBeUndefined();
+  });
+
+  it("throws when neither a wallet nor a destination is given", () => {
+    expect(() =>
+      buildDepositQuotePayload({ ...depositParams, railType: "mobile", walletAddress: "" }),
+    ).toThrow(/wallet or a destination/);
+  });
+
+  it("locks receive side via crypto_amount when amountLock is crypto", () => {
+    const payload = buildDepositQuotePayload({
+      ...depositParams,
+      railType: "mobile",
+      amount: "20",
+      amountLock: "crypto",
+    });
+    expect(payload.crypto_amount).toBe("20");
+    expect(payload.local_amount).toBeUndefined();
   });
 
   it("normalises a mobile source number to E.164 using the corridor's dial code", () => {

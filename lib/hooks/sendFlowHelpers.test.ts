@@ -5,6 +5,7 @@ import {
   friendlySendAcceptError,
   friendlySendQuoteError,
   sendRailBlockedByMissingNetworkId,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailHasChoice,
 } from "./sendFlowHelpers";
@@ -197,6 +198,27 @@ describe("friendlySendQuoteError", () => {
     expect(out).toMatch(/minimum of 50 KES/i);
   });
 
+  it("surfaces CM XAF min without inventing a max when max_amount is 0", () => {
+    const out = friendlySendQuoteError("Amount outside allowed range for this payment method", {
+      field: "local_amount",
+      min_amount: 1001,
+      max_amount: 0,
+      currency: "XAF",
+    }, 422);
+    expect(out).toMatch(/minimum of 1,001 XAF/i);
+    expect(out).not.toMatch(/99,?999,?999|0 XAF/i);
+  });
+
+  it("surfaces corridor max from thin partner payload on oversize quote", () => {
+    const out = friendlySendQuoteError("Amount outside allowed range for this payment method", {
+      field: "local_amount",
+      max_amount: 999999,
+      currency: "XAF",
+    }, 422);
+    expect(out).toMatch(/maximum of 999,999 XAF/i);
+    expect(out).not.toMatch(/couldn't lock a rate/i);
+  });
+
   it("keeps a concrete partner message instead of the generic 422 banner", () => {
     const out = friendlySendQuoteError(
       "No active payment channel matched this corridor and amount",
@@ -239,5 +261,25 @@ describe("friendlySendAcceptError", () => {
     expect(
       friendlySendAcceptError("mismatch", { code: "asset_mismatch" }),
     ).toMatch(/Settlement asset mismatch/i);
+  });
+});
+
+describe("countryIndexForMethod", () => {
+  const countries = [
+    { code: "KES", rails: [{ type: "mobile" }, { type: "bank" }] },
+    { code: "NGN", rails: [{ type: "bank" }] },
+    { code: "EUR", rails: [{ type: "bank" }] },
+  ];
+
+  it("starts on the paying account's currency when it has the rail", () => {
+    expect(countryIndexForMethod(countries, "bank", "eur")).toBe(2);
+    expect(countryIndexForMethod(countries, "bank", "NGN")).toBe(1);
+  });
+
+  it("falls back to the first corridor with the rail", () => {
+    expect(countryIndexForMethod(countries, "mobile", "NGN")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", "GBP")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", null)).toBe(0);
+    expect(countryIndexForMethod(countries.slice(1), "mobile", null)).toBe(0);
   });
 });

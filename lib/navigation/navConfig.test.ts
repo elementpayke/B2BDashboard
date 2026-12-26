@@ -36,11 +36,11 @@ describe("dashboard navigation contract", () => {
     expect(isMoreNavigationActive("home", true)).toBe(true);
   });
 
-  it("places Cards next to Accounts under Money", () => {
+  it("places Cards next to Accounts, and Payouts last, under Money", () => {
     const moneyKeys = DASHBOARD_NAV_ITEMS.filter((item) => item.group === "Money").map(
       (item) => item.key,
     );
-    expect(moneyKeys).toEqual(["wallets", "cards", "transactions"]);
+    expect(moneyKeys).toEqual(["wallets", "cards", "transactions", "payouts"]);
   });
 
   it("assigns every destination to one desktop group", () => {

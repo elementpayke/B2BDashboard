@@ -4,6 +4,7 @@ import {
   isStellarNetwork,
   isStellarUsdcRail,
   shouldOfferStellarWalletDeposit,
+  defaultStellarNetworkIsPublic,
   resolveStellarNetwork,
   stellarExplorerTxUrl,
   truncateStellarAddress,
@@ -136,5 +137,14 @@ describe("stellarExplorerTxUrl", () => {
     expect(stellarExplorerTxUrl({ txHash: "abc/def", isTestnet: true })).toBe(
       "https://stellar.expert/explorer/testnet/tx/abc%2Fdef",
     );
+  });
+});
+
+describe("defaultStellarNetworkIsPublic", () => {
+  it("is testnet unless NEXT_PUBLIC_STELLAR_NETWORK names public", () => {
+    expect(defaultStellarNetworkIsPublic(undefined)).toBe(false);
+    expect(defaultStellarNetworkIsPublic("testnet")).toBe(false);
+    expect(defaultStellarNetworkIsPublic("public")).toBe(true);
+    expect(defaultStellarNetworkIsPublic(" Mainnet ")).toBe(true);
   });
 });

@@ -3,11 +3,13 @@ import {
   isCardSpendTransaction,
   mapCardTransactionToTransaction,
   mapCardTxnStatus,
+  CARD_TRANSACTIONS_MAX_ROWS,
   mergeCardTransactionList,
   normalizeCardTransaction,
   reconcileCardTransactionList,
   toCardTransactionId,
 } from "@/lib/services/cardTransactions";
+import type { CardTransactionList } from "@/lib/services/cardTransactions";
 import { presentTransaction } from "@/lib/services/transactionPresentation";
 import { describeTransactionStatus } from "@/lib/services/transactionStatus";
 
@@ -270,5 +272,40 @@ describe("merchant enrichment fields", () => {
     const txn = mapCardTransactionToTransaction(row!);
     // The cardholder's statement shows the descriptor, not the tidy brand.
     expect(txn.memo).toBe("NETFLIX.COM 866-579-7172 CA");
+  });
+});
+
+describe("card transaction list cap", () => {
+  const makeRow = (i: number) =>
+    normalizeCardTransaction({
+      transaction_id: `txn_${i}`,
+      card_id: "card_1",
+      account_id: "acct_1",
+      amount: "1.00",
+      currency: "USD",
+      created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+      status: "completed",
+      type: "debit",
+    })!;
+  const list = (n: number, offset = 0) => ({
+    entity_id: "ent_1",
+    account_id: "acct_1",
+    card_id: null,
+    transactions: Array.from({ length: n }, (_, i) => makeRow(i + offset)).reverse(),
+  });
+
+  it("keeps the newest rows when live events push past the cap", () => {
+    const merged = mergeCardTransactionList(list(CARD_TRANSACTIONS_MAX_ROWS), makeRow(9999));
+    expect(merged.transactions).toHaveLength(CARD_TRANSACTIONS_MAX_ROWS);
+    expect(merged.transactions[0].transaction_id).toBe("txn_9999");
+  });
+
+  it("does not grow past the cap across polls", () => {
+    let cached: CardTransactionList = list(50);
+    for (let poll = 1; poll <= 10; poll += 1) {
+      cached = reconcileCardTransactionList(list(50, poll * 50), cached);
+    }
+    expect(cached.transactions).toHaveLength(CARD_TRANSACTIONS_MAX_ROWS);
+    expect(cached.transactions[0].transaction_id).toBe("txn_549");
   });
 });

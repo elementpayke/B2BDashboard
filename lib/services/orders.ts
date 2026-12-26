@@ -20,7 +20,10 @@ export type OffRampQuoteIn = {
   order_type: "OffRamp";
   currency: string;
   country: string;
-  crypto_amount: string;
+  /** You-send lock. XOR with ``local_amount``. */
+  crypto_amount?: string;
+  /** They-get lock (exact fiat to recipient). XOR with ``crypto_amount``. */
+  local_amount?: string;
   refund_address: string;
   destination: AccountBlock;
   asset?: RampAsset;
@@ -39,12 +42,42 @@ export type OnRampQuoteIn = {
   order_type: "OnRamp";
   currency: string;
   country: string;
-  local_amount: string;
-  wallet_address: string;
+  /** You-pay lock (fiat collected). XOR with ``crypto_amount``. */
+  local_amount?: string;
+  /** You-receive lock (crypto landed). XOR with ``local_amount``. */
+  crypto_amount?: string;
+  /** Omit with ``destination_account_id``: the server picks the wallet. */
+  wallet_address?: string;
   source: AccountBlock;
   asset?: RampAsset;
   token?: string;
   external_order_id?: string;
+  /**
+   * EUR/USD/GBP account to credit. The OnRamp settles in a server-chosen
+   * stable account first and the backend converts it into this account.
+   */
+  destination_account_id?: string;
+};
+
+/** Echoed on a quote that funds a fiat account. */
+export type FiatDestination = {
+  destination_account_id: string;
+  destination_currency: string;
+  intermediate_account_id: string;
+  stable_currency: string;
+  stable_network: string;
+  /** `bridged` = Stellar USDC via CCTP, takes a few minutes. */
+  route: "direct" | "bridged";
+};
+
+/** Fund created at accept for a fiat-account OnRamp (`GET /v1/funds/{id}`). */
+export type AcceptedFund = {
+  id: string;
+  status: string;
+  stage?: string;
+  route?: string | null;
+  fiat_currency?: string;
+  failure_reason?: string | null;
 };
 
 export type OrderQuoteIn = OnRampQuoteIn | OffRampQuoteIn;
@@ -68,6 +101,7 @@ export type OrderQuote = {
   amounts: QuoteAmounts;
   instructions: { available_after_accept: boolean; note: string };
   form_schema: Record<string, unknown> | null;
+  fiat_destination?: FiatDestination | null;
 };
 
 export type AcceptedOrder = {
@@ -111,6 +145,8 @@ export type OrderAccept = {
   status: "processing";
   order: AcceptedOrder;
   payment_instructions: PaymentInstructions;
+  /** Set when the server owns the convert into a fiat account. */
+  fund?: AcceptedFund | null;
 };
 
 // Mboka's six canonical order statuses (app/services/orders/status.py
@@ -140,6 +176,17 @@ export type Order = {
   client_metadata: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** Present when failed / refunded / canceled (Mboka `OrderOut.failure`). */
+  failure?: OrderFailure | null;
+};
+
+/** Why an order failed and what the UI should offer next. */
+export type OrderFailure = {
+  code: string;
+  /** User-facing; safe to show as-is. */
+  message: string;
+  retryable: boolean;
+  fix: "edit_recipient" | "retry" | "contact_support" | string;
 };
 
 // GET /v1/orders — paginated list response. Unlike `GET /v1/transactions`
@@ -294,6 +341,11 @@ export function buildSendQuotePayload(params: {
    */
   networkName?: string;
   asset?: RampAsset;
+  /**
+   * ``crypto`` (default) = debit this much from the wallet.
+   * ``local`` = recipient gets this much fiat; sender absorbs FX/fee.
+   */
+  amountLock?: "crypto" | "local";
 }): OffRampQuoteIn {
   const accountType = RAIL_TYPE_TO_ACCOUNT_TYPE[params.railType];
   if (!accountType) {
@@ -304,11 +356,14 @@ export function buildSendQuotePayload(params: {
       ? toE164(params.recipientAccountNumber, params.dialCode)
       : params.recipientAccountNumber;
   const networkName = params.networkName?.trim() || undefined;
+  const lock = params.amountLock === "local" ? "local" : "crypto";
   return {
     order_type: "OffRamp",
     currency: params.currency.toUpperCase(),
     country: params.countryIso.toUpperCase(),
-    crypto_amount: params.amount,
+    ...(lock === "local"
+      ? { local_amount: params.amount }
+      : { crypto_amount: params.amount }),
     refund_address: params.refundAddress,
     ...(params.asset ? { asset: params.asset } : {}),
     destination: {
@@ -337,8 +392,13 @@ export function buildDepositQuotePayload(params: {
   /** Account holder name on `payerAccountNumber` — the business's own name. */
   payerName: string;
   amount: string;
-  /** EVM address the crypto lands in — the business's treasury wallet. */
-  walletAddress: string;
+  /**
+   * Wallet the crypto lands in. May be empty when `destinationAccountId` is
+   * set — the server then picks the stable account itself.
+   */
+  walletAddress?: string | null;
+  /** EUR/USD/GBP account this deposit funds (server converts into it). */
+  destinationAccountId?: string | null;
   /** Country calling code, digits only (e.g. "254"). Mobile rails only. */
   dialCode?: string;
   /** Aggregator provider/institution id, see `buildSendQuotePayload`. */
@@ -346,6 +406,11 @@ export function buildDepositQuotePayload(params: {
   /** Human institution label for payment snapshots. */
   networkName?: string;
   asset?: RampAsset;
+  /**
+   * ``local`` (default) = fiat you pay.
+   * ``crypto`` = stablecoin you want to receive after rate/fee.
+   */
+  amountLock?: "local" | "crypto";
 }): OnRampQuoteIn {
   const accountType = RAIL_TYPE_TO_ACCOUNT_TYPE[params.railType];
   if (!accountType) {
@@ -356,13 +421,22 @@ export function buildDepositQuotePayload(params: {
       ? toE164(params.payerAccountNumber, params.dialCode)
       : params.payerAccountNumber;
   const networkName = params.networkName?.trim() || undefined;
+  const lock = params.amountLock === "crypto" ? "crypto" : "local";
+  const walletAddress = params.walletAddress?.trim() || undefined;
+  const destinationAccountId = params.destinationAccountId?.trim() || undefined;
+  if (!walletAddress && !destinationAccountId) {
+    throw new Error("A deposit needs a wallet or a destination account.");
+  }
   return {
     order_type: "OnRamp",
     currency: params.currency.toUpperCase(),
     country: params.countryIso.toUpperCase(),
-    local_amount: params.amount,
-    wallet_address: params.walletAddress,
-    ...(params.asset ? { asset: params.asset } : {}),
+    ...(lock === "crypto"
+      ? { crypto_amount: params.amount }
+      : { local_amount: params.amount }),
+    ...(walletAddress ? { wallet_address: walletAddress } : {}),
+    ...(walletAddress && params.asset ? { asset: params.asset } : {}),
+    ...(destinationAccountId ? { destination_account_id: destinationAccountId } : {}),
     source: {
       accountType,
       accountNumber,

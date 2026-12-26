@@ -5,6 +5,7 @@ import { transactionPartyLabel } from "./channelLabels";
 import { formatNetworkLabel } from "./entities";
 import type { Transaction } from "./transactions";
 import { describeTransactionStatus } from "./transactionStatus";
+import { NO_FEE_TEXT, feeState } from "@/components/money/FeeDisclosure";
 
 export type TransactionPresentation = Transaction & {
   client: string;
@@ -19,6 +20,12 @@ export type TransactionPresentation = Transaction & {
   statusColor: string;
   statusSoft: string;
   flagUrl: null;
+  /**
+   * Formatted fee for the row's own slot: a figure, "No fee", "Fee not
+   * reported" for a terminal row we never got one for, or null while the
+   * transaction is still moving and a figure may yet arrive.
+   */
+  feeLabel: string | null;
   /** Flattened for modal + PDF receipt. Recipient (out) / payer (in). */
   partyName: string | null;
   /**
@@ -39,6 +46,8 @@ export type TransactionPresentation = Transaction & {
   merchantLogoUrl: string | null;
   /** Enriched brand category for card spend (e.g. "Technology"). */
   merchantCategory: string | null;
+  /** Issued card id for card spend (lets lists show that card's last four). */
+  cardId: string | null;
 };
 
 /** Receiver/payer display name: party_name preferred, else account_name (quote destination). */
@@ -65,19 +74,55 @@ export function isCollectSwap(transaction: { source?: string | null }): boolean 
   return (transaction.source || "").trim().toLowerCase() === "collect_swap";
 }
 
-/** Plain-language stage for a Base USDC deposit that has not settled on Stellar yet. */
-export function collectStagePhrase(stage?: string | null): string {
+/** Mobile money / bank deposit that the server converts into a EUR/USD/GBP account. */
+export function isFiatAccountDeposit(transaction: { source?: string | null }): boolean {
+  return (transaction.source || "").trim().toLowerCase() === "africa_fund_orchestration";
+}
+
+function amountText(amount?: string | null, currency?: string | null): string | null {
+  const n = Number(String(amount ?? "").replace(/,/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${formatted} ${String(currency || "").toUpperCase()}`.trim();
+}
+
+/** Where a fiat-account deposit is, in the customer's words. */
+export function fiatDepositStagePhrase(transaction: Transaction): string {
+  const stage = (transaction.stage || "").trim().toLowerCase();
+  const dest = (transaction.destination_currency || transaction.currency || "").toUpperCase();
+  const stable = (transaction.stable_currency || "stablecoin").toUpperCase();
+  const paid = amountText(transaction.source_amount, transaction.source_currency);
+  if (stage === "paying") return "Waiting for payment";
+  if (stage === "converting") {
+    const base = `Converting ${stable} to ${dest}`;
+    return transaction.route === "bridged" ? `${base} · a few minutes` : base;
+  }
+  if (stage === "failed") {
+    const reason = transaction.memo?.trim();
+    return reason ? `Not converted · ${reason}` : "Not converted";
+  }
+  return paid ? `Paid ${paid}` : `Credited to ${dest}`;
+}
+
+/** Plain-language stage for a CCTP deposit that has not settled yet. */
+export function collectStagePhrase(stage?: string | null, sourceChain?: string | null, destChain?: string | null): string {
   const value = (stage || "").trim().toLowerCase();
+  const source = sourceChain?.trim() ? formatNetworkLabel(sourceChain) : "source chain";
+  const dest = destChain?.trim() ? formatNetworkLabel(destChain) : "Stellar";
+
   // Corridor bridge lifecycle (post-settlement OnRamp → Collect).
   if (value === "fiat_received") return "Fiat received";
-  if (value === "bridging") return "Bridging to Stellar";
+  if (value === "bridging") return `Bridging to ${dest}`;
   if (value === "credited") return "Credited";
   if (value === "skipped") return "Bridge skipped";
   // Collect worker stages.
   if (value === "attesting") return "bridging";
-  if (value === "minting" || value.startsWith("mint")) return "crediting Stellar";
-  if (value === "completed") return "from Base";
-  return "received on Base";
+  if (value === "minting" || value.startsWith("mint")) return `crediting ${dest}`;
+  if (value === "completed") return `from ${source}`;
+  return `received on ${source}`;
 }
 
 function typeLabel(transaction: Transaction): string {
@@ -89,6 +134,7 @@ function typeLabel(transaction: Transaction): string {
     if (transaction.status === "declined") return "Card authorization";
     return "Card spend";
   }
+  if ((transaction.source || "").trim().toLowerCase() === "currency_conversion") return "Convert";
   if (transaction.direction === "in") return "Deposit";
   if (transaction.direction === "out") return "Payout";
   return "Transaction";
@@ -99,7 +145,25 @@ function shortReference(value: string): string {
   return `${value.slice(0, 10)}…${value.slice(-5)}`;
 }
 
+/**
+ * The number the deposit confirmation showed ("#126"): a mobile money or bank
+ * top-up into an account must read the same in Activity (M-21).
+ */
+function fundOrderReference(transaction: Transaction): string | null {
+  if (!isFiatAccountDeposit(transaction)) return null;
+  const id = Number(transaction.merchant_order_id);
+  return Number.isInteger(id) && id > 0 ? `#${id}` : null;
+}
+
+/** Last four digits only: "•••• 5678". Short or empty values give null. */
+function maskedPayerNumber(raw: string | null | undefined): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 7 ? `•••• ${digits.slice(-4)}` : null;
+}
+
 export function transactionReference(transaction: Transaction): string {
+  const fundRef = fundOrderReference(transaction);
+  if (fundRef) return fundRef;
   if (isInboundStellarDeposit(transaction)) {
     const hash = transaction.tx_hash?.trim();
     if (hash) return hash;
@@ -204,6 +268,76 @@ export function fiatPaymentReference(transaction: Transaction): string | null {
   return psp;
 }
 
+/**
+ * Fee chip for a list row's meta line, or null to omit it.
+ *
+ * Only a real charge appears here. A list is scanned, not read, and tagging
+ * every free row "No fee" would bury the rows that did cost something — the
+ * detail view and the receipt state zero explicitly, so nothing is hidden by
+ * leaving it out of the list. An unparseable or absent figure is also omitted
+ * rather than guessed at.
+ */
+/**
+ * Fee for a transaction row, resolved to one of three states.
+ *
+ * This used to return null for a zero fee, so a transfer that genuinely cost
+ * nothing and one whose fee we never received looked identical — both blank.
+ * A settled transaction that cost nothing should say so; one we have no
+ * figure for must not imply it was free.
+ *
+ * Returns a bare figure ("1.50 KES") rather than "Fee 1.50 KES" — the row
+ * labels the slot, and ActivityList prefixes it for screen readers.
+ */
+export function feeMetaLabel(transaction: Transaction): string | null {
+  const raw = typeof transaction.fee_amount === "string" ? transaction.fee_amount.trim() : "";
+  const state = feeState(raw);
+  if (state === "none") return NO_FEE_TEXT;
+  if ((transaction.fee_status || "").toLowerCase() === "not_charged") {
+    const n = Number(raw.replace(/,/g, ""));
+    const ccy =
+      (typeof transaction.fee_currency === "string" && transaction.fee_currency.trim()) ||
+      transaction.currency;
+    if (Number.isFinite(n)) {
+      return `${n.toFixed(2)} ${String(ccy || "").toUpperCase()} not charged`.trim();
+    }
+    return "Fee not charged";
+  }
+  if (state === "unknown") {
+    // Still moving: the fee may yet arrive, so promising nothing beats
+    // asserting "not reported" about a transaction that isn't finished.
+    // Money received rarely carries a fee, and "Fee not reported" on every
+    // deposit buried the payouts whose fee really is missing (M-01).
+    const terminal = describeTransactionStatus(transaction.status).terminal;
+    return terminal && transaction.direction !== "in" ? "Fee not reported" : null;
+  }
+  const n = Number(raw.replace(/,/g, ""));
+  const ccy =
+    (typeof transaction.fee_currency === "string" && transaction.fee_currency.trim()) ||
+    transaction.currency;
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${formatted} ${String(ccy || "").toUpperCase()}`.trim();
+}
+
+/**
+ * Network to use for a tx-hash explorer link. A bare 64-hex hash (no `0x`)
+ * is a Stellar transaction id — EVM hashes always carry `0x` — so it links
+ * to the Stellar explorer even when the order's `crypto_network` names the
+ * EVM chain the customer quoted on.
+ */
+export function explorerNetworkForHash(
+  txHash: string | null | undefined,
+  network: string | null | undefined,
+): string | null | undefined {
+  const hash = String(txHash ?? "").trim();
+  if (/^[0-9a-f]{64}$/i.test(hash) && !String(network ?? "").toLowerCase().includes("stellar")) {
+    return "stellar";
+  }
+  return network;
+}
+
 export function presentTransaction(transaction: Transaction): TransactionPresentation {
   const status = describeTransactionStatus(transaction.status);
   const kind = typeLabel(transaction);
@@ -228,7 +362,7 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   });
   const explorerUrl = buildSendExplorerUrl({
     txHash: transaction.tx_hash,
-    network: transaction.crypto_network,
+    network: explorerNetworkForHash(transaction.tx_hash, transaction.crypto_network),
   });
   const cryptoNetworkLabel = transaction.crypto_network
     ? formatNetworkLabel(transaction.crypto_network)
@@ -241,12 +375,19 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   const collect = isCollectTransfer(transaction);
   const swap = isCollectSwap(transaction);
   const swapSource = (transaction.source_currency || "EURC").trim().toUpperCase();
+  const fiatDeposit = isFiatAccountDeposit(transaction);
+  const fiatDepositDest = (transaction.destination_currency || currency).toUpperCase();
   // On-chain crypto sends rarely carry a recipient name (they're addressed
   // to a raw wallet) — without this, every one collapsed to the generic
   // "Payout · USDC", identical for a send to Base and a send to Arc.
   const cryptoSend = (transaction.source || "").trim().toLowerCase() === "stablecoin_send";
   // Collect EURC/USDT: exchange-style deposit copy — never "Convert" / "swap".
-  const client = collect
+  const conversion = (transaction.source || "").trim().toLowerCase() === "currency_conversion";
+  const client = conversion
+    ? `Convert ${transaction.source_currency || transaction.currency} → ${transaction.destination_currency || ""}`.trim()
+    : fiatDeposit
+    ? `${networkName || (railTypeFromPayment(transaction) === "bank" ? "Bank" : "Mobile money")} → ${fiatDepositDest}`
+    : collect
     ? "Deposit · USDC"
     : swap
       ? `Deposit · ${swapSource}`
@@ -255,12 +396,24 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
         : cryptoSend && cryptoNetworkLabel
           ? `${kind} to ${cryptoNetworkLabel} · ${currency}`
           : workflowLabel;
-  const metaParts = partyName && !collect
-    ? [workflowLabel, networkName, accountNumber, dateLabel]
-    : [dateLabel];
+  // Fee moved out of `meta`: that line truncates, and a fee buried behind
+  // an ellipsis is not disclosure. It renders under the amount instead.
+  const feeLabel = feeMetaLabel(transaction);
+  // Who paid: the payer's phone (masked), never the account holder's name (M-21).
+  const payerNumber =
+    fiatDeposit && payment?.account_kind === "phone" ? maskedPayerNumber(accountNumber) : null;
+  const metaParts = fiatDeposit
+    ? [fiatDepositStagePhrase(transaction), payerNumber ? `From ${payerNumber}` : null, dateLabel]
+    : partyName && !collect
+      ? [workflowLabel, networkName, accountNumber, dateLabel]
+      : [dateLabel];
   if (collect) {
+    // Collect rows carry their source chain in `crypto_network`; the credit lands on Stellar.
+    const collectSource = transaction.source_chain || transaction.crypto_network;
     metaParts.unshift(
-      transaction.status === "completed" ? "from Base" : collectStagePhrase(transaction.stage),
+      transaction.status === "completed"
+        ? `from ${collectSource?.trim() ? formatNetworkLabel(collectSource) : "Base"}`
+        : collectStagePhrase(transaction.stage, collectSource),
     );
   }
   if (swap) {
@@ -271,21 +424,27 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     );
   }
   // Prefer the PSP confirmation code on fiat rails; else the order reference.
-  metaParts.push(`Ref ${shortReference(paymentRef || ref)}`);
+  metaParts.push(`Ref ${shortReference(fundOrderReference(transaction) || paymentRef || ref)}`);
   const meta = metaParts.filter(Boolean).join(" · ");
 
   // Collect Stellar deposits in flight read as Processing (not generic Pending).
+  const fiatStage = (transaction.stage || "").trim().toLowerCase();
   const statusLabel =
-    swap && transaction.status === "processing" ? "Processing" : status.label;
+    fiatDeposit && fiatStage === "converting"
+      ? "Converting"
+      : swap && transaction.status === "processing"
+        ? "Processing"
+        : status.label;
 
   return {
     ...transaction,
     client,
     type: kind,
     amount: `${sign}${formattedAmount} ${currency}`,
-    amountColor: sign === "+" ? "var(--success)" : "var(--ink)",
+    amountColor: sign === "+" ? "var(--positive)" : "var(--ink)",
     ref,
     meta,
+    feeLabel,
     dateLabel,
     statusLabel,
     statusIcon: status.icon,
@@ -303,5 +462,6 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     cryptoNetworkLabel,
     merchantLogoUrl: transaction.merchant?.logo_url?.trim() || null,
     merchantCategory: transaction.merchant?.category?.trim() || null,
+    cardId: transaction.card_id ? String(transaction.card_id) : null,
   };
 }

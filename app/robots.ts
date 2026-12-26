@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/features/marketing/site";
 
 /**
  * A single universal rule covers every crawler, including AI answer-engine
@@ -25,6 +26,6 @@ export default function robots(): MetadataRoute.Robots {
         "/api",
       ],
     },
-    sitemap: "https://mboka.finance/sitemap.xml",
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

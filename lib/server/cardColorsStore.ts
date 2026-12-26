@@ -2,7 +2,7 @@
  * Server-only persistence for virtual card colours: one `{ cardId: colorKey }`
  * map per business.
  *
- * Backends (first match), same as `savedRecipientsStore`:
+ * Backends (first match):
  * 1. Vercel KV REST (`KV_REST_API_URL` + `KV_REST_API_TOKEN`) — multi-instance
  * 2. Local JSON file at `.data/card-colors.json` (dev)
  *

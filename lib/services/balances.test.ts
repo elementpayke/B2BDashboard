@@ -20,6 +20,7 @@ import {
   totalBalanceInDisplayCurrency,
 } from "@/lib/services/balances";
 import type { SupportedCatalogData } from "@/lib/services/catalog";
+import { mergeExchangeRates } from "@/lib/services/dashboard";
 
 describe("formatAccountBalance", () => {
   it("prefers available and formats", () => {
@@ -135,6 +136,54 @@ describe("insufficientBalanceMessage", () => {
         amount: "",
         balance: { available: "337.54", currency: "USDC" },
         currency: "USDC",
+      }),
+    ).toBeNull();
+  });
+
+  // The fee is charged on top, so the balance has to cover amount + fee.
+  it("flags the boundary where the amount fits but the amount plus fee does not", () => {
+    const balance = { available: "7000.00", currency: "USDT" };
+    expect(
+      insufficientBalanceMessage({ amount: "7000", balance, currency: "USDT" }),
+    ).toBeNull();
+    expect(
+      insufficientBalanceMessage({ amount: "7000", balance, currency: "USDT", fee: "17.50" }),
+    ).toMatch(
+      /Insufficient USDT balance\. Available 7,000\.00; you entered 7,000 plus a 17\.5 fee\./,
+    );
+  });
+
+  it("stays silent when the balance covers amount plus fee exactly", () => {
+    expect(
+      insufficientBalanceMessage({
+        amount: "7000",
+        balance: { available: "7017.50", currency: "USDT" },
+        currency: "USDT",
+        fee: "17.50",
+      }),
+    ).toBeNull();
+  });
+
+  it("omits the fee clause and the fee itself when none has been quoted", () => {
+    const balance = { available: "337.54", currency: "USDC" };
+    for (const fee of [null, undefined, "", "0", 0]) {
+      const message = insufficientBalanceMessage({
+        amount: "400",
+        balance,
+        currency: "USDC",
+        fee,
+      });
+      expect(message).toMatch(/you entered 400\.$/);
+    }
+  });
+
+  it("does not accumulate binary noise at the cent boundary", () => {
+    expect(
+      insufficientBalanceMessage({
+        amount: "0.1",
+        balance: { available: "0.3", currency: "USDC" },
+        currency: "USDC",
+        fee: "0.2",
       }),
     ).toBeNull();
   });
@@ -359,6 +408,37 @@ describe("convertAmountWithRates / totalBalanceInDisplayCurrency", () => {
       }),
     ).toBe("No FX rate for EUR → USD");
     expect(formatUsdEquivalentSub(null)).toBeNull();
+  });
+
+  it("H-05: includes CAD, AED, DKK and EUR once the API sends their rates", () => {
+    // Shapes as sent by Mboka: summary fx_rates and GET /v1/exchange-rates.
+    const summaryFx = {
+      base: "USD",
+      rates: { KES: 130.5, NGN: 1650, GHS: 14.2, CAD: 1.39, AED: 3.67, DKK: 6.9, EUR: 0.92 },
+    };
+    const exchangeRates = {
+      base: "USD",
+      rates: { KES: 129, NGN: 1600, GHS: 15, UGX: 3800, TZS: 2600, ZAR: 18.5, MWK: 1750, CAD: 1.39, AED: 3.67, DKK: 6.9, EUR: 0.92 },
+    };
+    const merged = mergeExchangeRates(summaryFx, exchangeRates);
+    const items = [
+      { currency: "CAD", balance: { available: "139" } },
+      { currency: "AED", balance: { available: "367" } },
+      { currency: "DKK", balance: { available: "690" } },
+      { currency: "EUR", balance: { available: "92" } },
+      { currency: "USDC", balance: { available: "100" } },
+    ];
+    const usd = totalBalanceInDisplayCurrency(items, "USD", merged);
+    expect(usd.excluded).toEqual([]);
+    expect(usd.total).toBeCloseTo(500);
+    expect(describeDisplayTotalSub(usd, { displayCurrency: "USD" })).toBe("Indicative FX → USD");
+
+    // An older API without the account rates still says what it left out.
+    const legacy = totalBalanceInDisplayCurrency(items, "USD", {
+      base: "USD",
+      rates: { KES: 130.5, NGN: 1650, GHS: 14.2 },
+    });
+    expect([...legacy.excluded].sort()).toEqual(["AED", "CAD", "DKK", "EUR"]);
   });
 
   it("describes indicative conversion when all included", () => {

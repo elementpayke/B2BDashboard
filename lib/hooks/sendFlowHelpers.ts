@@ -114,11 +114,20 @@ function extractErrorField(data: SendQuoteErrorData | null | undefined): string 
 function formatLimitAmount(value: string | number | undefined, currency?: string): string | null {
   if (value === undefined || value === null || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
+  // ``0`` means no published bound (aggregator unbounded max) — never show it.
+  if (Number.isFinite(n) && n <= 0) return null;
   const amount = Number.isFinite(n)
     ? n.toLocaleString("en-US", { maximumFractionDigits: 2 })
     : String(value);
   const ccy = typeof currency === "string" && currency.trim() ? currency.trim().toUpperCase() : "";
   return ccy ? `${amount} ${ccy}` : amount;
+}
+
+function hasPublishedAmountBound(value: string | number | null | undefined): boolean {
+  if (value === undefined || value === null || value === "") return false;
+  const n = typeof value === "number" ? value : Number(value);
+  if (Number.isFinite(n)) return n > 0;
+  return String(value).trim().length > 0;
 }
 
 function humanizeQuoteField(
@@ -201,7 +210,7 @@ function humanizeQuoteDetail(message: string): string | null {
   if (/insufficient/i.test(message)) {
     // Keep client-side balance checks that already name available funds.
     if (/available/i.test(message)) return message;
-    return "Insufficient funds to price this payout. Top up your wallet and try again.";
+    return "Insufficient funds to price this payout. Top up the account and try again.";
   }
   if (/no active payment channel|no.*channel matched/i.test(message)) {
     return "No payout channel matched this destination and amount. Try a different amount, bank, or mobile operator.";
@@ -253,8 +262,9 @@ export function friendlySendQuoteError(
   if (fieldCopy) return fieldCopy;
 
   // Amount limits may arrive without a recognizable message (thin partner payload).
-  if (data?.min_amount != null || data?.max_amount != null) {
-    const amountCopy = humanizeQuoteField("amount", data);
+  // Treat max_amount/min_amount ``0`` as unpublished (do not invent a ceiling).
+  if (hasPublishedAmountBound(data?.min_amount) || hasPublishedAmountBound(data?.max_amount)) {
+    const amountCopy = humanizeQuoteField("local_amount", data);
     if (amountCopy) return amountCopy;
   }
 
@@ -414,6 +424,23 @@ export function railIndexForMethod(
   if (!wanted) return 0;
   const idx = rails.findIndex((r) => r.type === wanted);
   return idx < 0 ? 0 : idx;
+}
+
+/**
+ * Starting corridor for a bank / mobile send: the paying account's own
+ * currency when it has that rail, else the first corridor that does, else 0.
+ */
+export function countryIndexForMethod(
+  countries: { code: string; rails: { type: string }[] }[],
+  method: "bank" | "mobile",
+  preferCurrency?: string | null,
+): number {
+  const hasRail = (c: { rails: { type: string }[] }) => c.rails.some((r) => r.type === method);
+  const want = (preferCurrency || "").trim().toUpperCase();
+  const own = want ? countries.findIndex((c) => c.code.toUpperCase() === want && hasRail(c)) : -1;
+  if (own >= 0) return own;
+  const any = countries.findIndex(hasRail);
+  return any >= 0 ? any : 0;
 }
 
 /**

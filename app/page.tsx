@@ -1,18 +1,44 @@
 import type { Metadata } from "next";
-import Landing from "@/components/Landing";
+import { SiteLanding } from "@/features/marketing/landing/SiteLanding";
+import { JsonLd } from "@/features/marketing/JsonLd";
+import { organizationJsonLd, websiteJsonLd } from "@/features/marketing/jsonLd";
 
-const TITLE = "Business Banking, Cards & Payouts for Africa";
+// Brand first: people searching "Mboka" should see the name at the start of the result.
+const TITLE = "Mboka: Local & Global Business Accounts, Cards, Payouts";
 const DESCRIPTION =
-  "Local business bank accounts, USD virtual cards, collections, payouts and stablecoin settlement for companies across Kenya, Nigeria, Ghana, Uganda, Tanzania, South Africa and beyond.";
+  "Open local KES and NGN business accounts without a local company, plus USD, EUR and GBP accounts, USD virtual cards and fast cross-border payouts.";
+
+// Positioning terms for search and AI answer engines (AEO / GEO / AIO).
+const KEYWORDS = [
+  "local business account without a local company",
+  "KES business account",
+  "NGN business account",
+  "global business account for emerging market companies",
+  "emerging markets business banking",
+  "business accounts for emerging markets",
+  "cross-border payments for emerging markets",
+  "emerging market payouts",
+  "mobile money payouts",
+  "Mboka business account",
+  "Mboka by ElementPay",
+  "USD business account",
+  "EUR business account",
+  "USD virtual cards for business",
+  "USDC and USDT business accounts",
+  "stablecoin settlement",
+  "Mboka",
+];
 
 export const metadata: Metadata = {
-  title: TITLE,
+  // `absolute` skips the layout's "%s · Mboka" template, which would repeat the name.
+  title: { absolute: TITLE },
   description: DESCRIPTION,
+  keywords: KEYWORDS,
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: `${TITLE} · Mboka`,
+    title: TITLE,
     description: DESCRIPTION,
     url: "/",
     siteName: "Mboka",
@@ -20,35 +46,20 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: `${TITLE} · Mboka`,
+    title: TITLE,
     description: DESCRIPTION,
   },
 };
 
-// Organization schema only — no social profile URLs are confirmed yet, so
-// `sameAs` is left out rather than guessing handles that may not exist.
-const ORGANIZATION_JSON_LD = {
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  name: "Mboka",
-  url: "https://mboka.finance",
-  logo: "https://mboka.finance/brand/mboka-logo.svg",
-  description: DESCRIPTION,
-  parentOrganization: {
-    "@type": "Organization",
-    name: "ElementPay",
-  },
-};
+// `sameAs` comes from SITE_SAME_AS (features/marketing/site.ts) once real profile URLs are added.
+// The homepage FAQ renders its own FAQPage data (features/marketing/landing/faqJsonLd).
+const STRUCTURED_DATA = [organizationJsonLd(DESCRIPTION), websiteJsonLd()];
 
 export default function Home() {
   return (
     <>
-      {/* eslint-disable-next-line react/no-danger -- static, non-user-derived JSON-LD */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_JSON_LD) }}
-      />
-      <Landing />
+      <JsonLd data={STRUCTURED_DATA} />
+      <SiteLanding />
     </>
   );
 }

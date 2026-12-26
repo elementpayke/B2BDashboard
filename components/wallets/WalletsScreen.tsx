@@ -2,11 +2,14 @@
 import MbokaMark from "@/components/brand/MbokaMark";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import ActivityList from "@/components/ui/ActivityList";
+import AssetMark from "@/components/money/AssetMark";
 
 export type WalletsAccountCard = {
   currency: string;
   name: string;
   flagUrl: string | null;
+  /** Settlement chain for stablecoin accounts; badges the coin mark. */
+  network?: string | null;
   /** Rail chip under the name, e.g. "IBAN · SWIFT" or "Stablecoin · Base". */
   rail: string;
   /** Balance display — "—" until a real source exists. */
@@ -35,6 +38,7 @@ export type WalletsScreenProps = {
   /** When false, Bank account menu item is disabled (every supported currency already open). */
   canCreateBank?: boolean;
   accounts: WalletsAccountCard[];
+  createAccountNotice?: string;
   /** True once verification has confirmed this principal can hold currency accounts. */
   eligible: boolean;
   eligibilityLoading: boolean;
@@ -147,6 +151,11 @@ export default function WalletsScreen(p: WalletsScreenProps) {
       data-compact={p.isMobile ? "true" : "false"}
       className="ep-wallets"
     >
+      {p.createAccountNotice ? (
+        <p role="status" className="ep-wallets__section-title">
+          {p.createAccountNotice}
+        </p>
+      ) : null}
       <div className="ep-wallets__section-head">
         <h2 className="ep-wallets__section-title">
           Currency accounts{" "}
@@ -318,16 +327,7 @@ export default function WalletsScreen(p: WalletsScreenProps) {
                   aria-label={`${acc.name} account, ${acc.rail}, balance ${acc.balance}. View details`}
                 >
                   <div className="ep-wallets__card-identity">
-                    <span className="ep-wallets__flag" aria-hidden>
-                      {acc.flagUrl ? (
-                        <div
-                          className="ep-wallets__flag-img"
-                          style={{ backgroundImage: `url(${acc.flagUrl})` }}
-                        />
-                      ) : (
-                        <span className="ep-wallets__flag-glyph">◈</span>
-                      )}
-                    </span>
+                    <AssetMark code={acc.currency} flagUrl={acc.flagUrl} network={acc.network} />
                     <div style={{ minWidth: 0 }}>
                       <div className="ep-wallets__card-name">{acc.name}</div>
                       <div className="ep-wallets__card-rail">{acc.rail}</div>

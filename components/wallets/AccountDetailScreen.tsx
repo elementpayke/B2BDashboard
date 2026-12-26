@@ -2,14 +2,13 @@
 import React, { useEffect, useState } from "react";
 import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
 import StatusBadge from "@/components/ui/StatusBadge";
+import AssetMark from "@/components/money/AssetMark";
 
 export type AccountDetailSummaryLine = {
   k: string;
   v: string;
 };
 
-const BALANCE_RANGES = ["7 Days", "30 Days", "90 Days"] as const;
-type BalanceRange = (typeof BALANCE_RANGES)[number];
 
 const ACTION_ICON_PATHS: Record<"send" | "fund" | "convert" | "details" | "more", string[]> = {
   send: ["M21.5 2.5L11 13", "M21.5 2.5L15 21l-4-8-8-4 18.5-6.5z"],
@@ -58,6 +57,13 @@ export type AccountDetailScreenProps = {
   fundDisabledReason?: string;
   /** Send is blocked once the wallet is closed. */
   canSend?: boolean;
+  /** Why Send is unavailable; defaults to the closed-account wording. */
+  sendDisabledReason?: string;
+  /**
+   * Shown inside the balance card, under the balance and actions, in place of
+   * the (still empty) balance-history shell. Used for the bank-details offer.
+   */
+  heroExtra?: React.ReactNode;
   /** Close is offered for stablecoin wallets (block or delete). */
   canClose?: boolean;
   closeDisabledReason?: string;
@@ -67,8 +73,6 @@ export type AccountDetailScreenProps = {
   onSend: () => void;
   /** Same-currency VA→VA move (fiat). Offered from the "More" menu. */
   onMove?: () => void;
-  /** External bank payout (fiat). Offered from the "More" menu. */
-  onPayout?: () => void;
   onConvert?: () => void;
   onCloseAccount?: () => void;
   onViewAllTx: () => void;
@@ -90,6 +94,8 @@ export default function AccountDetailScreen({
   canFund = true,
   fundDisabledReason,
   canSend = true,
+  sendDisabledReason,
+  heroExtra,
   canClose = false,
   closeDisabledReason,
   onBack,
@@ -97,13 +103,10 @@ export default function AccountDetailScreen({
   onFund,
   onSend,
   onMove,
-  onPayout,
   onConvert,
   onCloseAccount,
   onViewAllTx,
 }: AccountDetailScreenProps) {
-  // Visual shell only — range selection does not invent a history series.
-  const [range, setRange] = useState<BalanceRange>("30 Days");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -126,18 +129,12 @@ export default function AccountDetailScreen({
       </button>
 
       <div className="ep-acct-detail__identity">
-        {flagUrl ? (
-          <div
-            className="ep-acct-detail__flag"
-            style={{ backgroundImage: `url(${flagUrl})` }}
-            role="img"
-            aria-label={`${currency} flag`}
-          />
-        ) : (
-          <span className="ep-acct-detail__flag-fallback" aria-hidden>
-            ◈
-          </span>
-        )}
+        <AssetMark
+          code={currency}
+          flagUrl={flagUrl}
+          label={`${currency} account`}
+          className="ep-acct-detail__flag"
+        />
         <div className="ep-acct-detail__identity-text">
           <h1 className="ep-acct-detail__name">{name}</h1>
           <div className="ep-acct-detail__meta">
@@ -169,7 +166,7 @@ export default function AccountDetailScreen({
               onClick={onSend}
               className="ep-acct-detail__action ep-acct-detail__action--primary"
               disabled={!canSend}
-              title={!canSend ? closedHint : undefined}
+              title={!canSend ? sendDisabledReason || closedHint : undefined}
             >
               <ActionIcon name="send" />
               <span className="ep-acct-detail__action-label">Send</span>
@@ -229,27 +226,9 @@ export default function AccountDetailScreen({
                         }}
                       >
                         <span className="ep-acct-detail__menu-copy">
-                          <span className="ep-acct-detail__menu-label">Move between accounts</span>
+                          <span className="ep-acct-detail__menu-label">Move or send to Mboka</span>
                           <span className="ep-acct-detail__menu-hint">
-                            Same-currency transfer to another of your accounts
-                          </span>
-                        </span>
-                      </button>
-                    ) : null}
-                    {onPayout ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ep-acct-detail__menu-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onPayout();
-                        }}
-                      >
-                        <span className="ep-acct-detail__menu-copy">
-                          <span className="ep-acct-detail__menu-label">Bank payout</span>
-                          <span className="ep-acct-detail__menu-hint">
-                            Pay out to an external bank with this account&apos;s partner methods
+                            To one of your accounts, or another Mboka account by its number
                           </span>
                         </span>
                       </button>
@@ -281,33 +260,8 @@ export default function AccountDetailScreen({
           </div>
         </div>
 
-        <div
-          className="ep-acct-detail__ranges"
-          role="tablist"
-          aria-label="Balance history range"
-        >
-          {BALANCE_RANGES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="tab"
-              aria-selected={range === r}
-              data-active={range === r ? "true" : "false"}
-              className="ep-acct-detail__range"
-              onClick={() => setRange(r)}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
-
-        {/* Visual shell only — no invented chart series until a real balance source exists. */}
-        <div className="ep-acct-detail__chart" aria-hidden>
-          <div className="ep-acct-detail__chart-line" />
-        </div>
-        <div className="ep-acct-detail__chart-empty" role="status">
-          Balance history not yet available
-        </div>
+        {/* L-06: no balance history source yet, so show nothing rather than an empty chart. */}
+        {heroExtra ? <div className="ep-acct-detail__hero-extra">{heroExtra}</div> : null}
       </section>
 
       {summaryLines.length ? (

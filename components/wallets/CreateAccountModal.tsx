@@ -8,10 +8,12 @@ import {
   isCurrencySupported,
   isStablecoinSupported,
   isStablecoinNetworkSupported,
+  isFiatAccountNameTaken,
   networksForStablecoin,
   type SupportedAccountDescriptor,
 } from "@/lib/services/depositAccounts";
 import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
+import { feeState } from "@/components/money/FeeDisclosure";
 
 export type CreateAccountModalProps = {
   createAccountName: string;
@@ -33,6 +35,18 @@ export type CreateAccountModalProps = {
   /** ISO currencies already held (e.g. USD, EUR). */
   occupiedCurrencies?: readonly string[];
   /**
+   * Open accounts per ISO currency. Defaults to one for each of
+   * `occupiedCurrencies`.
+   */
+  currencyAccountCounts?: Readonly<Record<string, number>>;
+  /**
+   * Open accounts the banking provider issues per currency (from eligibility).
+   * Defaults to 1; a currency is only unavailable once it reaches this.
+   */
+  maxAccountsPerCurrency?: number;
+  /** Names of the open accounts per ISO currency, to keep new names distinct. */
+  accountNamesByCurrency?: Readonly<Record<string, readonly string[]>>;
+  /**
    * Live currency list from `supportedCurrenciesFromEligibility` — defaults
    * to the static USD/EUR constant when the backend hasn't shipped
    * `supported_accounts` yet, so this prop is optional.
@@ -42,6 +56,9 @@ export type CreateAccountModalProps = {
    * Full eligibility descriptors (same source as `supportedCurrencies`) —
    * used to look up a per-currency `monthly_maintenance_fee`. Absent on
    * today's backend, so the fee disclosure below simply never renders yet.
+   * Covers stablecoin assets as well as fiat currencies: a structural
+   * `isStablecoin ? null` here used to make it impossible for an on-chain
+   * account to ever disclose a fee, whatever the backend published.
    */
   supportedAccounts?: readonly SupportedAccountDescriptor[];
   closeModal: () => void;
@@ -56,17 +73,24 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
   const isStablecoin = p.createAccountKind === "stablecoin";
   const feeCheckboxId = useId();
   const [feeAcknowledged, setFeeAcknowledged] = useState(false);
-  const monthlyFee = isStablecoin
-    ? null
-    : (p.supportedAccounts ?? []).find(
-        (d) => d.currency.trim().toUpperCase() === p.createAccountCurrency.trim().toUpperCase(),
-      )?.monthly_maintenance_fee ?? null;
+  // The asset this account would be billed on: the stablecoin for an
+  // on-chain account, the ISO currency for a bank one. Looked up either way —
+  // whether a fee exists is the backend's call, not the account kind's.
+  const feeLookupCurrency = isStablecoin
+    ? p.createAccountStablecoin
+    : p.createAccountCurrency;
+  const monthlyFee =
+    (p.supportedAccounts ?? []).find(
+      (d) => d.currency.trim().toUpperCase() === feeLookupCurrency.trim().toUpperCase(),
+    )?.monthly_maintenance_fee ?? null;
+
+  const requiresFeeAck = Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged";
 
   // A fee notice acknowledged for one currency shouldn't silently carry over
   // once the user picks a different one.
   useEffect(() => {
     setFeeAcknowledged(false);
-  }, [p.createAccountCurrency]);
+  }, [feeLookupCurrency]);
 
   const occupiedSlots = new Set(
     (p.occupiedSlots ?? []).map((s) => s.trim().toUpperCase()),
@@ -76,15 +100,25 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
   );
   const supportedCurrencies = p.supportedCurrencies ?? SUPPORTED_IBAN_CURRENCIES;
   const currencyOptions = currencyOptionsFor(supportedCurrencies);
+  const maxPerCurrency =
+    Number.isInteger(p.maxAccountsPerCurrency) && (p.maxAccountsPerCurrency as number) >= 1
+      ? (p.maxAccountsPerCurrency as number)
+      : 1;
+  const openCount = (code: string): number => {
+    const key = code.trim().toUpperCase();
+    const counted = p.currencyAccountCounts?.[key];
+    if (typeof counted === "number") return counted;
+    return occupiedCurrencies.has(key) ? 1 : 0;
+  };
+  // "Full" is the provider's limit, not "already has one".
+  const isCurrencyFull = (code: string): boolean => openCount(code) >= maxPerCurrency;
 
   const selectedCurrency = (p.createAccountStablecoin || "USDC").trim().toUpperCase();
   const networksForAsset = networksForStablecoin(selectedCurrency);
   const availableNetworks = networksForAsset.filter(
     (code) => !occupiedSlots.has(slotKey(selectedCurrency, code)),
   );
-  const availableCurrencies = supportedCurrencies.filter(
-    (code) => !occupiedCurrencies.has(code),
-  );
+  const availableCurrencies = supportedCurrencies.filter((code) => !isCurrencyFull(code));
 
   const anyStablecoinSlotOpen = STABLECOIN_OPTIONS.some((o) => {
     if (!isStablecoinSupported(o.code)) return false;
@@ -101,33 +135,91 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
     ? Boolean(p.createAccountNetwork) &&
       Boolean(p.createAccountStablecoin) &&
       occupiedSlots.has(slotKey(p.createAccountStablecoin, p.createAccountNetwork))
-    : Boolean(p.createAccountCurrency) &&
-      occupiedCurrencies.has(p.createAccountCurrency.trim().toUpperCase());
+    : Boolean(p.createAccountCurrency) && isCurrencyFull(p.createAccountCurrency);
+
+  // Same-currency accounts are told apart by name, so a second one needs its own.
+  const nameTaken =
+    !isStablecoin &&
+    Boolean(p.createAccountCurrency) &&
+    isFiatAccountNameTaken(
+      p.accountNamesByCurrency,
+      p.createAccountCurrency,
+      p.createAccountName,
+    );
 
   const canSubmit =
     !p.createAccountSaving &&
     !slotsFull &&
     !selectedSlotTaken &&
-    (!monthlyFee || feeAcknowledged);
+    !nameTaken &&
+    // Only a real charge needs consent. Gating on a published 0.00 would make
+    // the user tick a box to agree to nothing.
+    (!requiresFeeAck || feeAcknowledged);
+
+  // The panel says one thing: what this account costs. The rail explainer that
+  // used to sit here was generic copy occupying the dialog's most prominent
+  // slot, so it is gone. (The stablecoin wrong-network warning is *not* generic
+  // — it moved to the network field's hint, next to the choice it warns about.)
+  //
+  // Three states, kept distinct for the same reason as `FeeDisclosure`:
+  // a published figure, a published zero, and *no published figure at all*.
+  // The schedule covers fewer currencies than this picker offers, so silence
+  // here would read as "free" when it means "we have not been told".
+  //
+  // Only the amount is emphasised, not the whole sentence: bolding the lot
+  // flattens it back into one grey block and the figure stops standing out.
+  const feeHeadline = !feeLookupCurrency ? null : monthlyFee &&
+    feeState(monthlyFee.amount) === "charged" ? (
+    <>
+      A monthly maintenance fee of{" "}
+      <strong className="ep-wallets-create__kind-amount">
+        {monthlyFee.currency} {monthlyFee.amount}
+      </strong>{" "}
+      will apply once you create this account.
+    </>
+  ) : monthlyFee ? (
+    <>
+      {/* Not --kind-amount: that is red because it marks a charge. "No fee"
+          is the absence of one, so it emphasises without the alert colour. */}
+      <strong className="ep-wallets-create__kind-free">No monthly fee</strong> on this{" "}
+      {feeLookupCurrency} account.
+    </>
+  ) : (
+    <>
+      We&rsquo;ll confirm any applicable monthly account fees before they take effect. No
+      published {feeLookupCurrency} monthly fee is currently available.
+    </>
+  );
 
   return (
     <div className="ep-wallets-create">
-      <div className="ep-wallets-create__kind">
-        <span className="ep-wallets-create__kind-badge">
-          {isStablecoin ? "Stablecoin" : "Bank · Fiat"}
-        </span>
-        <p className="ep-wallets-create__kind-text">
-          {isStablecoin
-            ? "Create an on-chain deposit account. Choose the asset and network carefully — funds sent on the wrong network cannot be recovered."
-            : "Issue a fiat currency account for inbound bank transfers. Deposit coordinates (IBAN / bank details) are provisioned after creation."}
-        </p>
-      </div>
+      {feeHeadline ? (
+        <div className="ep-wallets-create__kind">
+          <svg
+            className="ep-wallets-create__kind-icon"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+            <circle cx="10" cy="10" r="2.25" />
+            <path d="M5.5 8v4M14.5 8v4" />
+          </svg>
+          <p className="ep-wallets-create__kind-text">{feeHeadline}</p>
+        </div>
+      ) : null}
 
       {slotsFull ? (
         <div className="ep-wallets-create__error" role="status">
           {isStablecoin
             ? "You already have a stablecoin account on every available asset and network."
-            : `You already have fiat accounts for every supported currency (${supportedCurrencies.join(", ")}).`}
+            : maxPerCurrency > 1
+              ? `You already have ${maxPerCurrency} accounts in every supported currency (${supportedCurrencies.join(", ")}).`
+              : `You already have fiat accounts for every supported currency (${supportedCurrencies.join(", ")}).`}
         </div>
       ) : null}
 
@@ -143,7 +235,15 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
           autoComplete="off"
           className="ep-wallets-create__control"
           disabled={slotsFull || p.createAccountSaving}
+          aria-invalid={nameTaken || undefined}
+          aria-describedby={nameTaken ? "create-account-name-error" : undefined}
         />
+        {nameTaken ? (
+          <div id="create-account-name-error" className="ep-wallets-create__error" role="alert">
+            You already have a {p.createAccountCurrency.trim().toUpperCase()} account called{" "}
+            &ldquo;{p.createAccountName.trim()}&rdquo;. Choose a different name.
+          </div>
+        ) : null}
       </div>
 
       {isStablecoin ? (
@@ -220,9 +320,10 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               })}
             </select>
             <div className="ep-wallets-create__hint">
-              One account per asset and network. USDC is available on Base, Polygon, and
-              Stellar. Allowlisted Stellar rails like USDT or EURC settle as USDC after
-              funding.
+              Choose the network carefully — funds sent on the wrong network cannot be
+              recovered. One account per asset and network. USDC is available on Base,
+              Polygon, and Stellar. Allowlisted Stellar rails like USDT or EURC settle as
+              USDC after funding.
             </div>
           </div>
         </>
@@ -245,7 +346,8 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
             <option value="">Select currency</option>
             {currencyOptions.map((c) => {
               const supported = isCurrencySupported(c.code, supportedCurrencies);
-              const taken = occupiedCurrencies.has(c.code.trim().toUpperCase());
+              const open = openCount(c.code);
+              const taken = isCurrencyFull(c.code);
               return (
                 <option
                   key={c.code}
@@ -256,41 +358,49 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
                   {!supported
                     ? " — not available yet"
                     : taken
-                      ? " — already open"
-                      : ""}
+                      ? maxPerCurrency > 1
+                        ? ` — limit of ${maxPerCurrency} reached`
+                        : " — already open"
+                      : open > 0
+                        ? ` — ${open} open`
+                        : ""}
                 </option>
               );
             })}
           </select>
           <div className="ep-wallets-create__hint">
-            Bank accounts are issued one per currency ({supportedCurrencies.join(", ")} only).
+            {maxPerCurrency > 1
+              ? `Available in ${supportedCurrencies.join(", ")}. You can open up to ${maxPerCurrency} accounts in the same currency; the name tells them apart.`
+              : `Bank accounts are issued one per currency (${supportedCurrencies.join(", ")} only).`}
           </div>
-          {monthlyFee ? (
-            <div className="ep-wallets-create__field" style={{ marginTop: 10 }}>
-              <div className="ep-wallets-create__hint">
-                This account has a {monthlyFee.amount} {monthlyFee.currency}/month maintenance
-                fee.
-              </div>
-              <label
-                htmlFor={feeCheckboxId}
-                style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 6 }}
-              >
-                <input
-                  id={feeCheckboxId}
-                  type="checkbox"
-                  checked={feeAcknowledged}
-                  onChange={(e) => setFeeAcknowledged(e.target.checked)}
-                  disabled={p.createAccountSaving}
-                />
-                <span className="ep-wallets-create__label" style={{ margin: 0 }}>
-                  I understand this account has a {monthlyFee.amount} {monthlyFee.currency}
-                  /month fee.
-                </span>
-              </label>
-            </div>
-          ) : null}
         </div>
       )}
+
+      {/* Outside the fiat/stablecoin branch on purpose: disclosed for whichever
+          asset the backend published a fee for. The amount itself is stated in
+          the panel above; this is only the consent step, so it does not repeat
+          it as a hint line. Shown solely for a real, non-zero charge — there is
+          nothing to consent to when the account is free or the fee is unknown. */}
+      {monthlyFee && feeState(monthlyFee.amount) === "charged" ? (
+        <div className="ep-wallets-create__field" style={{ marginTop: 10 }}>
+          <label
+            htmlFor={feeCheckboxId}
+            style={{ display: "flex", alignItems: "flex-start", gap: 8 }}
+          >
+            <input
+              id={feeCheckboxId}
+              type="checkbox"
+              checked={feeAcknowledged}
+              onChange={(e) => setFeeAcknowledged(e.target.checked)}
+              disabled={p.createAccountSaving}
+            />
+            <span className="ep-wallets-create__label" style={{ margin: 0 }}>
+              I understand this account has a {monthlyFee.amount} {monthlyFee.currency}
+              /month fee.
+            </span>
+          </label>
+        </div>
+      ) : null}
 
       {p.createAccountError ? (
         <div className="ep-wallets-create__error" role="alert">

@@ -1,5 +1,6 @@
 "use client";
 
+import { QK } from "@/lib/api/queryKeys";
 import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -25,6 +26,9 @@ export type ContextualStellarWalletPayment = {
   network: string;
   payment: OnchainWalletPayment;
 };
+
+/** On-chain history changes rarely; don't refetch Horizon on every remount or focus. */
+const HORIZON_STALE_MS = 60_000;
 
 function isValidStellarWalletAddress(address: string | null | undefined): address is string {
   const value = String(address ?? "")
@@ -72,9 +76,11 @@ export function useStellarWalletPayments(
     });
 
   return useQuery<OnchainWalletPayment[]>({
-    queryKey: ["stellar-wallet-payments", network, address],
+    queryKey: [QK.stellarWalletPayments, network, address],
     enabled,
     retry: false,
+    staleTime: HORIZON_STALE_MS,
+    refetchOnWindowFocus: false,
     queryFn: () =>
       loadStellarWalletPayments({
         network,
@@ -117,9 +123,11 @@ export function useStellarWalletPaymentsForAccounts(
 
   const queries = useQueries({
     queries: targets.map((target) => ({
-      queryKey: ["stellar-wallet-payments", target.network, target.address],
+      queryKey: [QK.stellarWalletPayments, target.network, target.address],
       enabled: true,
       retry: false as const,
+      staleTime: HORIZON_STALE_MS,
+      refetchOnWindowFocus: false,
       queryFn: () =>
         loadStellarWalletPayments({
           network: target.network,

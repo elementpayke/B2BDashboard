@@ -1,8 +1,8 @@
 "use client";
 
+import { QK } from "@/lib/api/queryKeys";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { nextPollIntervalMs } from "@/lib/orderStatusPolling";
 import {
   mergeCardTransactionList,
   normalizeCardTransaction,
@@ -18,6 +18,14 @@ type CardStatusEvent = {
   status?: string | null;
   provider_ready?: boolean | null;
 };
+
+/** A stream that stays open this long counts as healthy and resets backoff. */
+const STREAM_HEALTHY_AFTER_MS = 30_000;
+
+export function streamReconnectDelayMs(attempt: number): number {
+  const n = Math.max(0, Math.floor(attempt) - 1);
+  return Math.min(30_000, 1_000 * 2 ** Math.min(n, 5));
+}
 
 function parseJson<T>(raw: string): T | null {
   try {
@@ -36,11 +44,19 @@ export function useCardTransactionsLive(
   const [streamActive, setStreamActive] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const retryTimerRef = useRef<number | null>(null);
+  const onlineWaitRef = useRef<(() => void) | null>(null);
   const attemptsRef = useRef(0);
   const closedRef = useRef(false);
 
   useEffect(() => {
+    const clearOnlineWait = () => {
+      if (!onlineWaitRef.current) return;
+      window.removeEventListener("online", onlineWaitRef.current);
+      onlineWaitRef.current = null;
+    };
+
     const stop = () => {
+      clearOnlineWait();
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
@@ -50,10 +66,27 @@ export function useCardTransactionsLive(
       setStreamActive(false);
     };
 
+    const waitUntilOnline = () => {
+      if (onlineWaitRef.current || closedRef.current) return;
+      const resume = () => {
+        clearOnlineWait();
+        connect();
+      };
+      onlineWaitRef.current = resume;
+      window.addEventListener("online", resume);
+    };
+
     const scheduleReconnect = () => {
       if (closedRef.current || !enabled || !entityId || !accountId) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        waitUntilOnline();
+        return;
+      }
       if (retryTimerRef.current !== null) return;
-      const delayMs = nextPollIntervalMs(attemptsRef.current, { maxMs: 30_000 });
+      // Exponential, 1 s → 30 s. The order-status tiers retried every second
+      // for 30 attempts, so a stream the proxy kept closing reconnected (and
+      // re-rendered the dashboard) about once a second.
+      const delayMs = streamReconnectDelayMs(attemptsRef.current);
       retryTimerRef.current = window.setTimeout(() => {
         retryTimerRef.current = null;
         connect();
@@ -62,23 +95,38 @@ export function useCardTransactionsLive(
 
     const connect = () => {
       if (closedRef.current || !enabled || !entityId || !accountId) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        eventSourceRef.current?.close();
+        eventSourceRef.current = null;
+        setStreamActive(false);
+        waitUntilOnline();
+        return;
+      }
       stop();
       const source = new EventSource(
         `/api/mboka/v1/entities/${encodeURIComponent(entityId)}/accounts/${encodeURIComponent(accountId)}/card-transactions/watch`,
       );
       eventSourceRef.current = source;
 
-      source.addEventListener("open", () => {
+      // Reset the backoff only once the stream has proven healthy. Resetting on
+      // "open" let a stream that the server or proxy closes straight away
+      // reconnect about once a second forever, re-rendering on every cycle.
+      const markHealthy = () => {
         attemptsRef.current = 0;
+      };
+      let healthyTimer: number | null = null;
+      source.addEventListener("open", () => {
         setStreamActive(true);
+        healthyTimer = window.setTimeout(markHealthy, STREAM_HEALTHY_AFTER_MS);
       });
 
       source.addEventListener("card.transaction", (event) => {
+        markHealthy();
         const payload = parseJson<unknown>((event as MessageEvent).data);
         const transaction = normalizeCardTransaction(payload);
         if (!transaction) return;
         queryClient.setQueryData<CardTransactionList | undefined>(
-          ["card-transactions", entityId, accountId],
+          [QK.cardTransactions, entityId, accountId],
           (current) => mergeCardTransactionList(current, transaction),
         );
       });
@@ -89,7 +137,7 @@ export function useCardTransactionsLive(
         if (!cardId) return;
         noteIssuedCardLivePatch(cardId);
         queryClient.setQueryData<IssuedCardsList | undefined>(
-          ["issued-cards", entityId, accountId],
+          [QK.issuedCards, entityId, accountId],
           (current) => {
             if (!current) return current;
             return {
@@ -111,6 +159,8 @@ export function useCardTransactionsLive(
       });
 
       source.addEventListener("error", () => {
+        if (healthyTimer !== null) window.clearTimeout(healthyTimer);
+        healthyTimer = null;
         attemptsRef.current += 1;
         setStreamActive(false);
         source.close();
