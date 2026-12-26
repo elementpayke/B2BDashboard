@@ -14,12 +14,14 @@ import {
   linkFormErrors,
   linkLimits,
   methodLabel,
+  methodsForCurrency,
   normalizeAmountInput,
   type LinkAccount,
   type PaymentLink,
 } from "@/lib/services/paymentLinks";
 import AccountMark from "./AccountMark";
 import { CopyLinkButton } from "./CopyLinkButton";
+import LinkQr from "./LinkQr";
 import { useCreateLink } from "./usePaymentLinks";
 
 type Kind = "reusable" | "one_time";
@@ -29,7 +31,7 @@ const KINDS: { value: Kind; label: string; hint: string }[] = [
   { value: "reusable", label: "Many payments", hint: "Anyone can pay it, any number of times" },
 ];
 
-const methodsFor = (currency: string) => (currency === "CAD" ? ["interac"] : ["open_banking"]);
+const methodsFor = (currency: string) => methodsForCurrency(currency);
 
 export default function CreatePaymentLinkDialog({
   open,
@@ -49,7 +51,7 @@ export default function CreatePaymentLinkDialog({
 
 /** Why some accounts aren't in the list: links collect on CAD, EUR and GBP rails only. */
 export const LINK_ACCOUNTS_HINT =
-  "Payment links can only be paid into CAD, EUR or GBP accounts that have bank details. Other accounts, like USD or KES, can't take payment links yet.";
+  "Pick a ready account. Customers can pay with the methods you turn on for that currency.";
 
 function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () => void }) {
   const firstEligible = accounts.find(isLinkReceivingAccount) ?? accounts[0];
@@ -58,6 +60,9 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
   const [amount, setAmount] = useState("");
   const [kind, setKind] = useState<Kind>("one_time");
   const [description, setDescription] = useState("");
+  const [amountMode, setAmountMode] = useState<"fixed" | "open">("fixed");
+  const [methods, setMethods] = useState<string[]>([]);
+  const [allowFx, setAllowFx] = useState(false);
   const [touched, setTouched] = useState(false);
   const [created, setCreated] = useState<PaymentLink | null>(null);
 
@@ -65,8 +70,11 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
   const create = useCreateLink(account?.entityId ?? null);
   const currency = account?.currency ?? "";
   const limits = linkLimits(currency);
-  const errors = linkFormErrors({ title, amount, currency });
-  const valid = Boolean(account && isLinkReceivingAccount(account)) && !errors.title && !errors.amount;
+  const availableMethods = methodsFor(currency);
+  const chosenMethods = methods.filter((m) => availableMethods.includes(m));
+  const activeMethods = chosenMethods.length ? chosenMethods : availableMethods;
+  const errors = linkFormErrors({ title, amount, currency, amountMode });
+  const valid = Boolean(account && isLinkReceivingAccount(account)) && !errors.title && !errors.amount && activeMethods.length > 0;
 
   if (created) {
     return (
@@ -80,6 +88,15 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
           <Amount value={created.amount} currency={created.currency} size="lg" />
           <span className="break-all font-mono text-body text-muted-foreground">{created.url}</span>
           <CopyLinkButton url={created.url} variant="secondary" />
+          <a
+            className="text-body font-semibold text-primary"
+            href={`https://wa.me/?text=${encodeURIComponent(`${created.title} ${created.url}`)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Share on WhatsApp
+          </a>
+          <LinkQr url={created.url} />
         </div>
       </DialogContent>
     );
@@ -88,14 +105,17 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
   const submit = () => {
     setTouched(true);
     const value = normalizeAmountInput(amount);
-    if (!valid || !account || !value) return;
+    if (!valid || !account || (amountMode === "fixed" && !value)) return;
     create.mutate(
       {
         account_id: account.accountId,
         title: title.trim(),
-        amount: value,
+        amount: amountMode === "open" ? null : value,
+        amount_mode: amountMode,
         kind,
         description: description.trim() || null,
+        methods: activeMethods,
+        allow_cross_currency: allowFx,
       },
       { onSuccess: setCreated },
     );
@@ -104,7 +124,7 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
   return (
     <DialogContent
       title="New payment link"
-      description="Ask for a set amount. Your customer pays from their bank."
+      description="Ask for a payment. Your customer pays with the methods you turn on."
       hideClose={create.isPending}
       footer={
         // H-12: the error sits next to Create link, not below the fold under Note.
@@ -164,6 +184,28 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
           <Input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Invoice INV-0042" />
         </Field>
 
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-1.5 p-0 text-label font-bold uppercase tracking-label text-subtle-foreground">Amount</legend>
+          <div className="grid grid-cols-1 gap-2 desktop:grid-cols-2">
+            {(["fixed", "open"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={amountMode === mode}
+                onClick={() => setAmountMode(mode)}
+                className={cn(
+                  "flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border px-3.5 py-2.5 text-left outline-none focus-visible:shadow-focus",
+                  amountMode === mode ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted",
+                )}
+              >
+                <span className="font-display text-body-lg font-semibold">{mode === "fixed" ? "Set amount" : "Customer chooses"}</span>
+                <span className="text-caption text-muted-foreground">{mode === "fixed" ? "Everyone pays the same" : "They enter the amount"}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {amountMode === "fixed" ? (
         <Field
           label={`Amount (${currency || "—"})`}
           error={touched ? errors.amount : undefined}
@@ -178,6 +220,34 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
         >
           <Input value={amount} inputMode="decimal" mono onChange={(e) => setAmount(e.target.value)} placeholder="250.00" />
         </Field>
+        ) : null}
+
+        {availableMethods.length > 0 ? (
+          <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+            <legend className="mb-1.5 p-0 text-label font-bold uppercase tracking-label text-subtle-foreground">Ways to pay</legend>
+            {availableMethods.map((method) => {
+              const on = activeMethods.includes(method);
+              return (
+                <label key={method} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-3.5">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => {
+                      const next = on ? activeMethods.filter((m) => m !== method) : [...activeMethods, method];
+                      setMethods(next);
+                    }}
+                  />
+                  <span>{methodLabel(method)}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ) : null}
+
+        <label className="flex min-h-11 cursor-pointer items-center gap-3">
+          <input type="checkbox" checked={allowFx} onChange={(e) => setAllowFx(e.target.checked)} />
+          <span className="text-body">Let customers pay in another currency you hold</span>
+        </label>
 
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="mb-1.5 p-0 text-label font-bold uppercase tracking-label text-subtle-foreground">How many payments</legend>
@@ -206,8 +276,7 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
 
         {account ? (
           <p className="text-body text-muted-foreground">
-            Customers pay with {methodsFor(currency).map(methodLabel).join(" or ")}.
-            {currency === "CAD" ? " They get an Interac request by email." : " They approve it in their banking app."}
+            Customers pay with {activeMethods.map(methodLabel).join(", ")}.
           </p>
         ) : null}
 

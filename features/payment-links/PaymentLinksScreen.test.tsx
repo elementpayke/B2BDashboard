@@ -46,9 +46,9 @@ beforeEach(() => {
 });
 
 describe("PaymentLinksScreen", () => {
-  it("asks for a CAD, EUR or GBP account before anything else", () => {
+  it("asks for a receiving account before anything else", () => {
     renderScreen([]);
-    expect(screen.getByText("Open a CAD, EUR or GBP account first")).toBeInTheDocument();
+    expect(screen.getByText("Open an account that can receive payments first")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New link" })).toBeNull();
     expect(api.list).not.toHaveBeenCalled();
   });
@@ -62,7 +62,7 @@ describe("PaymentLinksScreen", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText("We couldn’t load your accounts")).toBeInTheDocument();
-    expect(screen.queryByText("Open a CAD, EUR or GBP account first")).toBeNull();
+    expect(screen.queryByText("Open an account that can receive payments first")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalled();
   });
@@ -75,7 +75,7 @@ describe("PaymentLinksScreen", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByLabelText("Loading payment links")).toBeInTheDocument();
-    expect(screen.queryByText("Open a CAD, EUR or GBP account first")).toBeNull();
+    expect(screen.queryByText("Open an account that can receive payments first")).toBeNull();
   });
 
   it("shows an error state, not an empty list, when links can't load", async () => {
@@ -116,8 +116,11 @@ describe("PaymentLinksScreen", () => {
         account_id: "acct_eur",
         title: "Invoice INV-0042",
         amount: "1250.50",
+        amount_mode: "fixed",
         kind: "reusable",
         description: null,
+        methods: ["open_banking", "bank_transfer"],
+        allow_cross_currency: false,
       }),
     );
     expect(await screen.findByText("Your link is ready")).toBeInTheDocument();
@@ -129,7 +132,7 @@ describe("PaymentLinksScreen", () => {
     renderScreen([CAD]);
     fireEvent.click(await screen.findByRole("button", { name: "New link" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/only be paid into CAD, EUR or GBP accounts/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/methods you turn on for that currency/)).toBeInTheDocument();
   });
 
   it("lists every account in the picker with a logo, and only eligible ones can be chosen", async () => {
@@ -139,16 +142,16 @@ describe("PaymentLinksScreen", () => {
       accountId: "acct_usd",
       currency: "USD",
       label: "Payroll · USD",
-      eligible: false,
-      reason: "Payment links take CAD, EUR or GBP",
+      eligible: true,
+      reason: null,
     };
     const USDC: LinkAccount = {
       entityId: "pcus_1",
       accountId: "acct_usdc",
       currency: "USDC",
       label: "USDC · Stellar",
-      eligible: false,
-      reason: "Payment links take CAD, EUR or GBP",
+      eligible: true,
+      reason: null,
       network: "stellar",
     };
     renderScreen([
@@ -164,9 +167,8 @@ describe("PaymentLinksScreen", () => {
     expect(within(list).getByRole("option", { name: /CAD account/ })).toBeInTheDocument();
     expect(within(list).getByRole("option", { name: /EUR account/ })).toBeInTheDocument();
     const usd = within(list).getByRole("option", { name: /Payroll · USD/ });
-    expect(usd).toHaveAttribute("aria-disabled", "true");
-    expect(within(usd).getByText("Payment links take CAD, EUR or GBP")).toBeInTheDocument();
-    expect(within(list).getByRole("option", { name: /USDC · Stellar/ })).toHaveAttribute("aria-disabled", "true");
+    expect(usd).not.toHaveAttribute("aria-disabled", "true");
+    expect(within(list).getByRole("option", { name: /USDC · Stellar/ })).not.toHaveAttribute("aria-disabled", "true");
     expect(within(list).getAllByTestId(/account-mark-/).length).toBeGreaterThanOrEqual(4);
   });
 

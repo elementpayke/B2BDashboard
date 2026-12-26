@@ -24,6 +24,12 @@ const EUR_LINK: PublicLink = {
   currency: "EUR",
   status: "active",
   methods: ["open_banking"],
+  amountMode: "fixed",
+  minAmount: null,
+  maxAmount: null,
+  expiresAt: null,
+  allowCrossCurrency: false,
+  payCurrencies: [],
 };
 const CAD_LINK: PublicLink = { ...EUR_LINK, currency: "CAD", methods: ["interac"] };
 

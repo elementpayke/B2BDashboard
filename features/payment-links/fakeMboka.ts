@@ -134,7 +134,7 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
           currency,
           kind: body.kind,
           status: "active",
-          methods: [currency === "CAD" ? "interac" : "open_banking"],
+          methods: Array.isArray(body.methods) && body.methods.length ? body.methods : [currency === "CAD" ? "interac" : "open_banking"],
           account_id: body.account_id,
           paid_count: 0,
           paid_total: "0.00",
