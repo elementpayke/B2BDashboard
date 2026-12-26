@@ -97,6 +97,12 @@ describe("CardSpendList statement layout", () => {
     expect(screen.getByRole("button", { name: /Vercel.*Cloud & hosting/ })).toBeInTheDocument();
   });
 
+  it("names the card above its last four when the card has a name", () => {
+    render(<CardSpendList items={[{ ...item, cardName: "Hosting card" }]} />);
+    expect(screen.getByText("Hosting card")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Hosting card, ···· 1204/ })).toBeInTheDocument();
+  });
+
   it("leaves the category cell empty (not a blank chip) when unknown", () => {
     const { container } = render(<CardSpendList items={[{ ...item, category: null }]} />);
     const cell = container.querySelector(".ep-card-spend__category");

@@ -16323,14 +16323,39 @@ button.ep-card-face:focus-visible {
 }
 
 @media (min-width: 720px) {
+  /* Fixed tracks so every row lines up, whatever the card name, category
+     or status length. */
   .ep-card-spend__row {
-    grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, 0.8fr) auto auto;
+    grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) 92px 104px;
   }
 
   .ep-card-spend__last4 {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ep-card-spend__card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .ep-card-spend__card-name {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ep-card-spend__card-digits {
+    font-size: 11.5px;
   }
 
   .ep-card-spend__last4 .ep-card-brand {
@@ -16366,5 +16391,21 @@ button.ep-card-face:focus-visible {
 
   .ep-card-spend__amount {
     grid-column: 6;
+  }
+
+  .ep-card-spend__card-glyph {
+    flex-shrink: 0;
+    margin-right: 0;
+  }
+}
+
+/* Tablet: the card's name matters more than the category chip. */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .ep-card-spend__row {
+    grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr) 0 92px 96px;
+  }
+
+  .ep-card-spend__category {
+    visibility: hidden;
   }
 }
