@@ -8,6 +8,14 @@ export type ChoicePickerOption = {
   value: string;
   label: string;
   leading?: ReactNode;
+  /** Right-aligned extra, e.g. an account balance. Also shown on the trigger. */
+  trailing?: ReactNode;
+  /** Small second line under the label, e.g. why the option is unavailable. */
+  description?: string;
+  /** Shown but not pickable (pair with `description` to say why). */
+  disabled?: boolean;
+  /** Extra text the search box matches (currency code, balance, …). */
+  keywords?: string;
 };
 
 export type ChoicePickerProps = {
@@ -117,10 +125,17 @@ export default function ChoicePicker({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    return options.filter((opt) =>
+      [opt.label, opt.description, opt.keywords]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
   }, [options, query]);
 
   const pick = (next: string) => {
+    if (options.find((opt) => opt.value === next)?.disabled) return;
     onChange(next);
     setOpen(false);
     triggerRef.current?.focus();
@@ -229,12 +244,21 @@ export default function ChoicePicker({
         role="option"
         tabIndex={-1}
         aria-selected={opt.value === value}
+        aria-disabled={opt.disabled || undefined}
         className={`ep-choice-option${opt.value === value ? " ep-choice-option--active" : ""}${i === highlight ? " ep-choice-option--hl" : ""}`}
         onMouseEnter={() => setHighlight(i)}
         onClick={() => pick(opt.value)}
       >
         {opt.leading}
-        <span>{opt.label}</span>
+        {opt.description ? (
+          <span className="ep-choice-option__text">
+            <span>{opt.label}</span>
+            <span className="ep-choice-option__desc">{opt.description}</span>
+          </span>
+        ) : (
+          <span>{opt.label}</span>
+        )}
+        {opt.trailing ? <span className="ep-choice-option__trailing">{opt.trailing}</span> : null}
       </button>
     ))
   );
@@ -340,6 +364,9 @@ export default function ChoicePicker({
         <span className="ep-choice__value">
           {selected?.leading}
           <span>{loading ? loadingLabel : selected?.label || placeholder}</span>
+          {!loading && selected?.trailing ? (
+            <span className="ep-choice-option__trailing">{selected.trailing}</span>
+          ) : null}
         </span>
         <span className="ep-choice__chevron" aria-hidden>
           ▾
