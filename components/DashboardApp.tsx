@@ -2821,19 +2821,10 @@ export default function DashboardApp(props: Props = {}) {
   const setSendRecipient = (e) => setState({ sendRecipient: e.target.value, sendRecipientTyped: e.target.value });
   const setSendRecipientName = (e) => setState({ sendRecipientName: e.target.value });
   const setSendMemo = (e) => setState({ sendMemo: e.target.value });
-  // Blocks typing past whichever cap is known (corridor max, wallet balance —
-  // sendMaxAmount is already the smaller of the two, in the box's currency).
-  // Never blocks below the minimum: reaching "150" means typing through "1"
-  // and "15" first, both under it.
-  const setSendAmount = (e) => {
-    const next = e.target.value;
-    const cap = sendMaxAmount ? Number(sendMaxAmount) : null;
-    if (cap != null) {
-      const n = Number(next.replace(/,/g, ""));
-      if (Number.isFinite(n) && n > cap) return;
-    }
-    setState({ sendAmount: next });
-  };
+  // Keeps every digit typed, even past the max (M-17): dropping the last key
+  // turned "200" into "20" with no word why. Over the balance or the corridor
+  // max, sendLimitError / sendBalanceError say so and hold Continue.
+  const setSendAmount = (e) => setState({ sendAmount: e.target.value });
   /** Mobile money: rewrite local numbers (07…) to E.164 (+254…) in the field. */
   const normalizeSendRecipientPhone = (e?: React.FocusEvent<HTMLInputElement>) => {
     setState((prev: any) => {
@@ -6148,6 +6139,44 @@ export default function DashboardApp(props: Props = {}) {
         sendIndicativeRate,
       )
     : sendCryptoMaxAmount;
+  // The currency the Max figure is really in. The source wallet's balance is
+  // stablecoin (USDT/USDC), counted 1:1 as dollars — so when that balance is
+  // what limits the send, say USDT rather than relabel it USD (M-17). A max
+  // converted into the local currency, or set by the corridor limit, keeps
+  // the box's currency.
+  const sendMaxCurrency = (() => {
+    if (!sendMaxAmount) return null;
+    if (!sendIsCountry) {
+      return (
+        sendBalanceAccount?.balance?.currency ||
+        sendBalanceAccount?.currency ||
+        sendAssetCode
+      ).toUpperCase();
+    }
+    const balanceBinds =
+      sendBalanceUsd != null && (sendLimitMaxUsd == null || sendBalanceUsd <= sendLimitMaxUsd);
+    if (sendAmountCurrency.toUpperCase() === "USD" && balanceBinds && sendRefundWallet?.currency) {
+      return sendRefundWallet.currency.toUpperCase();
+    }
+    return sendAmountCurrency.toUpperCase();
+  })();
+  // Mboka to Mboka (M-15) is the account page's "Move or send to Mboka" book
+  // transfer. It pays out of a fiat account, so it needs one: the account
+  // Send was opened from, else the first active one. Gated like the account
+  // page — KYB via guardMoneyModal, and only with a fiat account to send from.
+  const mbokaTransferSource =
+    (s.sendOrigin?.kind === "fiat"
+      ? depositAccountsList.find((a) => String(a.id ?? "") === s.sendOrigin?.accountId)
+      : undefined) ??
+    depositAccountsList.find((a) => a.id && a.status === "active") ??
+    depositAccountsList.find((a) => a.id) ??
+    null;
+  const openMbokaTransfer = () => {
+    if (!mbokaTransferSource) return;
+    // dev keys fiat accounts by currency; select the source before the KYB-gated open.
+    setState({ selectedAcctKind: "fiat", selectedAcctKey: `fiat:${String(mbokaTransferSource.currency ?? "").toUpperCase()}` });
+    guardMoneyModal("bookTransfer")();
+  };
   // Binding rate from the quote — exact, no "≈". Falls back to the indicative
   // line only before a quote exists, where the UI labels it as an estimate.
   // What actually leaves the account. Once quoted this is the aggregator's
@@ -7446,7 +7475,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setSendAmountToMax={
     !sendIsCountry && sendMaxAmount ? () => setState({ sendAmount: sendMaxAmount }) : undefined
   }
+  sendMaxCurrency={sendMaxCurrency}
   sendBalanceError={sendBalanceError}
+  onMbokaTransfer={openMbokaTransfer}
+  mbokaTransferDisabledReason={
+    mbokaTransferSource ? null : "Open a bank account first. Mboka transfers are paid from one."
+  }
   savedRecipients={savedRecipientsQuery.data ?? []}
   savedRecipientsLoading={savedRecipientsQuery.isLoading}
   onSelectSavedRecipient={applySavedRecipient}

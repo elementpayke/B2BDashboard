@@ -635,9 +635,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <PickRow
               leading={<MethodMark method="direct" />}
               title="Mboka to Mboka"
-              meta="Another business on Mboka"
-              soon
-              onClick={() => {}}
+              meta="Another business on Mboka, by its Mboka number"
+              soon={!p.onMbokaTransfer}
+              disabled={Boolean(p.mbokaTransferDisabledReason)}
+              hint={p.mbokaTransferDisabledReason || undefined}
+              onClick={() => p.onMbokaTransfer?.()}
             />
             {internalMethod ? (
               <PickRow
@@ -1045,6 +1047,8 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   } else {
     const amountInvalid = Boolean(p.sendLimitError || p.sendBalanceError);
     const unit = p.sendIsCrypto ? p.sendAssetCode : p.sendAmountCurrency;
+    // The funding wallet's asset when its balance is the limit (USDT, not USD).
+    const maxUnit = p.sendMaxCurrency || unit;
     body = (
       <>
         <StepHeading
@@ -1114,10 +1118,10 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <Button
               variant="link"
               onClick={maxAction}
-              aria-label={`Send the maximum of ${p.sendMaxAmount} ${p.sendAmountCurrency}`}
+              aria-label={`Send the maximum of ${p.sendMaxAmount} ${maxUnit}`}
             >
               {amountInvalid ? "Send " : "Use max · "}
-              <span className="font-mono">{p.sendMaxAmount}</span>
+              <span className="font-mono">{p.sendMaxAmount}</span> {maxUnit}
               {amountInvalid ? " instead" : ""}
             </Button>
           ) : null}
