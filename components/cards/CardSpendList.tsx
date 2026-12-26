@@ -12,6 +12,8 @@ export type CardSpendItem = {
   merchantLogoUrl?: string | null;
   meta: string;
   cardLast4: string;
+  /** The issued card's name ("Ops card"), shown above the last four. */
+  cardName?: string | null;
   /** Card network for the mark next to the last four, when known. */
   cardBrand?: CardBrand;
   /** Short merchant category ("AI tools", "Cloud & hosting"), when known. */
@@ -63,6 +65,7 @@ export default function CardSpendList({
                   aria-label={[
                     tx.merchant,
                     tx.meta,
+                    tx.cardName,
                     tx.cardLast4,
                     tx.category,
                     tx.amount,
@@ -87,7 +90,12 @@ export default function CardSpendList({
                       ) : (
                         <span className="ep-card-spend__card-glyph" aria-hidden />
                       )}
-                      {tx.cardLast4}
+                      <span className="ep-card-spend__card-text">
+                        {tx.cardName ? (
+                          <span className="ep-card-spend__card-name">{tx.cardName}</span>
+                        ) : null}
+                        <span className="ep-card-spend__card-digits">{tx.cardLast4}</span>
+                      </span>
                     </span>
                   ) : (
                     <span className="ep-card-spend__last4" aria-hidden />

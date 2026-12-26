@@ -5332,6 +5332,9 @@ export default function DashboardApp(props: Props = {}) {
       issuedCard?.last_four ||
       "";
     const settled = row.statusLabel === "Settled";
+    const spendCard =
+      issuedCard ??
+      (last4 ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.last_four === last4) : undefined);
     return {
       id: String(row.id),
       merchant: row.client || "Card spend",
@@ -5342,12 +5345,8 @@ export default function DashboardApp(props: Props = {}) {
           ? `Refund · ${formatCardSpendWhen(String(row.created_at || ""))}`
           : formatCardSpendWhen(String(row.created_at || "")),
       cardLast4: last4 ? `···· ${last4}` : "",
-      cardBrand: (() => {
-        const card =
-          issuedCard ??
-          (last4 ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.last_four === last4) : undefined);
-        return card ? resolveCardBrand(card) : undefined;
-      })(),
+      cardName: spendCard?.card_name?.trim() || null,
+      cardBrand: spendCard ? resolveCardBrand(spendCard) : undefined,
       category: row.merchantCategory,
       statusLabel: row.statusLabel,
       statusColor: settled ? "var(--indigo-text)" : row.statusColor,
