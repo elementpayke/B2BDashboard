@@ -135,8 +135,8 @@ import {
 import {
   createSavedRecipient,
   listSavedRecipients,
+  revealSavedRecipient,
   type SavedRecipient,
-  type SavedRecipientRail,
 } from "@/lib/clients/savedRecipientsApi";
 import {
   accountForNetwork,
@@ -1658,9 +1658,16 @@ export default function DashboardApp(props: Props = {}) {
     retry: false,
     staleTime: 60_000,
   });
+  // Send options name each saved route's provider; cached with the composer's own copy.
+  const loadSendOptionsForSaved = () =>
+    queryClient.fetchQuery({
+      queryKey: [QK.sendOptions],
+      queryFn: unifiedSendsApi.options,
+      staleTime: 5 * 60 * 1000,
+    });
   const savedRecipientsQuery = useQuery({
     queryKey: [QK.savedRecipients],
-    queryFn: listSavedRecipients,
+    queryFn: () => listSavedRecipients(loadSendOptionsForSaved),
     enabled: state.modal === "send",
     retry: false,
     staleTime: 30_000,
@@ -2923,8 +2930,18 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const pickSendProvider = (index: number) => setState({ sendProviderIdx: index });
-  const applySavedRecipient = (r: SavedRecipient) => {
+  const applySavedRecipient = async (row: SavedRecipient) => {
     setSaveRecipientMessage("");
+    // The list only holds masked accounts; fetch the full one for this route.
+    let r: SavedRecipient;
+    try {
+      r = await revealSavedRecipient(row);
+    } catch (err) {
+      setSaveRecipientMessage(
+        err instanceof Error ? err.message : "Couldn't load that saved recipient. Try again.",
+      );
+      return;
+    }
     const patch: Record<string, unknown> = {
       sendRecipientName: r.label,
       sendRecipient: r.accountNumber,
@@ -2964,9 +2981,16 @@ export default function DashboardApp(props: Props = {}) {
         : providerNamesFromCatalog(
             offRampProvidersForRail(sendCatalogQuery.data, country.iso, rail.type, country.code),
           );
-      const idx = options.findIndex(
-        (name) => name.toLowerCase() === String(r.provider).toLowerCase(),
-      );
+      const wanted = String(r.provider).toLowerCase();
+      let idx = options.findIndex((name) => name.toLowerCase() === wanted);
+      // Saved routes are named by the send destination, which can differ
+      // slightly from the catalog name ("M-PESA" vs "M-Pesa Kenya").
+      const bare = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "");
+      if (idx < 0 && bare(wanted)) {
+        idx = options.findIndex(
+          (name) => bare(name).includes(bare(wanted)) || bare(wanted).includes(bare(name)),
+        );
+      }
       if (idx >= 0) patch.sendProviderIdx = idx;
     }
     // Saved rail details (SWIFT/BIC, ID type …); an ID number is never saved.
@@ -2977,7 +3001,7 @@ export default function DashboardApp(props: Props = {}) {
     const name = state.sendRecipientName.trim();
     let account = state.sendRecipient.trim();
     if (!account) return;
-    const rail: SavedRecipientRail =
+    const rail =
       state.sendGroup === "crypto"
         ? "crypto"
         : state.sendMethod === "mobile"
@@ -3012,15 +3036,33 @@ export default function DashboardApp(props: Props = {}) {
     setSaveRecipientBusy(true);
     setSaveRecipientMessage("");
     try {
+      // Saved recipients live in Mboka, keyed by the send destination.
+      const options = await loadSendOptionsForSaved().catch(() => null);
+      const destination =
+        savePayoutCtx?.destination ??
+        (state.sendGroup === "crypto"
+          ? findWalletDestination(options, {
+              asset: state.sendAsset,
+              network: state.sendChain,
+            })
+          : findPayoutDestination(options, {
+              countryIso: country.iso,
+              railType: countryRail.type,
+              providerName: provider || "",
+            }));
+      if (!destination) {
+        throw new Error("This payment method can't be saved as a recipient yet.");
+      }
+      // Same name → another route for the same person, not a duplicate.
+      const label = (name || account).trim();
+      const existing = (savedRecipientsQuery.data ?? []).find(
+        (r) => r.recipientId && r.label.trim().toLowerCase() === label.toLowerCase(),
+      );
       await createSavedRecipient({
-        name: name || account,
+        name: label,
         account,
-        rail,
-        countryCode: state.sendGroup === "country" ? country.iso.toUpperCase() : undefined,
-        countryName: state.sendGroup === "country" ? country.name : undefined,
-        currency: state.sendGroup === "country" ? country.code : state.sendAsset.toUpperCase(),
-        provider,
-        network: state.sendGroup === "crypto" ? state.sendChain : undefined,
+        destinationId: destination.id,
+        recipientId: existing?.recipientId,
         // The client keeps only saveable keys, so an ID number is never sent.
         details: savePayoutCtx
           ? recipientDetails(savePayoutCtx.fields, state.sendRecipientDetails)
