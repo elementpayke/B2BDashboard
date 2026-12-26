@@ -175,3 +175,21 @@ describe("CardDetailModal delete", () => {
     expect(screen.getByRole("dialog", { name: "Delete this card?" })).toHaveTextContent("Card delete failed");
   });
 });
+
+describe("CardDetailModal freeze label", () => {
+  it("says Freezing… while freezing even if the card already shows frozen", () => {
+    const onToggleFreeze = vi.fn();
+    const { rerender } = render(
+      <CardDetailModal {...baseProps} card={{ ...baseCard, status: "active" }} onToggleFreeze={onToggleFreeze} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Freeze" }));
+    expect(onToggleFreeze).toHaveBeenCalledTimes(1);
+    // Mid-request the card flips to frozen while the request is still busy.
+    rerender(
+      <CardDetailModal {...baseProps} card={{ ...baseCard, status: "blocked" }} freezeBusy onToggleFreeze={onToggleFreeze} />,
+    );
+    expect(screen.getByRole("button", { name: "Freezing…" })).toBeDisabled();
+    rerender(<CardDetailModal {...baseProps} card={{ ...baseCard, status: "blocked" }} onToggleFreeze={onToggleFreeze} />);
+    expect(screen.getByRole("button", { name: "Unfreeze" })).toHaveAttribute("aria-pressed", "true");
+  });
+});

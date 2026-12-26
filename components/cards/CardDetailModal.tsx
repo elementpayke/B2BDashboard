@@ -163,6 +163,10 @@ export default function CardDetailModal({
 }: Props) {
   const [flipped, setFlipped] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The busy label follows what was clicked: the card's status can flip
+  // mid-request (optimistic patch / refetch), which used to show
+  // "Unfreezing…" while freezing.
+  const [freezeIntent, setFreezeIntent] = useState<"freeze" | "unfreeze">("freeze");
   const revealed = Boolean(secrets?.number && secrets?.cvv);
   const last4 = card.last_four || "";
   const isFrozen = isCardFrozenStatus(card.status);
@@ -223,13 +227,22 @@ export default function CardDetailModal({
           type="button"
           className="ep-card-action"
           data-active={isFrozen ? "true" : "false"}
-          onClick={onToggleFreeze}
+          onClick={() => {
+            setFreezeIntent(isFrozen ? "unfreeze" : "freeze");
+            onToggleFreeze();
+          }}
           disabled={freezeBusy}
           aria-pressed={isFrozen}
         >
           <span className="ep-card-action__icon"><IconSnowflake /></span>
           <span className="ep-card-action__label">
-            {freezeBusy ? (isFrozen ? "Unfreezing…" : "Freezing…") : isFrozen ? "Unfreeze" : "Freeze"}
+            {freezeBusy
+              ? freezeIntent === "freeze"
+                ? "Freezing…"
+                : "Unfreezing…"
+              : isFrozen
+                ? "Unfreeze"
+                : "Freeze"}
           </span>
         </button>
         <button
