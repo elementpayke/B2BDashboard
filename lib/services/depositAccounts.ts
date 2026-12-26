@@ -139,6 +139,17 @@ export function fiatRailLabel(code: string): string {
   return "Bank transfer";
 }
 
+/** Label for a fiat account in pickers: display name plus currency, or "{CODE} account". */
+export function fiatAccountLabel(account: {
+  currency?: string | null;
+  display_name?: string | null;
+}): string {
+  const name = (account.display_name || "").trim();
+  const code = (account.currency || "").trim().toUpperCase();
+  if (name) return code ? `${name} · ${code}` : name;
+  return code ? `${code} account` : "Account";
+}
+
 /** Flag-image ISO for a currency code, for the same chip/card UI used elsewhere. */
 export function currencyIso(code: string | null | undefined): string | null {
   if (!code) return null;

@@ -15,8 +15,10 @@ import { countryName } from "@/lib/data/isoCountries";
 import {
   EUR_BANK_COUNTRIES,
   methodLabel,
+  normalizeAmountInput,
   payerErrors,
   publicPayApi,
+  methodsForCurrency,
   type PublicLink,
   type PublicPayment,
 } from "@/lib/services/paymentLinks";
@@ -106,7 +108,11 @@ function LinkSummary({ link }: { link: PublicLink }) {
     <header className="flex flex-col gap-2">
       <span className="text-label font-bold uppercase tracking-label text-subtle-foreground">{link.businessName}</span>
       <h1 className="font-display text-headline font-bold tracking-title">{link.title}</h1>
-      <Amount value={link.amount} currency={link.currency} size="hero" />
+      {link.amountMode === "open" && link.amount === "0.00" ? (
+        <p className="font-display text-headline font-bold">Choose an amount</p>
+      ) : (
+        <Amount value={link.amount} currency={link.currency} size="hero" />
+      )}
       {link.description ? <p className="text-lead text-muted-foreground">{link.description}</p> : null}
     </header>
   );
@@ -121,9 +127,16 @@ function PayerForm({
   onStarted: (paymentId: string) => void;
   navigate: (href: string) => void;
 }) {
-  const method = link.methods[0]!;
+  const [payCurrency, setPayCurrency] = useState(link.currency);
+  const methods = payCurrency === link.currency ? link.methods : methodsForCurrency(payCurrency);
+  const [method, setMethod] = useState(methods[0] || link.methods[0]!);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [amount, setAmount] = useState("");
+  const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteLabel, setQuoteLabel] = useState<string | null>(null);
   const [country, setCountry] = useState<string>(EUR_BANK_COUNTRIES[0]);
   const [touched, setTouched] = useState(false);
   const start = useStartPayment(link.id);
@@ -139,17 +152,41 @@ function PayerForm({
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
   }, [reset]);
-  const isBank = method === "open_banking";
+  const isBank = method === "open_banking" || method === "crypto";
+  const needsPhone = method === "momo" || method === "mpesa";
   const handingOff = start.isSuccess && start.data.next === "checkout";
 
-  const submit = () => {
+  const submit = async () => {
     setTouched(true);
     if (errors.name || errors.email) return;
+    if (needsPhone && phone.trim().length < 9) return;
+    const chosen = link.amountMode === "open" ? normalizeAmountInput(amount) : null;
+    if (link.amountMode === "open" && !chosen) return;
+    let lockedQuote = quoteId;
+    if (link.allowCrossCurrency && payCurrency !== link.currency) {
+      try {
+        const quote = await publicPayApi.quote(link.id, {
+          pay_currency: payCurrency,
+          method,
+          ...(chosen ? { amount: chosen } : {}),
+        });
+        lockedQuote = quote.quote_id;
+        setQuoteId(quote.quote_id);
+        setQuoteError(null);
+        setQuoteLabel(`You pay ${quote.pay_amount} ${quote.pay_currency}. They receive ${quote.receive_amount} ${quote.receive_currency}.`);
+        if (!quoteId) return;
+      } catch (err) {
+        setQuoteError(err instanceof Error ? err.message : "Couldn’t lock a quote. Try again.");
+        return;
+      }
+    }
     start.mutate(
       {
         method,
-        payer: { name: name.trim(), email: email.trim() },
-        ...(isBank && link.currency === "EUR" ? { country_code: country } : {}),
+        payer: { name: name.trim(), email: email.trim(), ...(needsPhone ? { phone: phone.trim() } : {}) },
+        ...(isBank && link.currency === "EUR" && method === "open_banking" ? { country_code: country } : {}),
+        ...(chosen ? { amount: chosen } : {}),
+        ...(lockedQuote ? { quote_id: lockedQuote } : {}),
       },
       {
         onSuccess: (payment: PublicPayment) => {
@@ -169,29 +206,73 @@ function PayerForm({
         submit();
       }}
     >
-      <div className="flex items-center gap-2">
-        <Badge tone="brand" dot={false}>
-          {methodLabel(method)}
-        </Badge>
-        <span className="text-body text-muted-foreground">
-          {isBank ? "Approve the payment in your banking app." : "We’ll send an Interac request to your email."}
-        </span>
-      </div>
-      <Field label="Your name" error={touched ? errors.name : undefined}>
+      {methods.length > 1 ? (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-1.5 p-0 text-label font-bold uppercase tracking-label text-subtle-foreground">How you’ll pay</legend>
+          {methods.map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={method === m}
+              onClick={() => setMethod(m)}
+              className={`flex min-h-11 items-center rounded-lg border px-3.5 text-left ${method === m ? "border-primary bg-accent" : "border-border"}`}
+            >
+              {methodLabel(m)}
+            </button>
+          ))}
+        </fieldset>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Badge tone="brand" dot={false}>
+            {methodLabel(method)}
+          </Badge>
+        </div>
+      )}
+      {link.allowCrossCurrency && link.payCurrencies.length > 0 ? (
+        <ChoicePicker
+          id="pay-currency"
+          label="Pay in"
+          labelStyle="form"
+          title="Which currency will you pay in?"
+          value={payCurrency}
+          options={[link.currency, ...link.payCurrencies].map((c) => ({ value: c, label: c }))}
+          onChange={(next) => {
+            setPayCurrency(next);
+            const nextMethods = next === link.currency ? link.methods : methodsForCurrency(next);
+            setMethod(nextMethods[0] || method);
+            setQuoteId(null);
+            setQuoteLabel(null);
+          }}
+        />
+      ) : null}
+      {quoteLabel ? <Notice tone="neutral">{quoteLabel}</Notice> : null}
+      {quoteError ? <Notice tone="danger">{quoteError}</Notice> : null}
+      {link.amountMode === "open" ? (
+        <Field label={`Amount (${link.currency})`} labelStyle="form" error={touched && !normalizeAmountInput(amount) ? "Enter an amount like 25.00." : undefined}>
+          <Input value={amount} inputMode="decimal" mono onChange={(e) => setAmount(e.target.value)} />
+        </Field>
+      ) : null}
+      <Field label="Your name" labelStyle="form" error={touched ? errors.name : undefined}>
         <Input value={name} autoComplete="name" maxLength={120} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field
         label="Email"
-       
+        labelStyle="form"
         error={touched ? errors.email : undefined}
-        hint={isBank ? "For your receipt" : "The Interac request goes here"}
+        hint={isBank ? "For your receipt" : method === "interac" ? "The Interac request goes here" : "For your receipt"}
       >
         <Input value={email} type="email" autoComplete="email" inputMode="email" maxLength={254} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      {isBank && link.currency === "EUR" ? (
+      {needsPhone ? (
+        <Field label="Phone" labelStyle="form" error={touched && phone.trim().length < 9 ? "Enter the phone that will approve this payment." : undefined}>
+          <Input value={phone} inputMode="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} />
+        </Field>
+      ) : null}
+      {method === "open_banking" && (payCurrency === "EUR" || link.currency === "EUR") ? (
         <ChoicePicker
           id="pay-bank-country"
           label="Your bank’s country"
+          labelStyle="form"
           title="Where is your bank?"
           value={country}
           options={COUNTRY_OPTIONS}
@@ -201,7 +282,9 @@ function PayerForm({
       ) : null}
       {start.isError ? <Notice tone="danger">{start.error.message}</Notice> : null}
       <Button type="submit" block loading={start.isPending || handingOff}>
-        {isBank ? "Continue to your bank" : "Send me the Interac request"}
+        {link.allowCrossCurrency && payCurrency !== link.currency && !quoteId
+          ? "See the locked amount"
+          : method === "open_banking" ? "Continue to your bank" : method === "crypto" ? "Continue to checkout" : method === "interac" ? "Send me the Interac request" : method === "bank_transfer" ? "Show transfer details" : "Send the payment prompt"}
       </Button>
     </form>
   );
@@ -274,13 +357,37 @@ function PaymentProgress({
       </Notice>
     );
   }
-  return p.method === "interac" ? (
-    <Notice title="Check your email" tone="warning" role="status">
-      We sent an Interac e-Transfer request to the email you entered. Accept it in your banking app and this page updates on its own.
-    </Notice>
-  ) : (
-    <Notice title="Waiting for your bank" tone="warning" role="status">
-      Your bank is confirming the payment. This usually takes a minute, and this page updates on its own.
+  if (p.method === "interac") {
+    return (
+      <Notice title="Check your email" tone="warning" role="status">
+        We sent an Interac e-Transfer request to the email you entered. Accept it in your banking app and this page updates on its own.
+      </Notice>
+    );
+  }
+  if (p.method === "bank_transfer") {
+    const details = p.instructions;
+    return (
+      <Notice title="Send the transfer" tone="warning" role="status">
+        {details
+          ? details.fields.map((f) => (
+              <div key={f.label}>
+                <strong>{f.label}:</strong> {f.value}
+              </div>
+            ))
+          : "Use the account details from the previous step and include the payment reference."}
+      </Notice>
+    );
+  }
+  if (p.method === "momo" || p.method === "mpesa") {
+    return (
+      <Notice title="Approve the prompt on your phone" tone="warning" role="status">
+        Enter your PIN if asked. This page updates on its own when the payment lands.
+      </Notice>
+    );
+  }
+  return (
+    <Notice title="Waiting for your payment" tone="warning" role="status">
+      This usually takes a minute, and this page updates on its own.
     </Notice>
   );
 }

@@ -9,7 +9,7 @@ import { rejectCrossOrigin } from "@/lib/server/sameOrigin";
 
 const LINK_ID = /^pl_[A-Za-z0-9_-]{20,40}$/;
 const PAYMENT_ID = /^plp_[A-Za-z0-9_-]{20,40}$/;
-const MAX_BODY_BYTES = 2_048;
+const MAX_BODY_BYTES = 4_096;
 
 const upstreamPath = (linkId: string) => `/api/public/v1/payment-links/${linkId}`;
 
@@ -47,10 +47,45 @@ function pickPaymentBody(raw: unknown): Record<string, unknown> | null {
   const payer = (r.payer && typeof r.payer === "object" ? r.payer : {}) as Record<string, unknown>;
   const body: Record<string, unknown> = {
     method: r.method,
-    payer: { name: payer.name, email: payer.email },
+    payer: {
+      name: payer.name,
+      email: payer.email,
+      ...(typeof payer.phone === "string" && payer.phone ? { phone: payer.phone } : {}),
+      ...(typeof payer.channel === "string" && payer.channel ? { channel: payer.channel } : {}),
+    },
   };
   if (typeof r.country_code === "string" && r.country_code) body.country_code = r.country_code;
+  if (typeof r.amount === "string" && r.amount) body.amount = r.amount;
+  if (typeof r.quote_id === "string" && r.quote_id) body.quote_id = r.quote_id;
+  if (typeof r.source_chain === "string" && r.source_chain) body.source_chain = r.source_chain;
   return body;
+}
+
+export async function quotePayment(request: NextRequest, linkId: string): Promise<Response> {
+  const blocked = rejectCrossOrigin(request);
+  if (blocked) return blocked;
+  if (!LINK_ID.test(linkId)) return notFound();
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return envelope(413, "That request is too large.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return envelope(400, "Send the quote details as JSON.");
+  }
+  if (!parsed || typeof parsed !== "object") return envelope(400, "Send the quote details as JSON.");
+  const r = parsed as Record<string, unknown>;
+  const body = {
+    pay_currency: r.pay_currency,
+    method: r.method,
+    ...(typeof r.amount === "string" && r.amount ? { amount: r.amount } : {}),
+  };
+  return forward(request, `${upstreamPath(linkId)}/quotes`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function getInstructions(request: NextRequest, linkId: string, paymentId: string): Promise<Response> {
+  if (!LINK_ID.test(linkId) || !PAYMENT_ID.test(paymentId)) return notFound();
+  return forward(request, `${upstreamPath(linkId)}/payments/${paymentId}/instructions`, { method: "GET" });
 }
 
 export async function startPayment(request: NextRequest, linkId: string): Promise<Response> {
