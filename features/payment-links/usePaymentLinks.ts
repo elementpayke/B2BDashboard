@@ -73,7 +73,12 @@ export function usePublicPayment(linkId: string, paymentId: string | null) {
 
 export function useStartPayment(linkId: string) {
   return useMutation({
-    mutationFn: (body: { method: string; payer: { name: string; email: string }; country_code?: string }) =>
-      publicPayApi.start(linkId, body),
+    mutationFn: (body: {
+      method: string;
+      payer: { name: string; email: string; phone?: string; channel?: string };
+      country_code?: string;
+      amount?: string;
+      quote_id?: string;
+    }) => publicPayApi.start(linkId, body),
   });
 }
