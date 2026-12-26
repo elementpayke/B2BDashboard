@@ -16292,3 +16292,15 @@ button.ep-card-face:focus-visible {
 .ep-card-action--danger:hover:not(:disabled) {
   background: var(--red-tint);
 }
+
+/* components/ui/Toast entrance (kept here: no arbitrary animations in TSX). */
+@keyframes ep-toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="toast"] {
+    animation: ep-toast-in 220ms ease-out;
+  }
+}
