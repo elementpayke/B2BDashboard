@@ -75,3 +75,32 @@ describe("CardSpendList merchant marks", () => {
     expect(screen.getByText("Netflix")).toBeInTheDocument();
   });
 });
+
+describe("CardSpendList statement layout", () => {
+  const item = {
+    id: "1",
+    merchant: "Vercel",
+    merchantLogoUrl: "https://logo/vercel.png",
+    meta: "Yesterday · 09:15 PM",
+    cardLast4: "···· 1204",
+    category: "Cloud & hosting",
+    statusLabel: "Failed",
+    statusColor: "var(--red)",
+    statusSoft: "var(--red-tint)",
+    amount: "-$78.85",
+  };
+
+  it("shows the category chip and the card's last four", () => {
+    render(<CardSpendList items={[item]} />);
+    expect(screen.getByText("Cloud & hosting")).toBeInTheDocument();
+    expect(screen.getByText(/1204/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Vercel.*Cloud & hosting/ })).toBeInTheDocument();
+  });
+
+  it("leaves the category cell empty (not a blank chip) when unknown", () => {
+    const { container } = render(<CardSpendList items={[{ ...item, category: null }]} />);
+    const cell = container.querySelector(".ep-card-spend__category");
+    expect(cell?.getAttribute("data-empty")).toBe("true");
+    expect(cell?.textContent).toBe("");
+  });
+});

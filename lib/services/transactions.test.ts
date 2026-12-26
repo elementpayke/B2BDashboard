@@ -355,3 +355,41 @@ describe("transactionFromOrderAccept / upsertTransactionInCaches", () => {
     expect(list2?.items[0]?.psp_transaction_id).toBe("UL5OK5EPW6");
   });
 });
+
+describe("normalizeTransactionWire merchant", () => {
+  const card = {
+    id: "card_pay_1",
+    direction: "out",
+    status: "settled",
+    amount_fiat: "78.85",
+    currency: "USD",
+    source: "card_spend",
+    card_id: "2",
+    payment: { party_name: "Vercel" },
+    created_at: "2026-12-25T21:15:00Z",
+  };
+
+  it("keeps the brand Mboka attaches to card rows", async () => {
+    const { normalizeTransactionWire } = await import("./transactions");
+    const t = normalizeTransactionWire({
+      ...card,
+      merchant: { name: "Vercel", domain: "vercel.com", logo_url: "https://logo/vercel.png", category: "Cloud & hosting" },
+    });
+    expect(t?.merchant).toEqual({
+      name: "Vercel",
+      domain: "vercel.com",
+      logo_url: "https://logo/vercel.png",
+      category: "Cloud & hosting",
+    });
+    expect(t?.card_id).toBe("2");
+  });
+
+  it("drops non-https logos and empty brands", async () => {
+    const { normalizeTransactionWire } = await import("./transactions");
+    expect(
+      normalizeTransactionWire({ ...card, merchant: { name: "X", logo_url: "javascript:alert(1)" } })?.merchant
+        ?.logo_url,
+    ).toBeNull();
+    expect(normalizeTransactionWire({ ...card, merchant: { name: null, logo_url: null } })?.merchant).toBeNull();
+  });
+});

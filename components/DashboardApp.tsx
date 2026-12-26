@@ -5319,17 +5319,33 @@ export default function DashboardApp(props: Props = {}) {
     return formatted;
   };
   const cardsSpendItems: CardSpendItem[] = cardsSpendAll.slice(0, 20).map((row) => {
+    const issuedCard = row.cardId
+      ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === row.cardId)
+      : undefined;
     const last4 =
       String(row.accountNumber || "")
         .replace(/[^\d]/g, "")
-        .slice(-4) || "";
+        .slice(-4) ||
+      issuedCard?.last_four ||
+      "";
     const settled = row.statusLabel === "Settled";
     return {
       id: String(row.id),
       merchant: row.client || "Card spend",
       merchantLogoUrl: row.merchantLogoUrl,
-      meta: `${row.type} · ${formatCardSpendWhen(String(row.created_at || ""))}`,
+      // Time alone, like a statement; refunds say so.
+      meta:
+        row.direction === "in"
+          ? `Refund · ${formatCardSpendWhen(String(row.created_at || ""))}`
+          : formatCardSpendWhen(String(row.created_at || "")),
       cardLast4: last4 ? `···· ${last4}` : "",
+      cardBrand: (() => {
+        const card =
+          issuedCard ??
+          (last4 ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.last_four === last4) : undefined);
+        return card ? resolveCardBrand(card) : undefined;
+      })(),
+      category: row.merchantCategory,
       statusLabel: row.statusLabel,
       statusColor: settled ? "var(--indigo-text)" : row.statusColor,
       statusSoft: settled ? "var(--indigo-tint)" : row.statusSoft,
