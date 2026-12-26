@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import CardDetailModal, { billingAddressFromKyb } from "./CardDetailModal";
 import type { IssuedCard } from "@/lib/services/cards";
@@ -52,7 +52,6 @@ const baseProps = {
   accountLabel: "Ops",
   balance: "$1,240.00",
   billing: null as null,
-  recent: [] as [],
   secrets: null as null,
   secretsBusy: false,
   secretsError: "",
@@ -62,6 +61,9 @@ const baseProps = {
   onCopy: () => () => {},
   onToggleReveal: vi.fn(),
   onToggleFreeze: vi.fn(),
+  onDelete: vi.fn(async () => {}),
+  deleteBusy: false,
+  deleteError: "",
 };
 
 describe("CardDetailModal freeze UX", () => {
@@ -75,7 +77,7 @@ describe("CardDetailModal freeze UX", () => {
       />,
     );
     expect(screen.getAllByText("Frozen").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Unfreeze card" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Unfreeze" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -92,7 +94,7 @@ describe("CardDetailModal freeze UX", () => {
       />,
     );
     expect(screen.getByText("Partner rejected freeze")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Freeze card" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Freeze" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -108,16 +110,68 @@ describe("CardDetailModal freeze UX", () => {
         onToggleFreeze={vi.fn()}
       />,
     );
-    // The card face itself (first) and the eye button share the same action.
-    fireEvent.click(screen.getAllByRole("button", { name: "Show card details" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(onToggleReveal).toHaveBeenCalledTimes(1);
-    for (const button of screen.getAllByRole("button", { name: "Hide card details" })) {
-      expect(button).toHaveAttribute("aria-pressed", "true");
-    }
+    expect(screen.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("has a single close control — the modal header owns it", () => {
     render(<CardDetailModal {...baseProps} card={{ ...baseCard, status: "active" }} />);
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  });
+
+  it("names every action and has no recent-activity panel", () => {
+    render(<CardDetailModal {...baseProps} card={{ ...baseCard, status: "active" }} />);
+    const actions = within(screen.getByRole("group", { name: "Card actions" }));
+    expect(actions.getByRole("button", { name: "Show details" })).toBeInTheDocument();
+    expect(actions.getByRole("button", { name: "Freeze" })).toBeInTheDocument();
+    expect(actions.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
+  });
+});
+
+describe("CardDetailModal delete", () => {
+  it("asks for confirmation before deleting", async () => {
+    const onDelete = vi.fn(async () => {});
+    render(<CardDetailModal {...baseProps} card={{ ...baseCard, status: "active" }} onDelete={onDelete} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this card?" });
+    expect(dialog).toHaveTextContent("Ops ···· 4242 stops working right away");
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep card" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Delete this card?" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const again = await screen.findByRole("dialog", { name: "Delete this card?" });
+    await act(async () => {
+      fireEvent.click(within(again).getByRole("button", { name: "Delete card" }));
+    });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the dialog open and shows the error when delete fails", async () => {
+    const onDelete = vi.fn(async () => {
+      throw new Error("Card delete failed");
+    });
+    const { rerender } = render(
+      <CardDetailModal {...baseProps} card={{ ...baseCard, status: "active" }} onDelete={onDelete} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this card?" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete card" }));
+    });
+    rerender(
+      <CardDetailModal
+        {...baseProps}
+        card={{ ...baseCard, status: "active" }}
+        onDelete={onDelete}
+        deleteError="Card delete failed"
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "Delete this card?" })).toHaveTextContent("Card delete failed");
   });
 });

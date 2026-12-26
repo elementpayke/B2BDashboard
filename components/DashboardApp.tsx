@@ -585,6 +585,9 @@ export default function DashboardApp(props: Props = {}) {
     cardRemoveConfirmId: "",
     cardRemoveBusyId: "",
     cardRemoveError: "",
+    /** Delete from the card detail modal (any status; confirmed in a dialog). */
+    cardDeleteBusy: false,
+    cardDeleteError: "",
     cardFreezeBusy: false,
     cardFreezeError: "",
     cardSecrets: null as null | { number: string; cvv: string },
@@ -2695,6 +2698,8 @@ export default function DashboardApp(props: Props = {}) {
       selectedCardId: cardId,
       cardFreezeBusy: false,
       cardFreezeError: "",
+      cardDeleteBusy: false,
+      cardDeleteError: "",
       cardSecrets: null,
       cardSecretsBusy: false,
       cardSecretsError: "",
@@ -3903,6 +3908,29 @@ export default function DashboardApp(props: Props = {}) {
         cardRemoveError: err instanceof Error ? err.message : "Couldn't remove this card.",
       });
     }
+  };
+  /** Delete the open card; throws so the confirm dialog stays up on failure. */
+  const deleteSelectedCard = async () => {
+    const cardId = state.selectedCardId;
+    const funding = cardFundingById(cardId);
+    if (!funding || !cardId) return;
+    setState({ cardDeleteBusy: true, cardDeleteError: "" });
+    try {
+      await cardsApi.remove(funding.entityId, funding.accountId, cardId);
+    } catch (err) {
+      setState({
+        cardDeleteBusy: false,
+        cardDeleteError: err instanceof Error ? err.message : "Couldn't delete this card. Try again.",
+      });
+      throw err;
+    }
+    queryClient.setQueryData<IssuedCardsList>(
+      [QK.issuedCards, funding.entityId, funding.accountId],
+      (prev) => (prev ? { ...prev, cards: prev.cards.filter((c) => c.id !== cardId) } : prev),
+    );
+    setState({ cardDeleteBusy: false, cardDeleteError: "", selectedCardId: "" });
+    closeModal();
+    void queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
   };
   const toggleFreezeCard = async (cardId: string = state.selectedCardId) => {
     const card = (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === cardId);
@@ -8223,15 +8251,13 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <CardDetailModal
   card={cardSel}
   cardholderName={cardholderDisplay}
-  accountLabel={cardSel.card_name || `···· ${cardSel.last_four || ""}`}
+  accountLabel={
+    cardFundingAccounts.find((a) => a.id === String(cardSel.account_id || ""))?.label ||
+    (usdFunding ? describeUsdFundingOption(usdFunding).split(" · ")[0] : "—")
+  }
   balance={cardDetail.balance || usdSpendLabel}
   color={cardDetail.color}
   billing={cardBilling}
-  recent={cardsSpendAll
-    .filter(
-      (row) => String((row as { card_id?: string | null }).card_id || "") === cardSel.id,
-    )
-    .slice(0, 20)}
   secrets={cardSecrets}
   secretsBusy={cardSecretsBusy}
   secretsError={cardSecretsError}
@@ -8241,6 +8267,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   onCopy={copyField}
   onToggleReveal={toggleCardSecrets}
   onToggleFreeze={() => void toggleFreezeCard()}
+  onDelete={deleteSelectedCard}
+  deleteBusy={s.cardDeleteBusy}
+  deleteError={s.cardDeleteError}
 />
 </>) : null}
 
