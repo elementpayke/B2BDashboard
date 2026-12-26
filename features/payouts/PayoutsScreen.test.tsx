@@ -3,8 +3,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Run } from "@/lib/services/sendToMany";
-import { saveDraft } from "./draft";
+import { emptyPerson, type Run } from "@/lib/services/sendToMany";
+import { loadDraft, saveDraft } from "./draft";
 import PayoutsScreen, { peopleFromFailed } from "./PayoutsScreen";
 import RunDetail from "./RunDetail";
 import type { FundingSource } from "./sources";
@@ -115,7 +115,23 @@ describe("PayoutsScreen", () => {
     wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" />);
     expect(screen.getByText("Draft · 1 person · not sent")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    // Asks first; keeping the draft leaves it in place.
+    expect(await screen.findByRole("dialog", { name: "Discard this draft?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep draft" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Draft · 1 person · not sent")).toBeTruthy();
+    expect(loadDraft("biz_1")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }));
     await waitFor(() => expect(screen.queryByText(/Draft ·/)).toBeNull());
+    expect(loadDraft("biz_1")).toBeNull();
+  });
+
+  it("hides an old draft that only holds blank rows", () => {
+    api.list.mockResolvedValue([]);
+    saveDraft("biz_1", { label: "Payment", people: [emptyPerson(), emptyPerson(), emptyPerson()] });
+    wrap(<PayoutsScreen sources={[STELLAR]} scopeId="biz_1" />);
+    expect(screen.queryByText(/Draft ·/)).toBeNull();
   });
 
   it("opens the flow straight away from Home", () => {

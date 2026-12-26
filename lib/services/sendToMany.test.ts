@@ -11,12 +11,16 @@ import {
   applySameAmount,
   checkPerson,
   countryFromPhone,
+  currencyOptionsFor,
   emptyPerson,
   fixQueue,
+  isBlankPerson,
   mobileNetworksFor,
+  networkOptionsFor,
   normalizeRun,
   normalizeRunList,
   normalizeRunPreview,
+  payoutCountries,
   peopleFromCsv,
   isRunActive,
   runProgress,
@@ -33,6 +37,34 @@ const EVM = "0x" + "a".repeat(40);
 function person(over: Partial<Person> = {}): Person {
   return { ...emptyPerson(), name: "Jane Mukami", destination: "+254712345678", country: "KE", network: "M-Pesa", amount: "1500", currency: "KES", ...over };
 }
+
+describe("bulk entry pickers", () => {
+  it("lists payout countries with their local currency", () => {
+    expect(payoutCountries()).toContainEqual({ code: "KE", name: "Kenya", currency: "KES" });
+    expect(payoutCountries()).toContainEqual({ code: "UG", name: "Uganda", currency: "UGX" });
+  });
+
+  it("offers networks that fit the destination", () => {
+    expect(networkOptionsFor({ destination: "+254712345678", country: "" })).toEqual(mobileNetworksFor("KE"));
+    expect(networkOptionsFor({ destination: EVM, country: "" })).toEqual(["Base", "Polygon", "Ethereum"]);
+    expect(networkOptionsFor({ destination: G, country: "" })).toEqual(["Stellar"]);
+    const unknown = networkOptionsFor({ destination: "", country: "GH" });
+    expect(unknown).toEqual([...mobileNetworksFor("GH"), "Base", "Polygon", "Ethereum"]);
+  });
+
+  it("puts the local currency first, then the extras, without repeats", () => {
+    const list = currencyOptionsFor({ destination: "+233241234567", country: "" }, ["usdc", "GHS"]);
+    expect(list.slice(0, 2)).toEqual(["GHS", "USDC"]);
+    expect(new Set(list).size).toBe(list.length);
+    expect(list).toContain("KES");
+  });
+
+  it("treats a row with no name, destination or amount as blank", () => {
+    expect(isBlankPerson(emptyPerson())).toBe(true);
+    expect(isBlankPerson({ ...emptyPerson(), country: "KE", currency: "KES" })).toBe(true);
+    expect(isBlankPerson({ ...emptyPerson(), amount: "5" })).toBe(false);
+  });
+});
 
 describe("countryFromPhone", () => {
   it.each([
