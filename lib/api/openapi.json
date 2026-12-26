@@ -11989,6 +11989,88 @@
       }
     },
     "/v1/recipients/{recipient_id}": {
+      "get": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Get Recipient",
+        "description": "One saved recipient with full account details, to pay them again.\n\nNeeds `money:write`: the full account is only for someone who can send.",
+        "operationId": "get_recipient_api_v1_recipients__recipient_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientDetailOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "recipients"
@@ -15897,6 +15979,34 @@
           "message"
         ],
         "title": "ApiResponse[RecipientDeletedOut]"
+      },
+      "ApiResponse_RecipientDetailOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipientDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[RecipientDetailOut]"
       },
       "ApiResponse_RecipientListOut_": {
         "properties": {
@@ -24685,6 +24795,21 @@
             "minLength": 1,
             "title": "Account"
           },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "Rail extras the destination needs (`routing_number`, `swift_bic` …). ID numbers are dropped, never stored."
+          },
           "recipient_id": {
             "anyOf": [
               {
@@ -24724,6 +24849,37 @@
           "id"
         ],
         "title": "RecipientDeletedOut"
+      },
+      "RecipientDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientRouteDetailOut"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "send_count": {
+            "type": "integer",
+            "title": "Send Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "routes",
+          "send_count"
+        ],
+        "title": "RecipientDetailOut"
       },
       "RecipientIn": {
         "properties": {
@@ -24840,6 +24996,53 @@
           "account_masked"
         ],
         "title": "RecipientRouteOut"
+      },
+      "RecipientRouteDetailOut": {
+        "properties": {
+          "route_id": {
+            "type": "string",
+            "title": "Route Id"
+          },
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "account_masked": {
+            "type": "string",
+            "title": "Account Masked"
+          },
+          "last_sent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastSentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "account": {
+            "type": "string",
+            "title": "Account",
+            "description": "Full account, phone or wallet address, to pay again."
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Details",
+            "description": "Rail extras saved with the route (SWIFT/BIC, routing number …). Never ID numbers."
+          }
+        },
+        "type": "object",
+        "required": [
+          "route_id",
+          "destination_id",
+          "account_masked",
+          "account"
+        ],
+        "title": "RecipientRouteDetailOut"
       },
       "RefundOut": {
         "properties": {

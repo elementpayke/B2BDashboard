@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { savedRecipientsFromApi } from "@/lib/clients/savedRecipientsApi";
 import { extraFieldError } from "@/lib/services/unifiedSends";
 import SendFlow from "./SendFlow";
 import { baseProps, cryptoProps } from "./SendFlow.fixtures";
@@ -136,6 +137,33 @@ describe("SendFlow — who are you paying", () => {
     expect(screen.getByRole("button", { name: /Ade Okafor/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Kito Logistics/ })).toBeNull();
     expect(screen.getByRole("button", { name: "See all 1 matches" })).toBeInTheDocument();
+  });
+
+  it("lists recipients saved in Mboka under Pay again, masked, and picks the route (M-13)", () => {
+    const apply = vi.fn();
+    const rows = savedRecipientsFromApi([
+      {
+        id: "rcp_test1",
+        name: "Test Payee One",
+        send_count: 2,
+        routes: [
+          {
+            route_id: "rte_test1",
+            destination_id: "dst_ke_bank_test",
+            account_masked: "•••• 1111",
+            last_sent: { amount: { value: "500.00", currency: "KES" }, at: "2026-12-01T10:00:00Z" },
+          },
+        ],
+      },
+    ]);
+    render(<SendFlow {...baseProps({ savedRecipients: rows, onSelectSavedRecipient: apply })} />);
+    expect(screen.queryByText(/No saved recipients yet/)).toBeNull();
+    const row = screen.getByRole("button", { name: /Test Payee One/ });
+    expect(row).toHaveTextContent("1111");
+    fireEvent.click(row);
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientId: "rcp_test1", routeId: "rte_test1", railType: "bank" }),
+    );
   });
 
   it("says so when there are no saved recipients, and hides the list link", () => {

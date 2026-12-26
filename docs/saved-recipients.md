@@ -1,132 +1,59 @@
 # Saved recipients (beneficiaries)
 
-Dashboard-owned address book for the Send money **"select from saved details"** flow.
-There is **no Mboka beneficiaries API** today — these routes live on the Next.js
-BFF and persist per authenticated business until a real upstream store exists.
+The Send money **"Pay again"** list and the **"Save to recipients for next
+time"** tick box on the recipient step.
 
-## Auth
+## Where they live
 
-| Requirement | Detail |
-|---|---|
-| Session | Same `mboka_at` / `mboka_rt` httpOnly cookies as the rest of the dashboard |
-| Scope | Recipients are keyed by `business.id` from `GET /api/auth/me` |
-| Unauthenticated | `401` envelope `{ status: "error", message, data: null }` |
-| No business on session | `403` — user must be a business member |
+Saved recipients are stored by Mboka (`/v1/recipients`), in the backend
+database, scoped to the signed-in business. The dashboard calls the API through
+the authenticated mboka client (`/api/mboka/...` proxy, session cookies). There
+is **no dashboard-side store** and **no env var** to set: no Vercel KV, no
+`.data/` file, no encryption key on the dashboard. Account numbers are
+encrypted at rest by Mboka.
 
-Tokens never reach the browser. Route handlers resolve the business via a
-cookie-authenticated call to Mboka `GET /api/auth/me` (refresh-on-401 once,
-same idea as `lib/server/mbokaProxy.ts`).
+(The old Next.js route `/api/saved-recipients` and
+`lib/server/savedRecipientsStore.ts` were removed: on Vercel without KV and an
+encryption key they lost or refused every save — M-13.)
 
-## Types
-
-```ts
-type RailType = "bank" | "mobile" | "crypto";
-
-type SavedRecipient = {
-  id: string;                 // opaque UUID
-  businessId: number;
-  label: string;              // display name / nickname (from recipient name)
-  accountNumber: string;      // bank account, MoMo phone, or crypto address
-  railType: RailType;
-  countryCode?: string | null; // ISO corridor, e.g. "KE"
-  currency?: string | null;    // corridor fiat / asset, e.g. "KES" | "USDC"
-  provider?: string | null;    // momo/bank provider id or label
-  network?: string | null;     // crypto only: "Base" | "Polygon" | …
-  details?: Record<string, string>; // payout-rail fields (SWIFT/BIC, sort code, ID type …)
-  createdAt: string;           // ISO-8601
-  updatedAt: string;
-};
-
-type SavedRecipientCreate = {
-  label: string;
-  accountNumber: string;
-  railType: RailType;
-  countryCode?: string | null;
-  currency?: string | null;
-  provider?: string | null;
-  network?: string | null;
-  details?: Record<string, string>;
-};
-
-type SavedRecipientList = {
-  items: SavedRecipient[];
-  total: number;
-};
-```
-
-All responses use the shared dashboard envelope:
-
-```json
-{ "status": "success" | "error", "message": string, "data": T | null }
-```
-
-## Endpoints
+## Mboka API
 
 | Method | Path | Body | Success `data` |
 |---|---|---|---|
-| `GET` | `/api/saved-recipients` | — | `SavedRecipientList` (newest first) |
-| `POST` | `/api/saved-recipients` | `SavedRecipientCreate` | `SavedRecipient` (`201`) |
-| `DELETE` | `/api/saved-recipients/{id}` | — | `null` |
+| `GET` | `/v1/recipients` | — | `{ recipients: RecipientOut[] }` — masked accounts only, most-sent first |
+| `GET` | `/v1/recipients/{id}` | — | `RecipientDetailOut` — each route's full `account` + `details` (needs `money:write`) |
+| `POST` | `/v1/recipients` | `{ name, destination_id, account, recipient_id?, details? }` | `RecipientOut` (`201`) |
+| `DELETE` | `/v1/recipients/{id}` | — | `{ id, deleted: true }` |
 
-### Validation (create)
+One recipient (a person) has several **routes** (their bank, their M-PESA …).
+Each route is a send `destination_id` + account. Saving the same account on the
+same destination twice returns the existing route. Passing `recipient_id` adds
+a route to an existing person. Another business's id is `404`.
 
-- `label` — non-empty, ≤ 120 chars after trim (**alias:** `name`)
-- `accountNumber` — non-empty, ≤ 256 chars after trim (**alias:** `account`)
-- `railType` — one of `bank` \| `mobile` \| `crypto` (**alias:** `rail`)
-- Extra UI-only fields such as `countryName` are ignored
-- `network` — required when `railType === "crypto"` (sent for crypto sends); otherwise optional / may be `null`
-- Optional fields trimmed; empty string → `null`
-- `details` — optional object of strings (≤ 128 chars each). Only the keys in `SAVEABLE_DETAIL_KEYS` (`lib/services/savedRecipients.ts`) are kept; anything else is dropped. A recipient's ID number (`identification_number`) is never saved: the sender types it again for each payment. Values are encrypted at rest like `accountNumber`.
-- Max **100** recipients per business (soft limit; `400` when exceeded)
+`details` keeps rail extras (SWIFT/BIC, routing number, ID type …). An ID
+number (`identification_number`) is never stored; the sender types it again.
 
-### Delete
+## Dashboard mapping (`lib/clients/savedRecipientsApi.ts`)
 
-- `404` if `id` is unknown **or** belongs to another business (no cross-tenant leak)
+`listSavedRecipients` flattens recipients into one `SavedRecipient` row per
+route and reads the route's destination from `/v1/sends/options`:
 
-## Client
+| `SavedRecipient` | From |
+|---|---|
+| `id`, `routeId` | `route.route_id` |
+| `recipientId` | `recipient.id` |
+| `label` | `recipient.name` |
+| `accountNumber` | `route.account_masked` (list), full `account` after `revealSavedRecipient` |
+| `railType` | destination `method`: `bank` → bank, `mobile_money` → mobile, `stablecoin` → crypto (Interac / internal are left out) |
+| `countryCode`, `currency` | destination `country`, `currency` |
+| `provider` | destination `name` (fiat) |
+| `network` | destination `network` (crypto) |
+| `updatedAt` | `route.last_sent.at` |
 
-**Shared types + helpers** — `lib/services/savedRecipients.ts` (schemas,
-`toSendFormFields`, summary formatting).
+Without the send options the rail, country and asset are read from the
+destination id (`dst_ke_mobile_money_m_pesa`, `dst_usdt_polygon`).
 
-**Browser client (session cookies)** — `lib/clients/savedRecipientsApi.ts`:
-calls same-origin `/api/saved-recipients` (not `/api/mboka/...`). Falls back
-to `localStorage` only on transport failure (offline); auth and API errors
-are rethrown.
-
-```ts
-import {
-  listSavedRecipients,
-  createSavedRecipient,
-  formatSavedRecipientSubtitle,
-} from "@/lib/clients/savedRecipientsApi";
-import { toSendFormFields } from "@/lib/services/savedRecipients";
-
-const rows = await listSavedRecipients();
-const saved = await createSavedRecipient({
-  name: recipientName,
-  account: phoneOrAccountOrAddress,
-  rail: "mobile", // or bank | crypto
-  countryCode: "KE",
-  currency: "KES",
-  provider: selectedProviderName,
-  network: undefined, // required for crypto (e.g. "Base")
-});
-
-// Prefill Send form after user picks a row
-const fields = toSendFormFields(saved);
-```
-
-## Persistence
-
-`lib/server/savedRecipientsStore.ts` writes `.data/saved-recipients.json`
-(gitignored) for local durability. Process memory is hydrated from that file.
-
-> **TODO:** replace with Postgres or Vercel KV keyed by `business_id` before
-> multi-instance / serverless production use. Ephemeral filesystems will drop
-> data on redeploy.
-
-## Not in this scaffold
-
-- Mboka proxy endpoints (none documented)
-- Update/PATCH of an existing recipient
-- Sharing recipients across team members beyond the business scope
+Saving (`createSavedRecipient`) resolves the send destination the user picked
+(`findPayoutDestination` / `findWalletDestination`, or the bank-rail payout
+destination) and reuses the `recipient_id` of a saved person with the same
+name, so a second route does not create a duplicate person.
