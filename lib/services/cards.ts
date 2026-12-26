@@ -1,6 +1,6 @@
 import { apiEnvelope } from "@/lib/apiClient";
 import { newIdempotencyKey } from "@/lib/services/orders";
-import type { DepositAccount } from "@/lib/services/depositAccounts";
+import { isPendingButUsable, type DepositAccount } from "@/lib/services/depositAccounts";
 import {
   entitiesApi,
   extractAccountRows,
@@ -134,13 +134,30 @@ export function isValidCardholderEmail(email: string): boolean {
 }
 
 export function isActiveUsdFundingAccount(
-  account: Pick<DepositAccount, "id" | "currency" | "status">,
+  account: Pick<DepositAccount, "id" | "currency" | "status" | "internal_account_number">,
 ): boolean {
   return (
     Boolean(account.id) &&
     account.currency.toUpperCase() === "USD" &&
-    (account.status === "active" || isReadyStatus(account.status))
+    (account.status === "active" || isReadyStatus(account.status) || isPendingButUsable(account))
   );
+}
+
+/**
+ * Same rule for a raw entity-account row: ready, or pending but already open
+ * at the banking partner (it carries its internal account number). Cards spend
+ * from the balance, so they don't need the bank details.
+ */
+function rowCanFundCards(row: unknown, status: string): boolean {
+  if (isReadyStatus(status)) return true;
+  const number =
+    row && typeof row === "object"
+      ? (row as Record<string, unknown>).internal_account_number
+      : null;
+  return isPendingButUsable({
+    status: status as DepositAccount["status"],
+    internal_account_number: typeof number === "string" ? number : null,
+  });
 }
 
 function maskIban(iban: string | null | undefined): string | null {
@@ -215,7 +232,7 @@ export async function resolveUsdFundingAccount(params: {
       if (!account) continue;
       if (account.currency !== "USD") continue;
       if (account.assetType.toLowerCase() === "stablecoin") continue;
-      if (!isReadyStatus(account.status)) continue;
+      if (!rowCanFundCards(row, account.status)) continue;
       return {
         entityId: String(entity.id),
         accountId: account.id,
@@ -260,7 +277,7 @@ export async function resolveUsdFundingAccounts(params: {
       if (!account) continue;
       if (account.currency !== "USD") continue;
       if (account.assetType.toLowerCase() === "stablecoin") continue;
-      if (!isReadyStatus(account.status)) continue;
+      if (!rowCanFundCards(row, account.status)) continue;
       if (seen.has(account.id)) continue;
       seen.add(account.id);
       const deposit = params.depositAccounts.find((d) => String(d.id) === account.id);

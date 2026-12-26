@@ -87,6 +87,7 @@ import {
   currencyIso,
   currencyLabel,
   occupiedFiatCurrencyCodes,
+  isPendingButUsable,
   fiatAccountCounts,
   fiatAccountKey,
   fiatAccountLabel,
@@ -4992,7 +4993,8 @@ export default function DashboardApp(props: Props = {}) {
             deposit_disclaimer: resolveDepositDisclaimer(selectedDepositAccount),
             railLabel: fiatRailForCurrency(view.currency),
             showConvert: true,
-            showDownloadLetter: rows.length > 0,
+            // A pending account has no bank details to put in a letter yet.
+            showDownloadLetter: rows.length > 0 && view.status !== "pending",
             accountId: selectedDepositAccount.id ? String(selectedDepositAccount.id) : null,
           };
         })()
@@ -6946,7 +6948,9 @@ export default function DashboardApp(props: Props = {}) {
   }
   fundDisabledReason={
     selectedDepositAccount && selectedDepositAccount.status === "pending"
-      ? "This account is pending until the bank details are issued."
+      ? isPendingButUsable(selectedDepositAccount)
+        ? "Bank details haven't been issued yet. Move money in from another account (More), or request the details under Details."
+        : "This account is pending until the bank details are issued."
       : selectedDepositAccount && selectedFiatUnavailable
         ? "Deposit rail unavailable for this account."
         : undefined
@@ -6955,6 +6959,13 @@ export default function DashboardApp(props: Props = {}) {
     selectedDepositAccount
       ? selectedDepositAccount.status === "active"
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
+  }
+  sendDisabledReason={
+    selectedDepositAccount && selectedDepositAccount.status === "pending"
+      ? isPendingButUsable(selectedDepositAccount)
+        ? "Sending out is available once the bank details are issued. You can move money between your accounts from More."
+        : "This account is pending until the bank details are issued."
+      : undefined
   }
   canClose={
     selectedStablecoinAccount

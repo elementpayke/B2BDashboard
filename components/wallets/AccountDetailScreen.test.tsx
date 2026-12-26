@@ -97,3 +97,27 @@ describe("AccountDetailScreen actions", () => {
     expect(screen.queryByRole("button", { name: "Convert" })).not.toBeInTheDocument();
   });
 });
+
+describe("AccountDetailScreen disabled Send", () => {
+  it("explains a pending account instead of calling it closed", () => {
+    render(
+      <AccountDetailScreen
+        {...baseProps}
+        canSend={false}
+        sendDisabledReason="Sending out is available once the bank details are issued."
+      />,
+    );
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toBeDisabled();
+    expect(send.getAttribute("title")).toBe(
+      "Sending out is available once the bank details are issued.",
+    );
+  });
+
+  it("keeps the closed wording when no reason is given", () => {
+    render(<AccountDetailScreen {...baseProps} canSend={false} />);
+    expect(screen.getByRole("button", { name: "Send" }).getAttribute("title")).toBe(
+      "This account is closed",
+    );
+  });
+});

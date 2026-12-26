@@ -1004,3 +1004,54 @@ describe("several accounts in one currency", () => {
     );
   });
 });
+
+describe("pending account that is already open at the banking partner", () => {
+  it("is usable only when pending and carrying its internal number", async () => {
+    const { isPendingButUsable, describeDepositAccount } = await import("./depositAccounts");
+    const usable = { status: "pending" as const, internal_account_number: "8800112233" };
+    expect(isPendingButUsable(usable)).toBe(true);
+    expect(isPendingButUsable({ status: "pending", internal_account_number: " " })).toBe(false);
+    expect(isPendingButUsable({ status: "pending" })).toBe(false);
+    expect(isPendingButUsable({ status: "active", internal_account_number: "1" })).toBe(false);
+    expect(isPendingButUsable(null)).toBe(false);
+    expect(describeDepositAccount(usable)).toBe("Open — bank details pending");
+    expect(describeDepositAccount({ status: "pending" })).toBe("Pending — details being issued");
+    expect(describeDepositAccount({ status: "active" })).toBe("Active");
+  });
+
+  it("shows the internal number as the Mboka number before bank details exist", async () => {
+    const { buildDepositAccountDetailRows, buildDepositAccountDetailSections, mapDepositAccountToCardView } =
+      await import("./depositAccounts");
+    const account = {
+      id: "59",
+      currency: "USD",
+      status: "pending" as const,
+      display_name: "cards",
+      internal_account_number: "8800112233",
+    };
+    expect(buildDepositAccountDetailRows(account)).toContainEqual({
+      label: "Mboka number",
+      value: "8800112233",
+      copyValue: "8800112233",
+    });
+    expect(buildDepositAccountDetailSections(account)).toContainEqual({
+      title: "Mboka transfer",
+      rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+    });
+    expect(mapDepositAccountToCardView(account).statusLabel).toBe("Open — bank details pending");
+  });
+
+  it("prefers the top-up reference when both are present", async () => {
+    const { buildDepositAccountDetailRows } = await import("./depositAccounts");
+    const rows = buildDepositAccountDetailRows({
+      id: "58",
+      currency: "USD",
+      status: "active",
+      reference: "REF-1",
+      internal_account_number: "8800112233",
+    });
+    expect(rows.filter((r) => r.label === "Mboka number")).toEqual([
+      { label: "Mboka number", value: "REF-1", copyValue: "REF-1" },
+    ]);
+  });
+});

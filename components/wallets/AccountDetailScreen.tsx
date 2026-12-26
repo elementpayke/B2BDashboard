@@ -59,6 +59,8 @@ export type AccountDetailScreenProps = {
   fundDisabledReason?: string;
   /** Send is blocked once the wallet is closed. */
   canSend?: boolean;
+  /** Why Send is unavailable; defaults to the closed-account wording. */
+  sendDisabledReason?: string;
   /** Close is offered for stablecoin wallets (block or delete). */
   canClose?: boolean;
   closeDisabledReason?: string;
@@ -89,6 +91,7 @@ export default function AccountDetailScreen({
   canFund = true,
   fundDisabledReason,
   canSend = true,
+  sendDisabledReason,
   canClose = false,
   closeDisabledReason,
   onBack,
@@ -161,7 +164,7 @@ export default function AccountDetailScreen({
               onClick={onSend}
               className="ep-acct-detail__action ep-acct-detail__action--primary"
               disabled={!canSend}
-              title={!canSend ? closedHint : undefined}
+              title={!canSend ? sendDisabledReason || closedHint : undefined}
             >
               <ActionIcon name="send" />
               <span className="ep-acct-detail__action-label">Send</span>

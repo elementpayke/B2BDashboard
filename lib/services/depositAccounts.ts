@@ -387,6 +387,12 @@ export type DepositAccount = {
   display_name?: string | null;
   bank_address?: Record<string, unknown> | null;
   reference?: string | null;
+  /**
+   * The account's number inside the banking partner, shown as the Mboka
+   * number. It exists before any bank details: on a `pending` account it
+   * means transfers between own accounts and card funding already work.
+   */
+  internal_account_number?: string | null;
   destination_wallet?: string | null;
   destination_asset?: string | null;
   destination_network?: string | null;
@@ -535,6 +541,29 @@ export type DepositAccountEligibility = {
   max_accounts_per_currency?: number | null;
 };
 
+/**
+ * A pending account that already exists at the banking partner. It can move
+ * money between the business's own accounts and fund cards; only receiving
+ * from outside waits for the bank details.
+ */
+export function isPendingButUsable(
+  account: Pick<DepositAccount, "status" | "internal_account_number"> | null | undefined,
+): boolean {
+  if (!account) return false;
+  return (
+    (account.status || "").trim().toLowerCase() === "pending" &&
+    Boolean((account.internal_account_number || "").trim())
+  );
+}
+
+/** Status wording for an account, aware of the pending-but-usable case. */
+export function describeDepositAccount(
+  account: Pick<DepositAccount, "status" | "internal_account_number">,
+): string {
+  if (isPendingButUsable(account)) return "Open — bank details pending";
+  return describeDepositAccountStatus(account.status);
+}
+
 const STATUS_LABELS: Record<DepositAccountStatus, string> = {
   active: "Active",
   pending: "Pending — details being issued",
@@ -621,7 +650,7 @@ export function mapDepositAccountToCardView(account: DepositAccount): DepositAcc
     name: account.display_name?.trim() || currencyLabel(account.currency),
     iso: currencyIso(account.currency),
     status: account.status,
-    statusLabel: describeDepositAccountStatus(account.status),
+    statusLabel: describeDepositAccount(account),
     primaryDetail,
     secondaryDetail,
     balance,
@@ -687,7 +716,9 @@ export function buildDepositAccountDetailRows(account: DepositAccount): DepositA
   }
   const bankName = nonEmpty(account.bank_name);
   const holder = nonEmpty(account.account_holder_name);
-  const reference = nonEmpty(account.reference);
+  // The top-up reference and the internal account number are the same
+  // number; the latter is all a pending account has.
+  const reference = nonEmpty(account.reference) || nonEmpty(account.internal_account_number);
   const wallet = nonEmpty(account.destination_wallet);
   const bankAddress = formatBankAddress(account.bank_address);
   if (bankName) rows.push({ label: "Bank", value: bankName, copyValue: bankName });
