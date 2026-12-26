@@ -45,6 +45,10 @@ export default function CreatePaymentLinkDialog({
   );
 }
 
+/** Why some accounts aren't in the list: links collect on CAD, EUR and GBP rails only. */
+export const LINK_ACCOUNTS_HINT =
+  "Payment links can only be paid into CAD, EUR or GBP accounts that have bank details. Other accounts, like USD or KES, can't take payment links yet.";
+
 function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () => void }) {
   const [accountId, setAccountId] = useState(accounts[0]?.accountId ?? "");
   const [title, setTitle] = useState("");
@@ -143,6 +147,7 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
         ) : account ? (
           <p className="text-body text-muted-foreground">Paid into your {account.label}.</p>
         ) : null}
+        <p className="text-caption text-muted-foreground">{LINK_ACCOUNTS_HINT}</p>
 
         <Field label="What it’s for" error={touched ? errors.title : undefined} hint="Your customer sees this">
           <Input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Invoice INV-0042" />

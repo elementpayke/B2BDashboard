@@ -124,6 +124,14 @@ describe("PaymentLinksScreen", () => {
     expect(screen.getByText(LINK.url)).toBeInTheDocument();
   });
 
+  it("says which accounts can take payment links", async () => {
+    api.list.mockResolvedValue([]);
+    renderScreen([CAD]);
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/only be paid into CAD, EUR or GBP accounts/)).toBeInTheDocument();
+  });
+
   it("enforces the account currency's limits", async () => {
     api.list.mockResolvedValue([]);
     renderScreen([CAD]);
