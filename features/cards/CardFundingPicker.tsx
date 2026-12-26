@@ -105,7 +105,6 @@ export default function CardFundingPicker({
       options={options}
       onChange={onChange}
       disabled={disabled || usable === 0}
-      hint="Cards spend from a USD account. Other currencies show here so you can see what to convert."
     />
   );
 }

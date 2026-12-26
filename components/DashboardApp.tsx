@@ -299,7 +299,6 @@ import {
   cardsApi,
   cardholderPrefillFromKybProfile,
   describeCardStatus,
-  describeUsdFundingIssueNote,
   formatCardExpiry,
   formatCardPan,
   formatMaskedPan,
@@ -8212,7 +8211,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 />
 <label className="ep-card-create__name">
 <span className="ep-sr-only">Card name (optional)</span>
-<input value={newCardLabel} onChange={setNewCardLabel} placeholder={`Card name (optional), e.g. "Google Ads"`} maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
+<input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name (optional)" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
 <CardFundingPicker
   accounts={cardFundingAccounts}
@@ -8258,11 +8257,9 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <button type="submit" className="ep-cards__modal-primary ep-card-create__submit" disabled={!newCardFunding || newCardIssuing}>
 {newCardIssuing ? "Creating card…" : "Create card"}
 </button>
-<p className="ep-card-create__funding" role={!newCardFunding ? "alert" : undefined}>
-{newCardFunding
-  ? describeUsdFundingIssueNote(newCardFunding)
-  : "Open an active USD account before creating cards. Every card spends from USD."}
-</p>
+{newCardFunding ? null : (
+<p className="ep-card-create__funding" role="alert">Open an active USD account before creating cards. Every card spends from USD.</p>
+)}
 </form>
 </>) : null}
 {(newCardDone) ? (<>

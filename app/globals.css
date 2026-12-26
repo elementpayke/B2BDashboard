@@ -16098,3 +16098,32 @@ button.ep-card-face:focus-visible {
 .ep-choice-option[aria-disabled="true"]:hover {
   background: transparent;
 }
+
+/* Create card fits one screen: smaller preview, tighter rhythm. Shrinks the
+   preview further on short viewports so the submit button never needs a scroll. */
+.ep-card-create {
+  gap: 12px;
+}
+
+.ep-card-create .ep-card-preview {
+  max-width: min(300px, 100%);
+}
+
+@media (max-height: 820px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(240px, 100%);
+  }
+}
+
+@media (max-height: 700px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(190px, 100%);
+  }
+  .ep-card-create {
+    gap: 10px;
+  }
+}
+
+.ep-card-create__type-option {
+  padding: 8px 12px;
+}

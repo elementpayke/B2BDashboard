@@ -303,15 +303,10 @@ export function describeUsdFundingIssueNote(funding: UsdFundingAccount): string 
 
 /** Copy for the card-type choice in the create modal. */
 export const CARD_TYPE_COPY = {
-  virtual: {
-    title: "Virtual card",
-    desc: "Reusable. Best for subscriptions, ads and other recurring bills. Works until you freeze it.",
-  },
-  disposable: {
-    title: "Disposable card",
-    desc: "Stops working after the expiry date you choose. Best for free trials and one-off purchases.",
-  },
+  virtual: { title: "Virtual", desc: "Reusable, for recurring bills" },
+  disposable: { title: "Disposable", desc: "For trials and one-off buys" },
 } as const;
+
 
 /** Name used when the person leaves "Card name" empty. */
 export function defaultCardName(type: "virtual" | "disposable"): string {

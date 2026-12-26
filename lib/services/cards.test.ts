@@ -388,10 +388,13 @@ describe("create-card copy", () => {
     expect(defaultCardName("disposable")).toBe("Disposable card");
   });
 
-  it("does not describe disposable cards as single-use", () => {
-    expect(CARD_TYPE_COPY.disposable.desc).toMatch(/expiry date/);
+  it("keeps type copy to one short line and never says single-use", () => {
+    for (const kind of ["virtual", "disposable"] as const) {
+      expect(CARD_TYPE_COPY[kind].desc.length).toBeLessThanOrEqual(32);
+    }
     expect(CARD_TYPE_COPY.disposable.desc).not.toMatch(/single-use/i);
   });
+
 });
 
 describe("isCardRemovable", () => {
