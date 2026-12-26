@@ -57,7 +57,8 @@ import {
 } from "@/lib/collect/eventTimes";
 import {
   PRIMARY_TX_FILTERS,
-  searchTransactions,
+  transactionsDirection,
+  transactionsSinceIso,
   type PrimaryTransactionFilter,
 } from "@/lib/services/transactionFilters";
 import { useTransactionsPage } from "@/lib/hooks/useTransactionsPage";
@@ -880,10 +881,15 @@ export default function DashboardApp(props: Props = {}) {
     // query where freshness beats the request saved.
     staleTime: 0,
   });
+  // Anchored to local midnight, so the string (and the query key) is stable all day.
+  const txSince = transactionsSinceIso(state.txDateRange);
   const transactionsPageQuery = useTransactionsPage(txFilterStatus, {
     enabled: screen === "transactions",
     refetchIntervalMs: orderTrackingActive ? 5_000 : 15_000,
     query: state.txSearch,
+    direction: transactionsDirection(state.txFilter),
+    currency: state.txCurrency,
+    since: txSince,
   });
   const apiKeysQuery = useQuery({
     queryKey: [QK.apiKeys],
@@ -4685,17 +4691,13 @@ export default function DashboardApp(props: Props = {}) {
       });
     })();
     const decoratedAll = feedTransactions.map(decorateTx);
-    const txUsesLatestFifty =
-      s.txFilter === "incoming" ||
-      s.txFilter === "outgoing" ||
+    // Every filter and search now runs on the server over the full history
+    // (M-03). The unpaginated feed only backs the unfiltered first page.
+    const txHasFilters =
+      s.txFilter !== "all" ||
       s.txCurrency !== "all" ||
-      s.txDateRange !== "all";
-    const latestFiftyMatches = searchTransactions(feedTransactions, {
-      primary: s.txFilter,
-      query: s.txSearch,
-      currency: s.txCurrency,
-      dateRange: s.txDateRange,
-    }).map(decorateTx);
+      s.txDateRange !== "all" ||
+      s.txSearch.trim() !== "";
     const pageTransactions = applyCollectEventTimes(
       transactionsPageQuery.items,
       collectEventTimes,
@@ -4803,14 +4805,15 @@ export default function DashboardApp(props: Props = {}) {
     // Pending/Failed pages stay ElementPay-only. Local filters merge into latest-50 mode.
     // Prefer the /v1/transactions feed (includes payment backfill) over the
     // paginated /v1/orders page when both cover the same first-page rows.
-    const filteredTransactions = txUsesLatestFifty
-      ? mergePresentedActivityRows(latestFiftyMatches, filteredOnchainRows)
-      : s.txFilter === "all" && transactionsPageQuery.pageNumber === 1
-        ? mergePresentedActivityRows(
-            decoratedAll.length ? decoratedAll : pageTransactions,
-            unmatchedOnchainRows,
-          )
-        : pageTransactions;
+    const filteredTransactions =
+      transactionsPageQuery.pageNumber !== 1
+        ? pageTransactions
+        : txHasFilters
+          ? mergePresentedActivityRows(pageTransactions, filteredOnchainRows)
+          : mergePresentedActivityRows(
+              decoratedAll.length ? decoratedAll : pageTransactions,
+              unmatchedOnchainRows,
+            );
     // Fetched by id (txDetailQuery), independent of the list above — see
     // openTxDetail. Falls back to the list's cached copy while the detail
     // fetch is in flight so the modal isn't blank on first open.
@@ -7007,20 +7010,20 @@ export default function DashboardApp(props: Props = {}) {
   txFilters={txFilters}
   filteredTransactions={filteredTransactions}
   emptyLabel={
-    (txUsesLatestFifty ? transactionsQuery.isLoading : transactionsPageQuery.isLoading)
+    transactionsPageQuery.isLoading
       ? "Loading…"
-      : (txUsesLatestFifty ? transactionsQuery.isError : transactionsPageQuery.isError)
+      : transactionsPageQuery.isError
         ? "Couldn't load transactions"
         : "No transactions match this filter"
   }
-  pageNumber={txUsesLatestFifty ? 1 : transactionsPageQuery.pageNumber}
-  pageCount={txUsesLatestFifty ? 1 : transactionsPageQuery.pageCount}
-  total={txUsesLatestFifty ? filteredTransactions.length : transactionsPageQuery.total}
-  hasNext={!txUsesLatestFifty && transactionsPageQuery.hasNext}
-  hasPrev={!txUsesLatestFifty && transactionsPageQuery.hasPrev}
+  pageNumber={transactionsPageQuery.pageNumber}
+  pageCount={transactionsPageQuery.pageCount}
+  total={transactionsPageQuery.total}
+  hasNext={transactionsPageQuery.hasNext}
+  hasPrev={transactionsPageQuery.hasPrev}
   onNextPage={transactionsPageQuery.nextPage}
   onPrevPage={transactionsPageQuery.prevPage}
-  isFetching={txUsesLatestFifty ? transactionsQuery.isFetching : transactionsPageQuery.isFetching}
+  isFetching={transactionsPageQuery.isFetching}
   search={s.txSearch}
   onSearchChange={(value) => setState({ txSearch: value })}
   currency={s.txCurrency}
@@ -7028,7 +7031,6 @@ export default function DashboardApp(props: Props = {}) {
   onCurrencyChange={(value) => setState({ txCurrency: value })}
   dateRange={s.txDateRange}
   onDateRangeChange={(value) => setState({ txDateRange: value })}
-  usesLatestFifty={txUsesLatestFifty}
 />
 ) }
 </>) : null}
