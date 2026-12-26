@@ -25,6 +25,7 @@ import { describeConversionRate, formatConvertAmount, type ConversionOut } from 
 import { isQuotableRoute, isStellarLeg, resolveConvertRoute, type ConvertRoute } from "@/lib/services/convertRoutes";
 import { CONVERSION_STAGE_LABELS, isTerminalConversionStatus } from "@/lib/services/ledgerConversions";
 import { cn } from "@/lib/utils";
+import { amountInputValue, sanitizeAmountInput } from "./amountInput";
 
 export type ConvertComposerProps = ConvertFlowProps & {
   /** The full-screen container, for the parent's focus and Esc handling. */
@@ -192,6 +193,21 @@ function Shell({
   );
 }
 
+/**
+ * The step's main action, pinned to the bottom of the scrolling screen so a
+ * tall price breakdown never pushes it out of view on a short window (M-10).
+ */
+function StickyActions({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      data-slot="convert-actions"
+      className="sticky bottom-0 z-1 -mx-4 -mb-12 flex flex-col items-center gap-2 border-t border-border bg-background px-4 pb-6 pt-3 desktop:-mx-6 desktop:px-6"
+    >
+      {children}
+    </div>
+  );
+}
+
 function AccountPicker({
   side,
   accounts,
@@ -263,6 +279,13 @@ function AccountPicker({
 export default function ConvertComposer({ containerRef, ...p }: ConvertComposerProps) {
   const [view, setView] = React.useState<"compose" | "review">("compose");
   const [picker, setPicker] = React.useState<"from" | "to" | null>(null);
+  // True right after a key we dropped (a minus sign, a letter); cleared by the next clean edit.
+  const [amountRejected, setAmountRejected] = React.useState(false);
+  const onAmountInput = (raw: string) => {
+    const { value, rejected } = sanitizeAmountInput(raw);
+    setAmountRejected(rejected);
+    p.onAmount(value);
+  };
 
   const source = p.sourceAccounts.find((a) => a.id === p.sourceAccountId);
   const dest = p.destinationAccounts.find((a) => a.id === p.destinationAccountId);
@@ -273,7 +296,9 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
   const routeQuotable = isQuotableRoute(p.route);
   const noAccounts = p.sourceAccounts.length === 0 || p.destinationAccounts.length === 0;
 
-  const amountNum = Number(String(p.amount || "").trim().replace(/,/g, ""));
+  const amountValue = amountInputValue(String(p.amount || ""));
+  const amountNum = amountValue ?? Number.NaN;
+  const amountZero = amountValue === 0;
   const balance = typeof source?.balanceAmount === "number" ? source.balanceAmount : null;
   const overBalance = balance !== null && Number.isFinite(amountNum) && amountNum > 0 && amountNum > balance;
   const emptyBalance = balance !== null && balance <= 0;
@@ -413,7 +438,7 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
           Once converted, the money stays in {q?.destination_currency || dest?.currency || "the new currency"}. To go back you
           convert again at the rate of the day.
         </p>
-        <div className="flex justify-center">
+        <StickyActions>
           {!q || expired ? (
             <Button className="rounded-pill px-8" loading={p.quoteLoading} disabled={p.quoteLoading} onClick={p.onRefreshQuote}>
               Get a new rate
@@ -423,7 +448,7 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
               Convert {formatAmount(q.source_amount)} {q.source_currency}
             </Button>
           )}
-        </div>
+        </StickyActions>
       </Shell>
     );
   }
@@ -442,7 +467,7 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
       ) : (
         <>
           <div className="relative flex flex-col gap-2">
-            <section role="group" aria-label="From" className="flex flex-col gap-3 rounded-3xl border border-border bg-card px-4 pb-4 pt-3.5">
+            <section role="group" aria-label="From" className="relative flex flex-col gap-3 rounded-3xl border border-border bg-card px-4 pb-4 pt-3.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-label font-bold uppercase tracking-label text-subtle-foreground">From</span>
                 {available ? (
@@ -460,7 +485,9 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
                     aria-label={`Amount to convert, ${source?.currency || ""}`.trim()}
                     placeholder="0.00"
                     value={p.amount}
-                    onChange={(e) => p.onAmount(e.target.value)}
+                    aria-invalid={amountRejected || amountZero || undefined}
+                    aria-describedby={amountRejected || amountZero ? "convert-amount-hint" : undefined}
+                    onChange={(e) => onAmountInput(e.target.value)}
                     className="h-14 min-w-0 flex-1 border-0 bg-transparent text-right font-mono text-page tabular-nums text-foreground outline-none placeholder:text-placeholder desktop:text-hero"
                   />
                 ) : null}
@@ -468,28 +495,34 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate text-body text-muted-foreground">{source?.label}</span>
                 {balance !== null && balance > 0 && (routeQuotable || p.route.kind === "incomplete") ? (
-                  <Button variant="link" size="sm" onClick={() => p.onAmount(balance.toFixed(2))}>
+                  <Button variant="link" size="sm" onClick={() => onAmountInput(balance.toFixed(2))}>
                     Use max
                   </Button>
                 ) : null}
               </div>
+              {amountRejected || amountZero ? (
+                <p id="convert-amount-hint" role="alert" className="pb-3 text-body text-destructive-text">
+                  {amountRejected
+                    ? "Use numbers only, for example 250 or 250.50. Amounts can’t be negative."
+                    : "Enter an amount above 0."}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                aria-label="Swap from and to"
+                disabled={!swappable}
+                onClick={() => {
+                  if (!source || !dest) return;
+                  p.onSourceAccount(dest.id);
+                  p.onDestinationAccount(source.id);
+                }}
+                className="absolute -bottom-1 left-1/2 z-1 flex size-12 -translate-x-1/2 translate-y-1/2 cursor-pointer items-center justify-center rounded-pill border-4 border-background bg-primary text-primary-foreground outline-none focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="size-4.5">
+                  <path d="M8 4v16M8 20l-4-4M8 20l4-4M16 20V4M16 4l-4 4M16 4l4 4" />
+                </svg>
+              </button>
             </section>
-
-            <button
-              type="button"
-              aria-label="Swap from and to"
-              disabled={!swappable}
-              onClick={() => {
-                if (!source || !dest) return;
-                p.onSourceAccount(dest.id);
-                p.onDestinationAccount(source.id);
-              }}
-              className="absolute left-1/2 top-1/2 z-1 flex size-12 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-pill border-4 border-background bg-primary text-primary-foreground outline-none focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="size-4.5">
-                <path d="M8 4v16M8 20l-4-4M8 20l4-4M16 20V4M16 4l-4 4M16 4l4 4" />
-              </svg>
-            </button>
 
             <section role="group" aria-label="To" className="flex flex-col gap-3 rounded-3xl border border-border bg-card px-4 pb-4 pt-3.5">
               <div className="flex items-center justify-between gap-3">
@@ -572,7 +605,7 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
             </p>
           ) : null}
 
-          <div className="flex justify-center">
+          <StickyActions>
             <Button
               className="rounded-pill px-8"
               disabled={!q || expired || overBalance || emptyBalance || !routeQuotable}
@@ -580,12 +613,12 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
             >
               Continue
             </Button>
-          </div>
-          {q ? (
-            <p className="text-center text-dense text-subtle-foreground">
-              The price updates as you type. You lock the rate on the next step.
-            </p>
-          ) : null}
+            {q ? (
+              <p className="text-center text-dense text-subtle-foreground">
+                The price updates as you type. You lock the rate on the next step.
+              </p>
+            ) : null}
+          </StickyActions>
         </>
       )}
 
