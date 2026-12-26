@@ -340,6 +340,7 @@ import {
   type CardColorKey,
 } from "@/lib/services/cardColors";
 import CardSpendList, { type CardSpendItem } from "@/components/cards/CardSpendList";
+import CardFundingPicker, { type CardFundingAccount } from "@/features/cards/CardFundingPicker";
 
 import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
 import ChoicePicker from "@/components/ui/ChoicePicker";
@@ -6375,6 +6376,30 @@ export default function DashboardApp(props: Props = {}) {
       flagUrl: null as string | null,
     }));
   const convertSourceAccounts = [...fiatConvertAccounts, ...stableConvertAccounts];
+  // Cards "Funded from": every account, same names/flags/balances as Convert;
+  // only active fiat USD accounts are pickable (the rest say what to convert).
+  const cardFundingEligibleIds = new Set(usdFundingAccounts.map((a) => a.accountId));
+  const cardFundingAccounts: CardFundingAccount[] = [
+    ...convertSourceAccounts.map((a) => ({
+      id: a.id,
+      label: a.label,
+      currency: a.currency,
+      balanceAmount: a.balanceAmount,
+      flagUrl: a.flagUrl ?? null,
+      network: a.network ?? null,
+    })),
+    // A USD account the card API accepts but the deposit list didn't return.
+    ...usdFundingAccounts
+      .filter((a) => !convertSourceAccounts.some((c) => c.id === a.accountId))
+      .map((a) => ({
+        id: a.accountId,
+        label: describeUsdFundingOption(a).split(" · ")[0],
+        currency: "USD",
+        balanceAmount: a.balanceLabel === "—" ? null : Number(a.balanceLabel.replace(/,/g, "")),
+        flagUrl: flagUrl("us"),
+        network: null,
+      })),
+  ];
   // The destination list is the same set minus the chosen source — picking
   // the same account twice is the one pair that needs no explanation.
   const convertDestAccounts = convertSourceAccounts.filter(
@@ -8189,21 +8214,13 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <span className="ep-sr-only">Card name (optional)</span>
 <input value={newCardLabel} onChange={setNewCardLabel} placeholder={`Card name (optional), e.g. "Google Ads"`} maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
-<label className="ep-cards__field">
-<span className="ep-cards__field-label">Funded from</span>
-<select
+<CardFundingPicker
+  accounts={cardFundingAccounts}
+  eligibleIds={cardFundingEligibleIds}
   value={newCardFunding?.accountId ?? ""}
-  onChange={(e) => setState({ newCardAccountId: e.target.value, newCardError: "" })}
-  className="ep-cards__input"
-  disabled={newCardIssuing || usdFundingAccounts.length < 2}
->
-{usdFundingAccounts.length === 0 ? <option value="">No active USD account</option> : null}
-{usdFundingAccounts.map((a) => (
-  <option key={`${a.entityId}:${a.accountId}`} value={a.accountId}>{describeUsdFundingOption(a)}</option>
-))}
-</select>
-<span className="ep-card-create__hint">Cards can only spend from a USD account. To use money in another currency, convert it to USD first.</span>
-</label>
+  onChange={(accountId) => setState({ newCardAccountId: accountId, newCardError: "" })}
+  disabled={newCardIssuing}
+/>
 {s.newCardHolderOpen ? (
 <fieldset className="ep-card-create__holder">
 <legend className="ep-card-create__holder-title">Cardholder</legend>

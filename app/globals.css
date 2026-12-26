@@ -16060,3 +16060,41 @@ button.ep-card-face:focus-visible {
   line-height: 1.45;
   color: var(--muted);
 }
+
+/* ChoicePicker rows with a balance / reason (e.g. the card "Funded from" picker). */
+.ep-choice-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ep-choice-option__desc {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.ep-choice-option__trailing {
+  margin-left: auto;
+  padding-left: 12px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.ep-choice__value:has(.ep-choice-option__trailing) {
+  flex: 1;
+}
+
+.ep-choice-option[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ep-choice-option[aria-disabled="true"]:hover {
+  background: transparent;
+}
