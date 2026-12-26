@@ -14,8 +14,8 @@ const ACCOUNTS: LinkAccount[] = [
   { entityId: "pcus_1", accountId: "acct_eur", currency: "EUR", label: "EUR account", eligible: true, flagUrl: "https://flagcdn.com/w40/eu.png" },
   { entityId: "pcus_1", accountId: "acct_gbp", currency: "GBP", label: "GBP account", eligible: true, flagUrl: "https://flagcdn.com/w40/gb.png" },
   { entityId: "pcus_1", accountId: "acct_cad", currency: "CAD", label: "CAD account", eligible: true, flagUrl: "https://flagcdn.com/w40/ca.png" },
-  { entityId: "pcus_1", accountId: "acct_usd", currency: "USD", label: "USD account", eligible: false, reason: "Payment links take CAD, EUR or GBP", flagUrl: "https://flagcdn.com/w40/us.png" },
-  { entityId: "pcus_1", accountId: "acct_usdc", currency: "USDC", label: "USDC · Stellar", eligible: false, reason: "Payment links take CAD, EUR or GBP", network: "Stellar" },
+  { entityId: "pcus_1", accountId: "acct_usd", currency: "USD", label: "USD account", eligible: true, flagUrl: "https://flagcdn.com/w40/us.png" },
+  { entityId: "pcus_1", accountId: "acct_usdc", currency: "USDC", label: "USDC · Stellar", eligible: true, network: "Stellar" },
 ];
 
 function Fake({ options, children }: { options?: FakeLinkOptions; children: React.ReactNode }) {

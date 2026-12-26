@@ -65,6 +65,32 @@ describe("payLinkProxy", () => {
       method: "open_banking",
       payer: { name: "Ada", email: "ada@example.com" },
       country_code: "FR",
+      amount: "1.00",
+    });
+  });
+
+  it("forwards amount, quote, and chain when the payer sends them", async () => {
+    call.mockResolvedValue(json(201, { status: "success", data: { id: PAY } }));
+    const body = JSON.stringify({
+      method: "crypto",
+      payer: { name: "Ada", email: "ada@example.com", phone: "+254700000000" },
+      amount: "12.50",
+      quote_id: "plq_" + "c".repeat(24),
+      source_chain: "stellar",
+      secret: "drop-me",
+    });
+    const res = await startPayment(
+      req(`/api/pay/${LINK}/payments`, { method: "POST", body, headers: { origin: "https://app.mboka.test" } }),
+      LINK,
+    );
+    expect(res.status).toBe(201);
+    const [, init] = call.mock.calls[0];
+    expect(JSON.parse(init.body)).toEqual({
+      method: "crypto",
+      payer: { name: "Ada", email: "ada@example.com", phone: "+254700000000" },
+      amount: "12.50",
+      quote_id: "plq_" + "c".repeat(24),
+      source_chain: "stellar",
     });
   });
 
