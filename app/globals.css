@@ -16311,17 +16311,6 @@ button.ep-card-face:focus-visible {
   display: none;
 }
 
-.ep-card-spend__card-glyph {
-  display: inline-block;
-  width: 18px;
-  height: 12px;
-  margin-right: 6px;
-  border-radius: 3px;
-  border: 1.5px solid currentColor;
-  opacity: 0.6;
-  vertical-align: -1px;
-}
-
 @media (min-width: 720px) {
   /* Fixed tracks so every row lines up, whatever the card name, category
      or status length. */
@@ -16391,11 +16380,6 @@ button.ep-card-face:focus-visible {
 
   .ep-card-spend__amount {
     grid-column: 6;
-  }
-
-  .ep-card-spend__card-glyph {
-    flex-shrink: 0;
-    margin-right: 0;
   }
 }
 

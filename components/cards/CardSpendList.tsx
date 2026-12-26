@@ -87,9 +87,7 @@ export default function CardSpendList({
                     <span className="ep-card-spend__last4">
                       {tx.cardBrand && tx.cardBrand !== "unknown" ? (
                         <CardBrandMark brand={tx.cardBrand} />
-                      ) : (
-                        <span className="ep-card-spend__card-glyph" aria-hidden />
-                      )}
+                      ) : null}
                       <span className="ep-card-spend__card-text">
                         {tx.cardName ? (
                           <span className="ep-card-spend__card-name">{tx.cardName}</span>
