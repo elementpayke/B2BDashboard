@@ -1,3 +1,5 @@
+import { friendlyStatusMessage } from "@/lib/httpMessages";
+
 /** Parse dashboard BFF JSON once (avoids double `Response.json()` and empty bodies). */
 
 export type BffEnvelope<T> = {
@@ -33,5 +35,5 @@ export function bffErrorMessage(
   envelope: BffEnvelope<unknown> | null,
   fallback: string,
 ): string {
-  return envelope?.message?.trim() || fallback || `Request failed (${status})`;
+  return envelope?.message?.trim() || fallback || friendlyStatusMessage(status);
 }
