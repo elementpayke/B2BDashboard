@@ -103,9 +103,12 @@ function CreateForm({ accounts, onDone }: { accounts: LinkAccount[]; onDone: () 
         // H-12: the error sits next to Create link, not below the fold under Note.
         <div className="flex w-full flex-col gap-2">
           {create.isError ? (
-            <Notice tone="danger" role="alert">
-              {create.error.message}
-            </Notice>
+            // A long server message scrolls instead of pushing the buttons off screen.
+            <div className="max-h-24 overflow-y-auto">
+              <Notice tone="danger" role="alert">
+                {create.error.message}
+              </Notice>
+            </div>
           ) : null}
           <div className="flex flex-col-reverse gap-2 desktop:flex-row desktop:justify-end">
             <DialogClose asChild>
