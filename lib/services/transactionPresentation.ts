@@ -132,6 +132,7 @@ function typeLabel(transaction: Transaction): string {
     if (transaction.status === "declined") return "Card authorization";
     return "Card spend";
   }
+  if ((transaction.source || "").trim().toLowerCase() === "currency_conversion") return "Convert";
   if (transaction.direction === "in") return "Deposit";
   if (transaction.direction === "out") return "Payout";
   return "Transaction";
@@ -271,6 +272,16 @@ export function feeMetaLabel(transaction: Transaction): string | null {
   const raw = typeof transaction.fee_amount === "string" ? transaction.fee_amount.trim() : "";
   const state = feeState(raw);
   if (state === "none") return NO_FEE_TEXT;
+  if ((transaction.fee_status || "").toLowerCase() === "not_charged") {
+    const n = Number(raw.replace(/,/g, ""));
+    const ccy =
+      (typeof transaction.fee_currency === "string" && transaction.fee_currency.trim()) ||
+      transaction.currency;
+    if (Number.isFinite(n)) {
+      return `${n.toFixed(2)} ${String(ccy || "").toUpperCase()} not charged`.trim();
+    }
+    return "Fee not charged";
+  }
   if (state === "unknown") {
     // Still moving: the fee may yet arrive, so promising nothing beats
     // asserting "not reported" about a transaction that isn't finished.
@@ -349,7 +360,10 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // "Payout · USDC", identical for a send to Base and a send to Arc.
   const cryptoSend = (transaction.source || "").trim().toLowerCase() === "stablecoin_send";
   // Collect EURC/USDT: exchange-style deposit copy — never "Convert" / "swap".
-  const client = fiatDeposit
+  const conversion = (transaction.source || "").trim().toLowerCase() === "currency_conversion";
+  const client = conversion
+    ? `Convert ${transaction.source_currency || transaction.currency} → ${transaction.destination_currency || ""}`.trim()
+    : fiatDeposit
     ? `${networkName || (railTypeFromPayment(transaction) === "bank" ? "Bank" : "Mobile money")} → ${fiatDepositDest}`
     : collect
     ? "Deposit · USDC"

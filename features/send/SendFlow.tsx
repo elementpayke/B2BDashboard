@@ -348,7 +348,9 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     const known = saved.some(
       (r) => r.railType === p.sendMethodKey && r.accountNumber.replace(/\s+/g, "") === account,
     );
-    if (saveForLater && !known && recipientName) p.onSaveRecipientDetails();
+    if (saveForLater && !known && account && (recipientName || p.sendMethodKey !== "crypto")) {
+      p.onSaveRecipientDetails();
+    }
     go("amount");
   };
 

@@ -167,7 +167,7 @@ describe("currencyIso / currencyLabel", () => {
 describe("describeDepositAccountStatus", () => {
   it("maps known backend statuses to display labels", () => {
     expect(describeDepositAccountStatus("active")).toBe("Active");
-    expect(describeDepositAccountStatus("pending")).toBe("Pending");
+    expect(describeDepositAccountStatus("pending")).toBe("Pending — details being issued");
     expect(describeDepositAccountStatus("unavailable")).toBe("Unavailable");
     expect(describeDepositAccountStatus("deposit_unavailable")).toBe("Unavailable");
   });
@@ -246,7 +246,7 @@ describe("mapDepositAccountToCardView", () => {
       status: "pending",
     };
     expect(mapDepositAccountToCardView(pendingWithNeither).primaryDetail).toBe(
-      "Coordinates pending",
+      "Details being issued",
     );
   });
 
@@ -713,12 +713,12 @@ describe("assertDepositAccountOpened", () => {
 });
 
 describe("buildCreateBankAccountPayload", () => {
-  it("omits the account name — the backend schema has no field for it", () => {
+  it("sends the account name the customer typed", () => {
     const payload = buildCreateBankAccountPayload({
       currency: "usd",
       accountName: "Payroll",
     });
-    expect(payload).toEqual({ currency: "USD" });
+    expect(payload).toEqual({ currency: "USD", account_name: "Payroll" });
   });
 
   it("includes wallet_address only when provided", () => {

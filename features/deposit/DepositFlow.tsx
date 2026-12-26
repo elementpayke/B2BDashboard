@@ -80,7 +80,9 @@ function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [expiresAt]);
-  const end = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
+  const rawExpiry = expiresAt?.trim() || "";
+  const zonedExpiry = /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawExpiry) ? rawExpiry : `${rawExpiry}Z`;
+  const end = rawExpiry ? new Date(zonedExpiry).getTime() : Number.NaN;
   if (Number.isNaN(end)) return null;
   const left = Math.max(0, Math.round((end - now) / 1000));
   return (
@@ -100,7 +102,9 @@ function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
 }
 
 function useExpired(expiresAt: string | null | undefined): boolean {
-  const end = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
+  const rawExpiry = expiresAt?.trim() || "";
+  const zonedExpiry = /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawExpiry) ? rawExpiry : `${rawExpiry}Z`;
+  const end = rawExpiry ? new Date(zonedExpiry).getTime() : Number.NaN;
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     if (Number.isNaN(end)) return undefined;
