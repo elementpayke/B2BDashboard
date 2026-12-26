@@ -9,8 +9,6 @@ export type AccountDetailSummaryLine = {
   v: string;
 };
 
-const BALANCE_RANGES = ["7 Days", "30 Days", "90 Days"] as const;
-type BalanceRange = (typeof BALANCE_RANGES)[number];
 
 const ACTION_ICON_PATHS: Record<"send" | "fund" | "convert" | "details" | "more", string[]> = {
   send: ["M21.5 2.5L11 13", "M21.5 2.5L15 21l-4-8-8-4 18.5-6.5z"],
@@ -103,8 +101,6 @@ export default function AccountDetailScreen({
   onCloseAccount,
   onViewAllTx,
 }: AccountDetailScreenProps) {
-  // Visual shell only — range selection does not invent a history series.
-  const [range, setRange] = useState<BalanceRange>("30 Days");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -276,33 +272,7 @@ export default function AccountDetailScreen({
           </div>
         </div>
 
-        <div
-          className="ep-acct-detail__ranges"
-          role="tablist"
-          aria-label="Balance history range"
-        >
-          {BALANCE_RANGES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="tab"
-              aria-selected={range === r}
-              data-active={range === r ? "true" : "false"}
-              className="ep-acct-detail__range"
-              onClick={() => setRange(r)}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
-
-        {/* Visual shell only — no invented chart series until a real balance source exists. */}
-        <div className="ep-acct-detail__chart" aria-hidden>
-          <div className="ep-acct-detail__chart-line" />
-        </div>
-        <div className="ep-acct-detail__chart-empty" role="status">
-          Balance history not yet available
-        </div>
+        {/* L-06: no balance history source yet, so show nothing rather than an empty chart. */}
       </section>
 
       {summaryLines.length ? (

@@ -6,7 +6,7 @@ const STELLAR_NETWORK_KEYS = new Set(["STELLAR", "STELLAR_PUBLIC", "STELLAR_TEST
  */
 export const STELLAR_STABLE_ALLOWLIST = ["USDT", "EURC"] as const;
 
-export const SHOW_STELLAR_LIQUIDITY_PANEL = true;
+export const SHOW_STELLAR_LIQUIDITY_PANEL = false;
 
 /**
  * Default-on for the SCF demo branch. Flip to false to keep the old waitlist
