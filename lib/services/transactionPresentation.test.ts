@@ -475,6 +475,27 @@ describe("fee disclosure on transaction rows", () => {
     expect(p.feeLabel).toBe("Fee not reported");
   });
 
+  it("leaves an incoming row's unknown fee blank rather than 'not reported' (M-01)", () => {
+    const p = presentTransaction(
+      transaction({ status: "completed", direction: "in", fee_amount: null }),
+    );
+    expect(p.feeLabel).toBeNull();
+  });
+
+  it("says a failed payout's fee was not charged (M-01)", () => {
+    const p = presentTransaction(
+      transaction({
+        status: "failed",
+        direction: "out",
+        currency: "USD",
+        fee_amount: "6.00",
+        fee_currency: "USD",
+        fee_status: "not_charged",
+      }),
+    );
+    expect(p.feeLabel).toBe("6.00 USD not charged");
+  });
+
   it("promises nothing while the transaction is still moving", () => {
     const p = presentTransaction(transaction({ status: "processing", fee_amount: null }));
     expect(p.feeLabel).toBeNull();

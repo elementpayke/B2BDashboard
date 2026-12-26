@@ -35,7 +35,6 @@ export type TransactionsScreenProps = {
   onCurrencyChange: (value: string) => void;
   dateRange: "all" | "7d" | "30d";
   onDateRangeChange: (value: "all" | "7d" | "30d") => void;
-  usesLatestFifty?: boolean;
 };
 
 function isFilterActive(tf: TxFilterChip): boolean {
@@ -61,12 +60,11 @@ export default function TransactionsScreen({
   onCurrencyChange,
   dateRange,
   onDateRangeChange,
-  usesLatestFifty = false,
 }: TransactionsScreenProps) {
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const filterSheetRef = React.useRef<HTMLDivElement>(null);
   const filterTriggerRef = React.useRef<HTMLButtonElement>(null);
-  const showPagination = !usesLatestFifty && (total > 0 || hasPrev);
+  const showPagination = total > 0 || hasPrev;
   const [sort, setSort] = React.useState<ActivitySort>(DEFAULT_ACTIVITY_SORT);
   // Client-side over the rows already filtered and loaded — the API has no
   // sort params, so a non-date sort orders this page, not the whole history.
@@ -187,13 +185,6 @@ export default function TransactionsScreen({
           );
         })}
       </div>
-
-      {usesLatestFifty ? (
-        <p className="ep-txn-scope-note" role="note">
-          Showing matches in the latest 50 transactions. Clear search, direction, currency,
-          and date filters to browse the full history.
-        </p>
-      ) : null}
 
       {filtersOpen ? (
         <div className="ep-txn-filter-overlay" onMouseDown={() => setFiltersOpen(false)}>
