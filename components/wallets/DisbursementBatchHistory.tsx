@@ -25,7 +25,8 @@ import StatusBadge from "@/components/ui/StatusBadge";
 
 type Props = {
   sourceAccounts: FinancialAccount[];
-  onDone: () => void;
+  /** Kept for callers; the screen has its own back navigation (L-04). */
+  onDone?: () => void;
 };
 
 function walletLabel(account: FinancialAccount): string {
@@ -45,7 +46,7 @@ function RailBadge({ rail }: { rail: PayoutRail }) {
   return <span className={`ep-rail-badge ep-rail-badge--${tone}`}>{railLabel(rail)}</span>;
 }
 
-function MixedRailHistory({ sourceAccounts, onDone }: Props) {
+function MixedRailHistory({ sourceAccounts }: Props) {
   const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id || "");
   const selectedAccount = useMemo(
     () => sourceAccounts.find((account) => account.id === sourceAccountId) || null,
@@ -146,7 +147,7 @@ function MixedRailHistory({ sourceAccounts, onDone }: Props) {
 
       {sourceAccounts.length > 1 ? (
         <label className="ep-field">
-          <span>Wallet</span>
+          <span>Account</span>
           <select value={sourceAccountId} onChange={(e) => setSourceAccountId(e.target.value)}>
             {sourceAccounts.map((account) => (
               <option key={account.id} value={account.id}>
@@ -315,9 +316,6 @@ function MixedRailHistory({ sourceAccounts, onDone }: Props) {
       )}
 
       <div className="ep-money-actions">
-        <button type="button" className="ep-btn-primary" onClick={onDone}>
-          Done
-        </button>
         <button
           type="button"
           className="ep-btn-secondary"
@@ -331,7 +329,7 @@ function MixedRailHistory({ sourceAccounts, onDone }: Props) {
   );
 }
 
-function StellarOnlyHistory({ sourceAccounts, onDone }: Props) {
+function StellarOnlyHistory({ sourceAccounts }: Props) {
   const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id || "");
   const selectedAccount = useMemo(
     () => sourceAccounts.find((account) => account.id === sourceAccountId) || null,
@@ -453,12 +451,12 @@ function StellarOnlyHistory({ sourceAccounts, onDone }: Props) {
   return (
     <div className="ep-money-flow ep-bulk-payout">
       <p className="ep-fund-chooser__intro">
-        Every bulk payout batch for this wallet, synced and reconciled against Stellar directly.
+        Every bulk payout batch from this account, with its latest status.
       </p>
 
       {sourceAccounts.length > 1 ? (
         <label className="ep-field">
-          <span>Wallet</span>
+          <span>Account</span>
           <select value={sourceAccountId} onChange={(e) => setSourceAccountId(e.target.value)}>
             {sourceAccounts.map((account) => (
               <option key={account.id} value={account.id}>
@@ -646,9 +644,6 @@ function StellarOnlyHistory({ sourceAccounts, onDone }: Props) {
       )}
 
       <div className="ep-money-actions">
-        <button type="button" className="ep-btn-primary" onClick={onDone}>
-          Done
-        </button>
         <button
           type="button"
           className="ep-btn-secondary"
