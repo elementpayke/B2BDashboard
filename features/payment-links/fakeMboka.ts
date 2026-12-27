@@ -18,7 +18,7 @@ export type FakeLinkOptions = {
   publicError?: string;
   /** Status the payer's payment reports. */
   paymentStatus?: "pending" | "paid" | "failed" | "expired";
-  paymentMethod?: "open_banking" | "interac" | "mpesa" | "momo" | "bank_transfer" | "crypto";
+  paymentMethod?: "open_banking" | "interac" | "mpesa" | "momo" | "bank_transfer" | "crypto" | "momo_collect";
   /** Why a failed payment failed (cancelled, declined, insufficient_funds, wrong_pin, timed_out). */
   failureReason?: string;
 };
@@ -125,6 +125,35 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
           ...opts.publicLink,
         });
       }
+      if (payments === "collect") {
+        if (paymentId === "networks") {
+          const nigeria = url.includes("country_code=NG");
+          return ok({
+            country_code: nigeria ? "NG" : "UG",
+            currency: nigeria ? "NGN" : "UGX",
+            networks: nigeria
+              ? [{ id: "net_opay", name: "OPay", min_amount: "500.00", max_amount: null }]
+              : [
+                  { id: "net_mtn", name: "MTN Mobile Money", min_amount: "500.00", max_amount: null },
+                  { id: "net_airtel", name: "Airtel Money", min_amount: "500.00", max_amount: null },
+                ],
+            needs_additional_id: nigeria ? "bvn" : null,
+          });
+        }
+        return ok(
+          {
+            quote_id: "plq_storycollect000000000000",
+            pay_currency: "UGX",
+            pay_amount: "1850000.00",
+            receive_amount: "500.00",
+            receive_currency: "USDT",
+            method: "momo_collect",
+            rate: "3700",
+            expires_at: new Date(Date.now() + 4 * 60_000).toISOString(),
+          },
+          201,
+        );
+      }
       if (payments === "quotes") {
         return ok(
           {
@@ -142,7 +171,7 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
       }
       if (method === "POST") {
         const m = String(body.method);
-        const next = m === "interac" ? "interac_email" : m === "mpesa" || m === "momo" ? "ussd" : m === "bank_transfer" ? "instructions" : "none";
+        const next = m === "interac" ? "interac_email" : m === "mpesa" || m === "momo" || m === "momo_collect" ? "ussd" : m === "bank_transfer" ? "instructions" : "none";
         return ok(
           { id: "plp_story000000000000000000", method: m, status: "pending", next, ...(m === "bank_transfer" ? { instructions: INSTRUCTIONS } : {}) },
           201,

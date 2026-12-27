@@ -125,6 +125,26 @@ export const PayWithCrypto: Story = pay({
   publicLink: { currency: "USDC", title: "Design sprint", description: null, amount: "500.00", methods: ["crypto", "bank_transfer"] },
 });
 
+/** A USDT link a payer in Uganda or Nigeria pays by mobile money: network and number, ID check, exact amount. */
+const USDT_AFRICA = {
+  currency: "USDT",
+  title: "Design sprint",
+  description: null,
+  amount: "500.00",
+  methods: ["bank_transfer", "momo_collect"],
+  pay_options: [
+    { country_code: null, currency: "USDT", methods: ["bank_transfer"] },
+    { country_code: "UG", currency: "UGX", methods: ["momo_collect"] },
+    { country_code: "NG", currency: "NGN", methods: ["momo_collect"] },
+    { country_code: "RW", currency: "RWF", methods: ["momo_collect"] },
+  ],
+};
+
+export const PayFromUgandaByMobileMoney: Story = pay({ publicLink: USDT_AFRICA }, { detectedCountry: "UG" });
+
+/** Nigeria also asks for a BVN on the ID step. */
+export const PayFromNigeriaByMobileMoney: Story = pay({ publicLink: USDT_AFRICA }, { detectedCountry: "NG" });
+
 export const WaitingForBank: Story = pay({ paymentStatus: "pending" }, { paymentId: PAYMENT_ID });
 
 export const WaitingForInterac: Story = pay(
