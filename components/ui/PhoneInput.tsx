@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { toE164 } from "@/lib/services/orders";
+import { localDigits, toE164 } from "@/lib/services/orders";
 import { nationalPart } from "@/lib/services/phone";
 
 export type PhoneInputProps = Omit<
@@ -59,7 +59,7 @@ export function PhoneInput({
           if (!raw.replace(/\D/g, "")) return onValueChange("");
           // Pasted / typed full numbers carry their own code; otherwise the
           // typed digits are the national part after the fixed prefix.
-          const full = /^\s*(\+|00)/.test(raw) ? raw : `+${dialCode}${raw.replace(/\D/g, "").replace(/^0+/, "")}`;
+          const full = /^\s*(\+|00)/.test(raw) ? raw : `+${dialCode}${localDigits(raw.replace(/\D/g, ""), dialCode)}`;
           onValueChange(toE164(full, dialCode));
         }}
         className="h-full min-w-0 flex-1 border-0 bg-transparent px-3.5 font-mono tabular-nums text-title desktop:text-lead text-foreground outline-none placeholder:text-placeholder disabled:cursor-not-allowed disabled:opacity-60"

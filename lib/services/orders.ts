@@ -302,6 +302,18 @@ export function formatQuoteFees(fees: Record<string, unknown> | null): string {
  * Returns the input unchanged when no dial code is known, so an unmapped
  * country surfaces the provider's error rather than a number we invented.
  */
+/**
+ * Calling codes whose mobile numbers keep their leading 0 after the country
+ * code (Côte d'Ivoire, Congo, Benin). Everywhere else a local leading 0 is
+ * only a trunk prefix and is dropped.
+ */
+const KEEPS_LEADING_ZERO = new Set(["225", "242", "229"]);
+
+/** The digits that follow the country code, from digits typed without one. */
+export function localDigits(digits: string, dialCode: string): string {
+  return KEEPS_LEADING_ZERO.has(dialCode) ? digits : digits.replace(/^0+/, "");
+}
+
 export function toE164(raw: string, dialCode?: string): string {
   const trimmed = raw.trim();
   if (!dialCode) return trimmed;
@@ -313,8 +325,9 @@ export function toE164(raw: string, dialCode?: string): string {
 
   if (digits.startsWith("00" + dialCode)) return `+${digits.slice(2)}`;
   if (digits.startsWith(dialCode)) return `+${digits}`;
-  // National format: a single trunk "0" is dropped before the country code.
-  return `+${dialCode}${digits.replace(/^0+/, "")}`;
+  // National format: a trunk "0" is dropped before the country code, except
+  // where the 0 is part of the number.
+  return `+${dialCode}${localDigits(digits, dialCode)}`;
 }
 
 export function buildSendQuotePayload(params: {
