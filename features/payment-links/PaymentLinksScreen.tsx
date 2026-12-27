@@ -50,7 +50,7 @@ export default function PaymentLinksScreen({
       {hasLinks ? (
         <div className="flex flex-col items-start gap-3 desktop:flex-row-reverse desktop:items-center desktop:justify-between">
           <Button onClick={() => setCreating(true)}>New link</Button>
-          <div role="group" aria-label="Filter links" className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+          <div role="group" aria-label="Filter links" className="flex max-w-full gap-1.5 overflow-x-auto pb-1">
             {LINK_FILTERS.map((f) => (
               <Button
                 key={f.value}
