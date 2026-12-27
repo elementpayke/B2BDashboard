@@ -61,8 +61,8 @@ export default function StablecoinAddress(p: StablecoinAddressProps) {
         </h1>
         <p className="text-lead leading-body text-muted-foreground desktop:text-title">
           {walletOffered
-            ? "Connect your Stellar wallet, or scan or copy the address."
-            : `Scan or copy from any wallet or exchange. Credits your ${p.intoLabel} after processing.`}
+            ? "Connect your Stellar wallet, or scan or copy the address. Send at least 5.00 USDC or USDT."
+            : `Scan or copy from any wallet or exchange. Send at least 5.00 ${p.assetCode}. Credits your ${p.intoLabel} after processing.`}
         </p>
       </div>
 
@@ -84,7 +84,7 @@ export default function StablecoinAddress(p: StablecoinAddressProps) {
           {stellar ? (
             <div className="grid gap-3 desktop:grid-cols-2">
               <Field label="Amount (optional)">
-                <Input mono inputMode="decimal" placeholder="0.00" value={wallet.amount} onChange={(e) => wallet.setAmount(e.target.value)} />
+                <Input mono inputMode="decimal" placeholder="5.00" value={wallet.amount} onChange={(e) => wallet.setAmount(e.target.value)} />
               </Field>
               <Field label="Reference memo (optional)" hint="For your own records. Not needed to arrive.">
                 <Input mono maxLength={28} placeholder="e.g. invoice-42" value={memo} onChange={(e) => setMemo(e.target.value)} />
