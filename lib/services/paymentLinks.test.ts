@@ -24,7 +24,10 @@ import {
   whatsappHref,
   collectDetailErrors,
   collectIdentityErrors,
+  isCollectLanding,
   methodsForAccount,
+  normalizeEstimate,
+  PayError,
   normalizeCollectNetworks,
 } from "./paymentLinks";
 
@@ -227,6 +230,75 @@ describe("publicPayApi", () => {
     await expect(publicPayApi.link("pl_abc")).rejects.toThrow("This link can't take payments right now.");
   });
 
+  const reply = (status: number, body: unknown) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
+  const caught = async (run: () => Promise<unknown>): Promise<PayError> => {
+    try {
+      await run();
+    } catch (error) {
+      return error as PayError;
+    }
+    throw new Error("expected a failure");
+  };
+
+  it("says which field a refusal is about, so the page can point at it", async () => {
+    vi.stubGlobal("fetch", reply(400, { status: "error", message: "That number is too short. Enter it like +256712345678.", data: { field: "phone" } }));
+    const error = await caught(() => publicPayApi.collectQuote("pl_abc", { method: "momo_collect", country_code: "UG", network_id: "n", phone: "+25677", payer: { name: "A B", email: "a@b.co" }, identity: { dob: "1991-03-14", id_type: "national_id", id_number: "1234", address: "Plot 4" } }));
+    expect(error).toBeInstanceOf(PayError);
+    expect(error.message).toBe("That number is too short. Enter it like +256712345678.");
+    expect(error.field).toBe("phone");
+    expect(error.status).toBe(400);
+  });
+
+  it("names no field when the backend names none", async () => {
+    vi.stubGlobal("fetch", reply(409, { status: "error", message: "This link can't take payments right now.", data: null }));
+    const error = await caught(() => publicPayApi.link("pl_abc"));
+    expect(error.field).toBeNull();
+    expect(error.status).toBe(409);
+  });
+
+  it("tells a payer who is offline to check their connection", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const error = await caught(() => publicPayApi.link("pl_abc"));
+    expect(error.message).toBe("We couldn’t reach Mboka. Check your connection and try again.");
+    expect(error.status).toBe(0);
+  });
+
+  it("tells a payer who was rate limited to wait, whatever the body says", async () => {
+    vi.stubGlobal("fetch", reply(429, { status: "error", message: "Rate limit exceeded: 5 per 1 minute", data: null }));
+    const error = await caught(() => publicPayApi.start("pl_abc", { method: "mpesa", payer: { name: "Ada", phone: "+254712345678" } }));
+    expect(error.message).toBe("Too many tries. Wait a minute, then try again.");
+    expect(error.status).toBe(429);
+  });
+
+  it("falls back to a plain message when the answer isn't the envelope", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 })));
+    const error = await caught(() => publicPayApi.link("pl_abc"));
+    expect(error.message).toBe("Something went wrong. Try again in a few minutes.");
+    expect(error.status).toBe(502);
+  });
+
+  it("asks for an estimate with exactly what the payer typed", async () => {
+    const fetchMock = reply(200, {
+      status: "success",
+      data: { pay_amount: "3250.00", pay_currency: "KES", receive_amount: "25.14", receive_currency: "USD", rate: "129.25", fee: "0.00", exact: false },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await publicPayApi.estimate("pl_abc", { method: "mpesa", pay_currency: "KES", country_code: "KE", amount: "3250.00", side: "pay" });
+    expect(out).toEqual({ payAmount: "3250.00", payCurrency: "KES", receiveAmount: "25.14", receiveCurrency: "USD", rate: "129.25", fee: "0.00", exact: false });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/pay/pl_abc/estimate");
+    expect(JSON.parse(init.body)).toEqual({ method: "mpesa", pay_currency: "KES", country_code: "KE", amount: "3250.00", side: "pay" });
+  });
+
+  it("reads an estimate and refuses one it can't trust", () => {
+    const raw = { pay_amount: "1850000.00", pay_currency: "UGX", receive_amount: "500.00", receive_currency: "USDT", rate: "3700", fee: null, exact: false };
+    expect(normalizeEstimate(raw)).toMatchObject({ payAmount: "1850000.00", fee: null, exact: false });
+    expect(normalizeEstimate({ ...raw, rate: null, fee: "0.00", exact: true })).toMatchObject({ rate: null, fee: "0.00", exact: true });
+    expect(normalizeEstimate({ ...raw, pay_amount: "lots" })).toBeNull();
+    expect(normalizeEstimate({ ...raw, receive_currency: "" })).toBeNull();
+    expect(normalizeEstimate(null)).toBeNull();
+  });
+
   it("encodes ids in the path", () => {
     expect(publicPayApi.checkoutHref("pl_a/b", "plp_c")).toBe("/api/pay/pl_a%2Fb/payments/plp_c/checkout");
   });
@@ -346,14 +418,27 @@ describe("payment links — creating and sharing", () => {
 });
 
 describe("payment links — mobile money from other African countries", () => {
-  it("offers the rail only for a USDT account on Polygon", () => {
+  it("offers the rail for any account once the business holds one it can settle into", () => {
     expect(methodsForAccount({ currency: "USDT", network: "Polygon" })).toEqual(["bank_transfer", "momo_collect", "bank_collect"]);
+    expect(methodsForAccount({ currency: "USDC", network: "Base" })).toEqual(["crypto", "bank_transfer", "momo_collect", "bank_collect"]);
+    expect(methodsForAccount({ currency: "USDC", network: "SOL" })).toEqual(["crypto", "bank_transfer", "momo_collect", "bank_collect"]);
+    expect(isCollectLanding({ currency: "USDC", network: "Solana" })).toBe(true);
+    expect(isCollectLanding({ currency: "USDT", network: "Base" })).toBe(false);
+    expect(isCollectLanding({ currency: "USDC", network: "Stellar" })).toBe(false);
+    // On its own a USD or a USDT·Base account has nowhere for the rail to settle.
+    expect(methodsForAccount({ currency: "USDT", network: "Base" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USDT" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USD" })).toEqual(["bank_transfer"]);
+    // With a ready USDC·Base account beside it, the same USD account can take it.
+    const usdc = { currency: "USDC", network: "Base", eligible: true };
+    expect(methodsForAccount({ currency: "USD" }, [usdc])).toEqual(["bank_transfer", "momo_collect", "bank_collect"]);
+    expect(methodsForAccount({ currency: "KES" }, [usdc])).toEqual(["momo", "mpesa", "bank_transfer", "momo_collect", "bank_collect"]);
+    expect(methodsForAccount({ currency: "USD" }, [{ ...usdc, eligible: false }])).toEqual(["bank_transfer"]);
+    // An account that can't take links at all gains nothing.
+    expect(methodsForAccount({ currency: "ZZZ" }, [usdc])).toEqual([]);
     expect(methodLabel("bank_collect")).toBe("Bank transfer");
     expect(methodCta("bank_collect")).toBe("Get bank details");
     expect(collectDetailErrors({ method: "bank_collect", network: "", name: "Amina Yusuf", email: "a@example.com", phone: "0772123456" })).toEqual({ network: "Choose your bank." });
-    expect(methodsForAccount({ currency: "USDT", network: "Base" })).toEqual(["bank_transfer"]);
-    expect(methodsForAccount({ currency: "USDT" })).toEqual(["bank_transfer"]);
-    expect(methodsForAccount({ currency: "USDC", network: "Polygon" })).toEqual(["crypto", "bank_transfer"]);
     expect(methodLabel("momo_collect")).toBe("Mobile money");
     expect(methodCta("momo_collect")).toBe("Send payment prompt");
     expect(needsEmail("momo_collect")).toBe(true);

@@ -33,6 +33,17 @@ describe("PhoneInput", () => {
     expect(input.value).toBe("671234567");
   });
 
+  it("reads a full number typed without the plus as the same number", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("Phone") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "237671234567" } });
+    expect(screen.getByTestId("value").textContent).toBe("+237671234567");
+    expect(input.value).toBe("671234567");
+    // Still typing: nothing is cut until the number is complete.
+    fireEvent.change(input, { target: { value: "23767123" } });
+    expect(screen.getByTestId("value").textContent).toBe("+23723767123");
+  });
+
   it("clears to empty", () => {
     render(<Harness initial="+237671234567" />);
     fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "" } });
