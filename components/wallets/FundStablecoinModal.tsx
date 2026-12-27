@@ -52,8 +52,15 @@ export default function FundStablecoinModal({
   const selected = visibleRails.find((r) => r.id === selectedId) ?? visibleRails[0] ?? null;
   const hasRail = Boolean(selected?.walletAddress);
 
+  const amountNumber = Number(amount);
+  const amountTooSmall =
+    Boolean(amount.trim()) &&
+    Number.isFinite(amountNumber) &&
+    amountNumber > 0 &&
+    amountNumber < 5;
+
   const continueFromAmount = () => {
-    if (!hasRail) return;
+    if (!hasRail || amountTooSmall) return;
     setStep("address");
   };
 
@@ -158,8 +165,13 @@ export default function FundStablecoinModal({
           </div>
           <p className="ep-fund-sc__hint">
             Amount is for your reference only. Send the matching asset on the selected network.
-            Small dust amounts may not credit.
+            Send at least 5.00 USDC or USDT. Smaller deposits are not credited.
           </p>
+          {amountTooSmall ? (
+            <p className="ep-fund-sc__hint" role="alert">
+              Minimum USDC or USDT deposit is 5.00.
+            </p>
+          ) : null}
         </div>
 
         <div className="ep-fund-sc__footer">
@@ -170,7 +182,7 @@ export default function FundStablecoinModal({
             type="button"
             className="ep-fund-sc__btn-primary"
             onClick={continueFromAmount}
-            disabled={!hasRail}
+            disabled={!hasRail || amountTooSmall}
           >
             Continue
           </button>
