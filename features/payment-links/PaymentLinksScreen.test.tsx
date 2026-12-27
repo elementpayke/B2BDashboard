@@ -212,8 +212,7 @@ describe("PaymentLinksScreen", () => {
     );
   });
 
-  it("offers mobile money from other African countries on a USDT Polygon account when the rail is on", async () => {
-    vi.stubEnv("NEXT_PUBLIC_PAYMENT_LINK_AFRICA_COLLECT", "true");
+  it("offers mobile money from other African countries on a USDT Polygon account", async () => {
     const USDT: LinkAccount = { entityId: "pcus_1", accountId: "acct_usdt", currency: "USDT", label: "USDT · Polygon", network: "Polygon" };
     api.list.mockResolvedValue([]);
     api.create.mockResolvedValue({ ...LINK, currency: "USDT", methods: ["bank_transfer", "momo_collect"] });
@@ -230,14 +229,13 @@ describe("PaymentLinksScreen", () => {
     expect(within(dialog).getByText("From 13 African countries")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
     await waitFor(() => expect(api.create.mock.calls[0]![1]).toMatchObject({ methods: ["bank_transfer", "momo_collect"] }));
-    vi.unstubAllEnvs();
   });
 
-  it("keeps that rail hidden when it is off", async () => {
-    const USDT: LinkAccount = { entityId: "pcus_1", accountId: "acct_usdt", currency: "USDT", label: "USDT · Polygon", network: "Polygon" };
+  it("doesn't offer that rail on a USDT account on another chain", async () => {
+    const USDT: LinkAccount = { entityId: "pcus_1", accountId: "acct_usdt", currency: "USDT", label: "USDT · Base", network: "Base" };
     api.list.mockResolvedValue([]);
     renderScreen([USDT]);
-    const dialog = await startCreate(/USDT · Polygon/);
+    const dialog = await startCreate(/USDT · Base/);
     fill(dialog, "Title", "Design sprint");
     fill(dialog, "Amount in USDT", "500");
     proceed();
