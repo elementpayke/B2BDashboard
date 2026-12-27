@@ -105,6 +105,35 @@ describe("payLinkProxy", () => {
     expect(JSON.parse(init.body)).toEqual({ method: "mpesa", payer: { name: "Amina", phone: "0712345678" } });
   });
 
+  it("forwards only the known collect fields and checks the country", async () => {
+    const { getCollectNetworks, quoteCollect } = await import("./payLinkProxy");
+    call.mockResolvedValue(json(200, { status: "success", data: {} }));
+    expect((await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=../x`), LINK)).status).toBe(400);
+    await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=ug`), LINK);
+    expect(call.mock.calls[0][0]).toBe(`/api/public/v1/payment-links/${LINK}/collect/networks?country_code=UG`);
+
+    const body = JSON.stringify({
+      country_code: "UG",
+      network_id: "net_mtn",
+      phone: "0772123456",
+      payer: { name: "Amina Yusuf", email: "amina@example.com", extra: "x" },
+      identity: { dob: "1991-03-14", id_type: "passport", id_number: "A1", address: "1 Main Street", additional_id_number: "", secret: "x" },
+      wallet_address: "0xattacker",
+    });
+    await quoteCollect(req(`/api/pay/${LINK}/collect/quotes`, { method: "POST", body, headers: { origin: "https://app.mboka.test" } }), LINK);
+    const [path, init] = call.mock.calls[1];
+    expect(path).toBe(`/api/public/v1/payment-links/${LINK}/collect/quotes`);
+    expect(JSON.parse(init.body)).toEqual({
+      country_code: "UG",
+      network_id: "net_mtn",
+      phone: "0772123456",
+      payer: { name: "Amina Yusuf", email: "amina@example.com" },
+      identity: { dob: "1991-03-14", id_type: "passport", id_number: "A1", address: "1 Main Street" },
+    });
+    const cross = await quoteCollect(req(`/api/pay/${LINK}/collect/quotes`, { method: "POST", body, headers: { origin: "https://evil.example" } }), LINK);
+    expect(cross.status).toBe(403);
+  });
+
   it("refuses cross-origin and non-JSON payment starts", async () => {
     const cross = await startPayment(
       req(`/api/pay/${LINK}/payments`, { method: "POST", body: "{}", headers: { origin: "https://evil.example" } }),
