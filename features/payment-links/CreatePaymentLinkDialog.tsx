@@ -214,7 +214,7 @@ function CreateFlow({
   const pickAccount = (next: LinkAccount) => {
     if (next.accountId !== accountId) {
       setAccountId(next.accountId);
-      setPay({ [next.currency]: methodsForAccount(next) });
+      setPay({ [next.currency]: methodsForAccount(next, accounts) });
     }
     setStep(2);
   };
@@ -241,7 +241,7 @@ function CreateFlow({
 
   const toggleMethod = (cur: string, method: string) => {
     setPay((prev) => {
-      const live = cur === currency && account ? methodsForAccount(account) : methodsForCurrency(cur);
+      const live = cur === currency && account ? methodsForAccount(account, accounts) : methodsForCurrency(cur);
       const on = prev[cur] ?? [];
       if (!on.includes(method)) return { ...prev, [cur]: live.filter((m) => m === method || on.includes(m)) };
       const rest = on.filter((m) => m !== method);
@@ -271,7 +271,7 @@ function CreateFlow({
         amount_mode: mode,
         kind,
         description: note.trim() || null,
-        methods: pay[currency] ?? methodsForAccount(account),
+        methods: pay[currency] ?? methodsForAccount(account, accounts),
         min_amount: mode === "open" ? minValue : null,
         max_amount: mode === "open" ? maxValue : null,
         expires_at: expiryIso(expiry),
@@ -343,7 +343,7 @@ function CreateFlow({
                 key={a.accountId}
                 leading={<AccountMark account={a} />}
                 title={a.label}
-                meta={ok ? names(methodsForAccount(a), a.currency) : (a.reason ?? "This account can’t take payment links yet")}
+                meta={ok ? names(methodsForAccount(a, accounts), a.currency) : (a.reason ?? "This account can’t take payment links yet")}
                 wrapMeta={!ok}
                 disabled={!ok}
                 hint={a.reason ?? undefined}
@@ -476,7 +476,7 @@ function CreateFlow({
           <SectionLabel>Pay in {currency}</SectionLabel>
           <p className="text-body-lg text-muted-foreground">Paid straight into your {account.label}. Turn off any you don’t want.</p>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {methodsForAccount(account).map((m) => {
+            {methodsForAccount(account, accounts).map((m) => {
               const on = own.includes(m);
               const last = on && own.length === 1;
               return (
