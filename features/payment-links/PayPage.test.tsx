@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PayOption, PublicLink, PublicPayment } from "@/lib/services/paymentLinks";
 import PayPage from "./PayPage";
 
-const api = vi.hoisted(() => ({ link: vi.fn(), start: vi.fn(), status: vi.fn(), quote: vi.fn() }));
+const api = vi.hoisted(() => ({ link: vi.fn(), start: vi.fn(), status: vi.fn(), quote: vi.fn(), collectNetworks: vi.fn(), collectQuote: vi.fn() }));
 vi.mock("@/lib/services/paymentLinks", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/services/paymentLinks")>();
   return { ...real, publicPayApi: { ...real.publicPayApi, ...api } };
@@ -355,5 +355,133 @@ describe("PayPage — after the payer starts", () => {
     renderPage({ paymentId: PAY_ID });
     expect(await screen.findByText("Payment didn’t go through")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("PayPage — mobile money from another African country", () => {
+  const USDT_LINK: PublicLink = {
+    ...EUR_LINK,
+    title: "Design sprint",
+    description: null,
+    amount: "500.00",
+    currency: "USDT",
+    methods: ["bank_transfer", "momo_collect"],
+    payOptions: [opt(null, "USDT", ["bank_transfer"]), opt("UG", "UGX", ["momo_collect"]), opt("NG", "NGN", ["momo_collect"])],
+  };
+  const UG_QUOTE = {
+    quote_id: "plq_cccccccccccccccccccccccc",
+    pay_amount: "1850000.00",
+    pay_currency: "UGX",
+    receive_amount: "500.00",
+    receive_currency: "USDT",
+    rate: "3700",
+    expires_at: new Date(Date.now() + 4 * 60_000).toISOString(),
+  };
+  const networks = (needsAdditionalId: string | null = null) => ({
+    currency: needsAdditionalId ? "NGN" : "UGX",
+    networks: [
+      { id: "net_mtn", name: "MTN Mobile Money", minAmount: null, maxAmount: null },
+      { id: "net_airtel", name: "Airtel Money", minAmount: null, maxAmount: null },
+    ],
+    needsAdditionalId,
+  });
+
+  async function fillDetails() {
+    fireEvent.click(await screen.findByRole("button", { name: /Mobile money network/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /MTN Mobile Money/ }));
+    type("Mobile money number", "0772 123 456");
+    type("Your name", "Amina Yusuf");
+    type("Email for your receipt", "amina@example.com");
+  }
+
+  function fillIdentity() {
+    type("Date of birth", "1991-03-14");
+    type("ID number", "CM91081234");
+    type("Home address", "Plot 4 Kampala Road, Kampala");
+  }
+
+  it("takes network and number, then an ID check, then shows the exact amount before the prompt", async () => {
+    api.link.mockResolvedValue(USDT_LINK);
+    api.collectNetworks.mockResolvedValue(networks());
+    api.collectQuote.mockResolvedValue(UG_QUOTE);
+    api.start.mockResolvedValue(payment({ method: "momo_collect", next: "ussd" }));
+    api.status.mockResolvedValue(payment({ method: "momo_collect", next: "ussd" }));
+    renderPage({ detectedCountry: "UG" });
+
+    const summary = await screen.findByRole("region", { name: "Payment summary" });
+    expect(within(summary).getByText("Uganda")).toBeInTheDocument();
+    expect(within(summary).getByText(/exact amount in UGX before you pay/)).toBeInTheDocument();
+    expect(api.collectNetworks).toHaveBeenCalledWith(LINK_ID, "UG");
+    expect(api.quote).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Choose your mobile money network.")).toBeInTheDocument();
+    expect(screen.getByText("Enter your first and last name.")).toBeInTheDocument();
+    await fillDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "Confirm who’s paying" })).toBeInTheDocument();
+    expect(screen.getByText(/for this payment only and don’t keep them/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+    expect(await screen.findByText("Enter your date of birth.")).toBeInTheDocument();
+    expect(api.collectQuote).not.toHaveBeenCalled();
+    fillIdentity();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+
+    await waitFor(() =>
+      expect(api.collectQuote).toHaveBeenCalledWith(LINK_ID, {
+        country_code: "UG",
+        network_id: "net_mtn",
+        phone: "0772 123 456",
+        payer: { name: "Amina Yusuf", email: "amina@example.com" },
+        identity: { dob: "1991-03-14", id_type: "national_id", id_number: "CM91081234", address: "Plot 4 Kampala Road, Kampala" },
+      }),
+    );
+    expect(await within(summary).findByText("1,850,000.00")).toBeInTheDocument();
+    expect(within(summary).getByText(/receives/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send payment prompt · 1,850,000.00 UGX" }));
+    await waitFor(() =>
+      expect(api.start).toHaveBeenCalledWith(LINK_ID, {
+        method: "momo_collect",
+        quote_id: UG_QUOTE.quote_id,
+        payer: { name: "Amina Yusuf", email: "amina@example.com", phone: "0772 123 456" },
+      }),
+    );
+    expect(await screen.findByText("Check your phone")).toBeInTheDocument();
+  });
+
+  it("asks Nigerian payers for their BVN", async () => {
+    api.link.mockResolvedValue(USDT_LINK);
+    api.collectNetworks.mockResolvedValue(networks("bvn"));
+    renderPage({ detectedCountry: "NG" });
+    await fillDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText("BVN")).toBeInTheDocument();
+    fillIdentity();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+    expect(await screen.findByText("Enter your BVN.")).toBeInTheDocument();
+    expect(api.collectQuote).not.toHaveBeenCalled();
+  });
+
+  it("says so when no network is available and offers no way to continue", async () => {
+    api.link.mockResolvedValue(USDT_LINK);
+    api.collectNetworks.mockResolvedValue({ currency: "UGX", networks: [], needsAdditionalId: null });
+    renderPage({ detectedCountry: "UG" });
+    expect(await screen.findByText("Mobile money isn’t available from Uganda right now")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("shows the backend's message when the ID check is refused, and keeps what was typed", async () => {
+    api.link.mockResolvedValue(USDT_LINK);
+    api.collectNetworks.mockResolvedValue(networks());
+    api.collectQuote.mockRejectedValue(new Error("Check your ID number and try again."));
+    renderPage({ detectedCountry: "UG" });
+    await fillDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Confirm who’s paying" });
+    fillIdentity();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+    expect(await screen.findByText("Check your ID number and try again.")).toBeInTheDocument();
+    expect(screen.getByLabelText("ID number")).toHaveValue("CM91081234");
   });
 });
