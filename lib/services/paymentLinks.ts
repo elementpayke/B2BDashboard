@@ -13,6 +13,8 @@ export type PaymentLink = MbokaSchema<"PaymentLinkOut"> & {
   max_amount?: string | null;
   expires_at?: string | null;
   allow_cross_currency?: boolean;
+  /** Other pay currencies, each with the methods the merchant left on. */
+  pay_methods?: Record<string, string[]>;
 };
 export type PaymentLinkDetail = MbokaSchema<"PaymentLinkDetailOut">;
 export type PaymentLinkPayment = MbokaSchema<"PaymentLinkPaymentOut">;
@@ -28,6 +30,7 @@ export type PaymentLinkCreate = {
   max_amount?: string | null;
   expires_at?: string | null;
   allow_cross_currency?: boolean;
+  pay_methods?: Record<string, string[]>;
 };
 export type LinkStatus = PaymentLink["status"] | "expired";
 export type PaymentPhase = PaymentLinkPayment["status"];
@@ -212,14 +215,139 @@ export function linkFormErrors(input: {
   return errors;
 }
 
-export function methodLabel(method: string): string {
+const STABLECOINS = new Set(["USDC", "USC", "USDT"]);
+const code = (currency: string | null | undefined) => String(currency || "").trim().toUpperCase();
+
+/** A "bank transfer" into a stablecoin account is a transfer from the payer's own wallet. */
+export function isWalletTransfer(method: string, currency?: string | null): boolean {
+  return method === "bank_transfer" && STABLECOINS.has(code(currency));
+}
+
+export function methodLabel(method: string, currency?: string | null): string {
+  if (isWalletTransfer(method, currency)) return "Wallet transfer";
   if (method === "open_banking") return "Pay by bank";
   if (method === "interac") return "Interac e-Transfer";
   if (method === "bank_transfer") return "Bank transfer";
   if (method === "momo") return "Mobile money";
   if (method === "mpesa") return "M-Pesa";
-  if (method === "crypto") return "Pay with USDC";
+  if (method === "crypto") return "Crypto checkout";
   return "Bank payment";
+}
+
+/** What the payer does, in one line under the method name. */
+export function methodPayerHint(method: string, currency?: string | null): string {
+  if (isWalletTransfer(method, currency)) return "Send from your own wallet";
+  if (method === "open_banking") return "Approve it in your banking app";
+  if (method === "interac") return "Approve a request in your bank";
+  if (method === "momo" || method === "mpesa") return "Approve a prompt on your phone";
+  if (method === "crypto") return "Pay with USDC on a secure checkout";
+  return "Send from your bank with our details";
+}
+
+/** What the customer does, as the merchant reads it when choosing methods. */
+export function methodMerchantHint(method: string, currency?: string | null): string {
+  if (isWalletTransfer(method, currency)) return "Customer sends to your wallet address";
+  if (method === "open_banking") return "Customer approves it in their banking app";
+  if (method === "interac") return "Customer approves a request from their bank";
+  if (method === "momo" || method === "mpesa") return "Customer approves a prompt on their phone";
+  if (method === "crypto") return "Customer pays on a secure checkout";
+  return "Customer sends to your account details";
+}
+
+/** The pay button says what happens next. */
+export function methodCta(method: string, currency?: string | null): string {
+  if (isWalletTransfer(method, currency)) return "Get wallet address";
+  if (method === "open_banking") return "Continue to your bank";
+  if (method === "interac") return "Send Interac request";
+  if (method === "mpesa") return "Send M-Pesa prompt";
+  if (method === "momo") return "Send payment prompt";
+  if (method === "crypto") return "Continue to checkout";
+  return "Get bank details";
+}
+
+export const needsPhone = (method: string) => method === "momo" || method === "mpesa";
+
+/** Phone rails and wallet transfers never use the payer's email (mirrors the backend). */
+export function needsEmail(method: string, currency?: string | null): boolean {
+  return !needsPhone(method) && !isWalletTransfer(method, currency);
+}
+
+// --- where a payer pays from ---------------------------------------------------
+
+const CURRENCY_COUNTRIES: Record<string, readonly string[]> = {
+  CAD: ["CA"],
+  GBP: ["GB"],
+  USD: ["US"],
+  KES: ["KE"],
+  TZS: ["TZ"],
+  NGN: ["NG"],
+  GHS: ["GH"],
+  AED: ["AE"],
+  MXN: ["MX"],
+};
+
+export function countriesForCurrency(currency: string | null | undefined): readonly string[] {
+  const c = code(currency);
+  return c === "EUR" ? EUR_BANK_COUNTRIES : (CURRENCY_COUNTRIES[c] ?? []);
+}
+
+/** A country a payer can pay from, with its currency and the methods on this link. */
+export type PayOption = { countryCode: string | null; currency: string; methods: string[] };
+
+export const payOptionKey = (option: PayOption) => `${option.countryCode ?? "any"}:${option.currency}`;
+
+/** Flag for a payer country (same source as account flags); null for "any country". */
+export function countryFlagUrl(countryCode: string | null | undefined): string | null {
+  const cc = String(countryCode || "").trim().toLowerCase();
+  return /^[a-z]{2}$/.test(cc) ? `https://flagcdn.com/w40/${cc}.png` : null;
+}
+
+/**
+ * The option a payer starts on: their own country when the link takes it,
+ * the only choice when there is one currency, otherwise none (they pick first).
+ */
+export function startPayOption(options: PayOption[], detectedCountry: string | null | undefined): PayOption | null {
+  if (options.length === 0) return null;
+  const detected = String(detectedCountry || "").trim().toUpperCase();
+  const match = detected ? options.find((o) => o.countryCode === detected) : undefined;
+  if (match) return match;
+  return new Set(options.map((o) => o.currency)).size === 1 ? options[0]! : null;
+}
+
+// --- failure copy ---------------------------------------------------------------
+
+export type FailureReason = "cancelled" | "declined" | "insufficient_funds" | "wrong_pin" | "timed_out";
+const FAILURE_REASONS = new Set<string>(["cancelled", "declined", "insufficient_funds", "wrong_pin", "timed_out"]);
+
+/** Says what happened and that nothing was charged, with one way forward. */
+export function failureView(
+  method: string,
+  reason: FailureReason | null,
+  currency?: string | null,
+): { title: string; text: string; cta: string } {
+  const phone = needsPhone(method);
+  const wallet = method === "mpesa" ? "M-Pesa" : "mobile money";
+  if (reason === "cancelled") {
+    if (phone) return { title: "You cancelled the prompt", text: `Nothing was taken from your ${wallet}.`, cta: "Send the prompt again" };
+    if (method === "interac") return { title: "The request was cancelled", text: "Nothing was taken from your account.", cta: "Send a new request" };
+    return { title: method === "crypto" ? "You left the checkout" : "You cancelled at your bank", text: "Nothing was taken from your account.", cta: "Try again" };
+  }
+  if (reason === "wrong_pin") {
+    return { title: "The PIN wasn’t accepted", text: `Send the prompt again and re-enter your ${wallet} PIN. You haven’t been charged.`, cta: "Send the prompt again" };
+  }
+  if (reason === "insufficient_funds") {
+    return { title: phone ? `Not enough ${wallet} balance` : "Not enough balance", text: "Top up and try again, or pay another way. You haven’t been charged.", cta: "Try again" };
+  }
+  if (reason === "timed_out") {
+    return { title: phone ? "The prompt ran out of time" : "The payment ran out of time", text: "Nothing was taken. Start again to get a new one.", cta: phone ? "Send the prompt again" : "Start again" };
+  }
+  if (reason === "declined") {
+    if (method === "interac") return { title: "The request was declined", text: "The Interac request was declined in your bank. You haven’t been charged.", cta: "Send a new request" };
+    if (phone) return { title: "The payment was declined", text: `Your ${wallet} provider declined it. You haven’t been charged.`, cta: "Send the prompt again" };
+    return { title: "Your bank declined the payment", text: "Check with your bank, or pay another way. You haven’t been charged.", cta: "Try again" };
+  }
+  void currency;
+  return { title: "Payment didn’t go through", text: "It was declined or cancelled. You haven’t been charged.", cta: "Try again" };
 }
 
 export function linkStatusView(status: string): { label: string; tone: Tone } {
@@ -244,6 +372,67 @@ export function payerErrors(input: { name: string; email: string }): { name?: st
   if (!EMAIL_RE.test(input.email.trim())) errors.email = "Enter a valid email address.";
   return errors;
 }
+
+/** Only the fields the chosen method needs: phone for mobile money, email everywhere it is used. */
+export function payerFormErrors(input: {
+  method: string;
+  currency?: string | null;
+  name: string;
+  email: string;
+  phone: string;
+}): { name?: string; email?: string; phone?: string } {
+  const errors: { name?: string; email?: string; phone?: string } = {};
+  if (!input.name.trim()) errors.name = "Enter your name.";
+  if (needsEmail(input.method, input.currency) && !EMAIL_RE.test(input.email.trim())) {
+    errors.email = "Enter a valid email address.";
+  }
+  if (needsPhone(input.method) && input.phone.replace(/\D/g, "").length < 9) {
+    errors.phone = "Enter the phone number that will pay.";
+  }
+  return errors;
+}
+
+// --- merchant create flow ---------------------------------------------------------
+
+export const EXPIRY_CHOICES = [
+  { value: "never", label: "Never", hours: 0 },
+  { value: "24h", label: "In 24 hours", hours: 24 },
+  { value: "7d", label: "In 7 days", hours: 24 * 7 },
+  { value: "30d", label: "In 30 days", hours: 24 * 30 },
+] as const;
+export type ExpiryChoice = (typeof EXPIRY_CHOICES)[number]["value"];
+
+export function expiryIso(choice: ExpiryChoice, now: Date = new Date()): string | null {
+  const hours = EXPIRY_CHOICES.find((c) => c.value === choice)?.hours ?? 0;
+  return hours ? new Date(now.getTime() + hours * 3_600_000).toISOString() : null;
+}
+
+/** "Kenya" for KES, "Europe" for EUR, "Any country" for stablecoins. */
+export function payFromLabel(currency: string, countryName: (code: string) => string | null | undefined): string {
+  const countries = countriesForCurrency(currency);
+  if (countries.length === 0) return "Any country";
+  if (countries.length > 1) return "Europe";
+  return countryName(countries[0]!) ?? countries[0]!;
+}
+
+/** Chat text for sharing: what it is for and the link, never account details. */
+export function shareText(link: { title: string; url: string }): string {
+  return `${link.title}: ${link.url}`;
+}
+
+export const whatsappHref = (link: { title: string; url: string }) =>
+  `https://wa.me/?text=${encodeURIComponent(shareText(link))}`;
+
+export type LinkFilter = "all" | "active" | "paid" | "paused" | "expired";
+export const LINK_FILTERS: { value: LinkFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "paid", label: "Paid" },
+  { value: "paused", label: "Paused" },
+  { value: "expired", label: "Expired" },
+];
+
+export const isOpenAmount = (link: { amount_mode?: string | null }) => link.amount_mode === "open";
 
 function present<T>(data: T | null | undefined): T {
   if (data == null) throw new Error("Couldn’t load payment links. Try again.");
@@ -298,6 +487,8 @@ export type PublicLink = {
   expiresAt: string | null;
   allowCrossCurrency: boolean;
   payCurrencies: string[];
+  /** One row per payer country. Built from methods and currencies when the backend sends none. */
+  payOptions: PayOption[];
 };
 
 export type PublicInstructions = {
@@ -313,6 +504,8 @@ export type PublicPayment = {
   status: PaymentPhase;
   next: "checkout" | "interac_email" | "instructions" | "ussd" | "none";
   instructions: PublicInstructions | null;
+  /** Why a failed payment failed, when the rail said. */
+  failureReason: FailureReason | null;
 };
 
 const str = (value: unknown): string | null =>
@@ -328,13 +521,17 @@ export function normalizePublicLink(raw: unknown): PublicLink | null {
   const status = str(r.status);
   if (!id || !title || !amount || !currency || !status || !LINK_STATUSES.has(status)) return null;
   const methods = Array.isArray(r.methods) ? r.methods.filter((m): m is string => typeof m === "string" && KNOWN_METHODS.has(m)) : [];
+  const payCurrencies = Array.isArray(r.pay_currencies)
+    ? r.pay_currencies.filter((c): c is string => typeof c === "string")
+    : [];
+  const linkCurrency = currency.toUpperCase();
   return {
     id,
     businessName: str(r.business_name) ?? "Mboka business",
     title,
     description: str(r.description),
     amount,
-    currency: currency.toUpperCase(),
+    currency: linkCurrency,
     status: status as LinkStatus,
     methods,
     amountMode: r.amount_mode === "open" ? "open" : "fixed",
@@ -342,10 +539,37 @@ export function normalizePublicLink(raw: unknown): PublicLink | null {
     maxAmount: str(r.max_amount),
     expiresAt: str(r.expires_at),
     allowCrossCurrency: r.allow_cross_currency === true,
-    payCurrencies: Array.isArray(r.pay_currencies)
-      ? r.pay_currencies.filter((c): c is string => typeof c === "string")
-      : [],
+    payCurrencies,
+    payOptions: normalizePayOptions(r.pay_options) ?? fallbackPayOptions(linkCurrency, methods, payCurrencies),
   };
+}
+
+function normalizePayOptions(raw: unknown): PayOption[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: PayOption[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const optionCurrency = str(o.currency)?.toUpperCase();
+    const country = str(o.country_code)?.toUpperCase() ?? null;
+    const optionMethods = Array.isArray(o.methods)
+      ? o.methods.filter((m): m is string => typeof m === "string" && KNOWN_METHODS.has(m))
+      : [];
+    if (!optionCurrency || optionMethods.length === 0) continue;
+    if (country !== null && !/^[A-Z]{2}$/.test(country)) continue;
+    out.push({ countryCode: country, currency: optionCurrency, methods: optionMethods });
+  }
+  return out;
+}
+
+/** Same shape as the backend's pay_options, for a backend that doesn't send them yet. */
+function fallbackPayOptions(currency: string, methods: string[], payCurrencies: string[]): PayOption[] {
+  const rows: [string, string[]][] = [[currency, methods], ...payCurrencies.map((c): [string, string[]] => [c.toUpperCase(), methodsForCurrency(c)])];
+  return rows.flatMap(([c, ms]) => {
+    if (ms.length === 0) return [];
+    const countries = countriesForCurrency(c);
+    return (countries.length ? countries : [null]).map((countryCode) => ({ countryCode, currency: c, methods: ms }));
+  });
 }
 
 export function normalizePublicPayment(raw: unknown): PublicPayment | null {
@@ -371,7 +595,15 @@ export function normalizePublicPayment(raw: unknown): PublicPayment | null {
           fields,
         }
       : null;
-  return { id, method, status: status as PaymentPhase, next: next as PublicPayment["next"], instructions };
+  const reason = str(r.failure_reason);
+  return {
+    id,
+    method,
+    status: status as PaymentPhase,
+    next: next as PublicPayment["next"],
+    instructions,
+    failureReason: status === "failed" && reason && FAILURE_REASONS.has(reason) ? (reason as FailureReason) : null,
+  };
 }
 
 const payBase = (linkId: string) => `/api/pay/${encodeURIComponent(linkId)}`;
@@ -408,7 +640,7 @@ export const publicPayApi = {
     linkId: string,
     body: {
       method: string;
-      payer: { name: string; email: string; phone?: string; channel?: string };
+      payer: { name: string; email?: string; phone?: string; channel?: string };
       country_code?: string;
       amount?: string;
       quote_id?: string;

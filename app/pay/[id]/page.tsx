@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import PayPage from "@/features/payment-links/PayPage";
 import { callMboka } from "@/lib/server/mbokaCall";
 
@@ -43,7 +44,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+/** The payer's country as the host's edge reports it; only ever a hint for the first choice. */
+function countryFrom(h: Headers): string | null {
+  const raw = (h.get("x-vercel-ip-country") || h.get("cf-ipcountry") || "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(raw) && raw !== "XX" ? raw : null;
+}
+
 export default async function Page({ params, searchParams }: PageProps) {
-  const [{ id }, query] = await Promise.all([params, searchParams]);
-  return <PayPage linkId={id} paymentId={one(query.payment)} bankUnavailable={one(query.bank) === "unavailable"} />;
+  const [{ id }, query, requestHeaders] = await Promise.all([params, searchParams, headers()]);
+  return (
+    <PayPage
+      linkId={id}
+      paymentId={one(query.payment)}
+      bankUnavailable={one(query.bank) === "unavailable"}
+      detectedCountry={countryFrom(requestHeaders)}
+    />
+  );
 }

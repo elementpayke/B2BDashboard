@@ -18,8 +18,28 @@ export type FakeLinkOptions = {
   publicError?: string;
   /** Status the payer's payment reports. */
   paymentStatus?: "pending" | "paid" | "failed" | "expired";
-  paymentMethod?: "open_banking" | "interac";
+  paymentMethod?: "open_banking" | "interac" | "mpesa" | "momo" | "bank_transfer" | "crypto";
+  /** Why a failed payment failed (cancelled, declined, insufficient_funds, wrong_pin, timed_out). */
+  failureReason?: string;
 };
+
+const INSTRUCTIONS = {
+  reference: "MBK7QK2X9P4A",
+  amount: "140.00",
+  currency: "CAD",
+  fields: [
+    { label: "Amount", value: "140.00 CAD" },
+    { label: "Reference", value: "MBK7QK2X9P4A" },
+    { label: "Account name", value: "Kilimo Exports Ltd" },
+    { label: "Institution number", value: "004" },
+    { label: "Transit number", value: "10202" },
+    { label: "Account number", value: "5216843" },
+  ],
+};
+
+const CURRENCY_BY_ACCOUNT: [string, string][] = [
+  ["cad", "CAD"], ["gbp", "GBP"], ["kes", "KES"], ["usdc", "USDC"], ["usd", "USD"],
+];
 
 const ok = (data: unknown, status = 200) =>
   new Response(JSON.stringify({ status: "success", message: "ok", data }), { status, headers: { "Content-Type": "application/json" } });
@@ -105,15 +125,38 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
           ...opts.publicLink,
         });
       }
+      if (payments === "quotes") {
+        return ok(
+          {
+            quote_id: "plq_story000000000000000000",
+            pay_currency: body.pay_currency,
+            pay_amount: "13420.40",
+            receive_amount: "140.00",
+            receive_currency: "CAD",
+            method: body.method,
+            rate: "95.86",
+            expires_at: new Date(Date.now() + 4 * 60_000).toISOString(),
+          },
+          201,
+        );
+      }
       if (method === "POST") {
         const m = String(body.method);
-        return ok({ id: "plp_story000000000000000000", method: m, status: "pending", next: m === "interac" ? "interac_email" : "none" }, 201);
+        const next = m === "interac" ? "interac_email" : m === "mpesa" || m === "momo" ? "ussd" : m === "bank_transfer" ? "instructions" : "none";
+        return ok(
+          { id: "plp_story000000000000000000", method: m, status: "pending", next, ...(m === "bank_transfer" ? { instructions: INSTRUCTIONS } : {}) },
+          201,
+        );
       }
+      const paymentMethod = opts.paymentMethod ?? "open_banking";
+      const status = opts.paymentStatus ?? "pending";
       return ok({
         id: paymentId,
-        method: opts.paymentMethod ?? "open_banking",
-        status: opts.paymentStatus ?? "pending",
+        method: paymentMethod,
+        status,
         next: "none",
+        ...(paymentMethod === "bank_transfer" && status === "pending" ? { instructions: INSTRUCTIONS } : {}),
+        ...(status === "failed" && opts.failureReason ? { failure_reason: opts.failureReason } : {}),
       });
     }
 
@@ -124,13 +167,20 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
     if (!m[1]) {
       if (method === "POST") {
         const id = `pl_story${Math.random().toString(36).slice(2, 18).padEnd(16, "0")}`;
-        const currency = String(body.account_id).includes("cad") ? "CAD" : String(body.account_id).includes("gbp") ? "GBP" : "EUR";
+        const account = String(body.account_id);
+        const currency = CURRENCY_BY_ACCOUNT.find(([key]) => account.includes(key))?.[1] ?? "EUR";
         const link = {
           id,
           url: `${BASE}${id}`,
           title: body.title,
           description: body.description ?? null,
-          amount: body.amount,
+          amount: body.amount ?? "0.00",
+          amount_mode: body.amount_mode ?? "fixed",
+          min_amount: body.min_amount ?? null,
+          max_amount: body.max_amount ?? null,
+          expires_at: body.expires_at ?? null,
+          allow_cross_currency: body.allow_cross_currency === true,
+          pay_methods: body.pay_methods ?? {},
           currency,
           kind: body.kind,
           status: "active",

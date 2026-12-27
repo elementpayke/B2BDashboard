@@ -16403,3 +16403,50 @@ button.ep-card-face:focus-visible {
   font-size: 20px;
   padding: 4px 48px 12px 24px;
 }
+
+/* ── Public pay page backdrop ───────────────────────────────────
+   A soft indigo wash on bone so the page reads as Mboka before the payer
+   reads a word. Phones get one glow at the top; from the desktop breakpoint
+   the form sits in a panel on a wider wash with two faint Chamfer marks.
+   Brand tokens only, so it follows light and dark. */
+[data-slot="pay-page"] {
+  overflow: hidden;
+  background:
+    radial-gradient(130% 46% at 50% -12%, color-mix(in srgb, var(--indigo) 13%, transparent), transparent 72%),
+    var(--bg);
+}
+
+@media (min-width: 900px) {
+  [data-slot="pay-page"] {
+    background:
+      radial-gradient(46% 62% at 0% 0%, color-mix(in srgb, var(--indigo) 20%, transparent), transparent 70%),
+      radial-gradient(42% 58% at 100% 100%, color-mix(in srgb, var(--indigo) 16%, transparent), transparent 70%),
+      var(--bg);
+  }
+
+  [data-slot="pay-page"]::before,
+  [data-slot="pay-page"]::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    background: var(--indigo);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M24 18H35V35H18V24Z' fill-opacity='.45'/%3E%3Cpath d='M9 9H26V20L20 26H9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M24 18H35V35H18V24Z' fill-opacity='.45'/%3E%3Cpath d='M9 9H26V20L20 26H9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  [data-slot="pay-page"]::before {
+    width: 560px;
+    height: 560px;
+    right: -150px;
+    bottom: -170px;
+    opacity: 0.07;
+  }
+
+  [data-slot="pay-page"]::after {
+    width: 300px;
+    height: 300px;
+    left: -90px;
+    top: -90px;
+    opacity: 0.05;
+  }
+}
