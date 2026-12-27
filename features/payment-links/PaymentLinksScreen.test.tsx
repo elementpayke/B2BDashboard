@@ -223,10 +223,11 @@ describe("PaymentLinksScreen", () => {
     proceed();
     dialog = await screen.findByRole("dialog", { name: "How can customers pay?" });
     expect(within(dialog).getByRole("switch", { name: /Mobile money/ })).toHaveAttribute("aria-checked", "true");
-    expect(within(dialog).getByText("Customers in 13 African countries pay in their own currency")).toBeInTheDocument();
+    expect(within(dialog).getByText("Customers in 15 African countries pay in their own currency")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("switch", { name: /pay from their bank/ }));
     proceed();
     dialog = await screen.findByRole("dialog", { name: "Check your link" });
-    expect(within(dialog).getByText("From 13 African countries")).toBeInTheDocument();
+    expect(within(dialog).getByText("From 15 African countries")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
     await waitFor(() => expect(api.create.mock.calls[0]![1]).toMatchObject({ methods: ["bank_transfer", "momo_collect"] }));
   });

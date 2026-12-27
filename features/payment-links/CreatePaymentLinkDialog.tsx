@@ -590,8 +590,8 @@ function CreateFlow({
           })}
           {(pay[currency] ?? []).some(isCollect) ? (
             <DetailRow label={`From ${COLLECT_COUNTRIES.length} African countries`}>
-              Mobile money
-              {edit(3, "mobile money")}
+              {names((pay[currency] ?? []).filter(isCollect), currency)}
+              {edit(3, "ways to pay from other African countries")}
             </DetailRow>
           ) : null}
         </dl>
