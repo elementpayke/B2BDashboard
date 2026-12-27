@@ -75,7 +75,7 @@ export function useStartPayment(linkId: string) {
   return useMutation({
     mutationFn: (body: {
       method: string;
-      payer: { name: string; email: string; phone?: string; channel?: string };
+      payer: { name: string; email?: string; phone?: string; channel?: string };
       country_code?: string;
       amount?: string;
       quote_id?: string;

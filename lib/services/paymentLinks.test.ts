@@ -1,18 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EUR_BANK_COUNTRIES,
+  expiryIso,
+  failureView,
   linkAccountChoices,
   linkAccounts,
   linkFormErrors,
   linkLimits,
   linkStatusView,
+  methodCta,
   methodLabel,
+  needsEmail,
   normalizeAmountInput,
   normalizePublicLink,
   normalizePublicPayment,
+  payFromLabel,
   payerErrors,
+  payerFormErrors,
   paymentStatusView,
   publicPayApi,
+  shareText,
+  startPayOption,
+  whatsappHref,
 } from "./paymentLinks";
 
 describe("payment links — accounts and limits", () => {
@@ -96,7 +105,8 @@ describe("payment links — labels", () => {
     expect(methodLabel("bank_transfer")).toBe("Bank transfer");
     expect(methodLabel("momo")).toBe("Mobile money");
     expect(methodLabel("mpesa")).toBe("M-Pesa");
-    expect(methodLabel("crypto")).toBe("Pay with USDC");
+    expect(methodLabel("crypto")).toBe("Crypto checkout");
+    expect(methodLabel("bank_transfer", "USDT")).toBe("Wallet transfer");
     expect(methodLabel("something")).toBe("Bank payment");
   });
 
@@ -152,6 +162,11 @@ describe("payment links — payer page", () => {
       expiresAt: null,
       allowCrossCurrency: false,
       payCurrencies: [],
+      payOptions: EUR_BANK_COUNTRIES.map((countryCode) => ({
+        countryCode,
+        currency: "EUR",
+        methods: ["open_banking", "bank_transfer"],
+      })),
     });
     expect(normalizePublicLink({ ...good, amount: undefined })).toBeNull();
     expect(normalizePublicLink({ ...good, status: "weird" })).toBeNull();
@@ -165,6 +180,7 @@ describe("payment links — payer page", () => {
       status: "pending",
       next: "interac_email",
       instructions: null,
+      failureReason: null,
     });
     expect(normalizePublicPayment({ id: "plp_1", method: "bank_transfer", status: "pending", next: "instructions" })?.next).toBe("instructions");
     expect(normalizePublicPayment({ id: "plp_1", method: "interac", status: "settled" })).toBeNull();
@@ -209,5 +225,118 @@ describe("publicPayApi", () => {
 
   it("encodes ids in the path", () => {
     expect(publicPayApi.checkoutHref("pl_a/b", "plp_c")).toBe("/api/pay/pl_a%2Fb/payments/plp_c/checkout");
+  });
+});
+
+describe("payment links — where a payer pays from", () => {
+  const base = { id: "pl_abc", title: "Seat", amount: "140.00", currency: "CAD", status: "active", methods: ["interac"] };
+
+  it("reads the backend's countries and drops anything it doesn't know", () => {
+    const link = normalizePublicLink({
+      ...base,
+      pay_options: [
+        { country_code: "ca", currency: "cad", methods: ["interac", "card"] },
+        { country_code: "KE", currency: "KES", methods: ["mpesa"] },
+        { country_code: null, currency: "USDC", methods: ["crypto"] },
+        { country_code: "Kenya", currency: "KES", methods: ["mpesa"] },
+        { country_code: "TZ", currency: "TZS", methods: ["card"] },
+        "nope",
+      ],
+    });
+    expect(link?.payOptions).toEqual([
+      { countryCode: "CA", currency: "CAD", methods: ["interac"] },
+      { countryCode: "KE", currency: "KES", methods: ["mpesa"] },
+      { countryCode: null, currency: "USDC", methods: ["crypto"] },
+    ]);
+  });
+
+  it("builds the same list itself for a backend that sends none", () => {
+    const link = normalizePublicLink({ ...base, allow_cross_currency: true, pay_currencies: ["KES"] });
+    expect(link?.payOptions).toEqual([
+      { countryCode: "CA", currency: "CAD", methods: ["interac"] },
+      { countryCode: "KE", currency: "KES", methods: ["momo", "mpesa", "bank_transfer"] },
+    ]);
+  });
+
+  it("starts on the payer's country, the only currency, or nothing", () => {
+    const ca = { countryCode: "CA", currency: "CAD", methods: ["interac"] };
+    const ke = { countryCode: "KE", currency: "KES", methods: ["mpesa"] };
+    const de = { countryCode: "DE", currency: "EUR", methods: ["open_banking"] };
+    const fr = { countryCode: "FR", currency: "EUR", methods: ["open_banking"] };
+    expect(startPayOption([ca, ke], "ke")).toBe(ke);
+    expect(startPayOption([ca, ke], "BR")).toBeNull();
+    expect(startPayOption([ca, ke], null)).toBeNull();
+    expect(startPayOption([de, fr], "FR")).toBe(fr);
+    expect(startPayOption([de, fr], "BR")).toBe(de);
+    expect(startPayOption([ca], null)).toBe(ca);
+    expect(startPayOption([], "CA")).toBeNull();
+  });
+
+  it("names where a currency is paid from", () => {
+    const name = (code: string) => ({ KE: "Kenya", CA: "Canada" })[code];
+    expect(payFromLabel("KES", name)).toBe("Kenya");
+    expect(payFromLabel("EUR", name)).toBe("Europe");
+    expect(payFromLabel("USDC", name)).toBe("Any country");
+    expect(payFromLabel("GBP", name)).toBe("GB");
+  });
+});
+
+describe("payment links — only what a method needs", () => {
+  it("asks for an email only where the rail uses it", () => {
+    expect(needsEmail("interac", "CAD")).toBe(true);
+    expect(needsEmail("crypto", "USDC")).toBe(true);
+    expect(needsEmail("mpesa", "KES")).toBe(false);
+    expect(needsEmail("momo", "TZS")).toBe(false);
+    expect(needsEmail("bank_transfer", "USDT")).toBe(false);
+    expect(needsEmail("bank_transfer", "EUR")).toBe(true);
+  });
+
+  it("validates the payer for the chosen method", () => {
+    expect(payerFormErrors({ method: "mpesa", currency: "KES", name: "Ada", email: "", phone: "0712 345 678" })).toEqual({});
+    expect(payerFormErrors({ method: "mpesa", currency: "KES", name: "", email: "", phone: "0712" })).toEqual({
+      name: "Enter your name.",
+      phone: "Enter the phone number that will pay.",
+    });
+    expect(payerFormErrors({ method: "interac", currency: "CAD", name: "Ada", email: "ada@", phone: "" })).toEqual({
+      email: "Enter a valid email address.",
+    });
+    expect(payerFormErrors({ method: "bank_transfer", currency: "USDT", name: "Ada", email: "", phone: "" })).toEqual({});
+  });
+
+  it("names the next step on the pay button", () => {
+    expect(methodCta("interac")).toBe("Send Interac request");
+    expect(methodCta("mpesa")).toBe("Send M-Pesa prompt");
+    expect(methodCta("bank_transfer", "USDC")).toBe("Get wallet address");
+    expect(methodCta("bank_transfer", "EUR")).toBe("Get bank details");
+  });
+
+  it("explains a failure and never blames or leaves the payer guessing", () => {
+    expect(failureView("mpesa", "wrong_pin").title).toBe("The PIN wasn’t accepted");
+    expect(failureView("mpesa", "insufficient_funds").title).toBe("Not enough M-Pesa balance");
+    expect(failureView("momo", "cancelled").text).toBe("Nothing was taken from your mobile money.");
+    expect(failureView("interac", "declined").cta).toBe("Send a new request");
+    expect(failureView("open_banking", null)).toEqual({
+      title: "Payment didn’t go through",
+      text: "It was declined or cancelled. You haven’t been charged.",
+      cta: "Try again",
+    });
+    expect(normalizePublicPayment({ id: "plp_1", method: "mpesa", status: "failed", failure_reason: "wrong_pin" })?.failureReason).toBe("wrong_pin");
+    expect(normalizePublicPayment({ id: "plp_1", method: "mpesa", status: "failed", failure_reason: "made_up" })?.failureReason).toBeNull();
+    expect(normalizePublicPayment({ id: "plp_1", method: "mpesa", status: "pending", failure_reason: "wrong_pin" })?.failureReason).toBeNull();
+  });
+});
+
+describe("payment links — creating and sharing", () => {
+  it("turns an expiry choice into a timestamp", () => {
+    const now = new Date("2026-12-27T10:00:00Z");
+    expect(expiryIso("never", now)).toBeNull();
+    expect(expiryIso("24h", now)).toBe("2026-12-28T10:00:00.000Z");
+    expect(expiryIso("7d", now)).toBe("2027-01-03T10:00:00.000Z");
+  });
+
+  it("shares the title and the link, nothing else", () => {
+    const link = { title: "Workshop seat", url: "https://app.mboka.co/pay/pl_x" };
+    expect(shareText(link)).toBe("Workshop seat: https://app.mboka.co/pay/pl_x");
+    expect(whatsappHref(link)).toBe(`https://wa.me/?text=${encodeURIComponent(shareText(link))}`);
   });
 });

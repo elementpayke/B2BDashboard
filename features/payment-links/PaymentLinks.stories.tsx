@@ -15,8 +15,34 @@ const ACCOUNTS: LinkAccount[] = [
   { entityId: "pcus_1", accountId: "acct_gbp", currency: "GBP", label: "GBP account", eligible: true, flagUrl: "https://flagcdn.com/w40/gb.png" },
   { entityId: "pcus_1", accountId: "acct_cad", currency: "CAD", label: "CAD account", eligible: true, flagUrl: "https://flagcdn.com/w40/ca.png" },
   { entityId: "pcus_1", accountId: "acct_usd", currency: "USD", label: "USD account", eligible: true, flagUrl: "https://flagcdn.com/w40/us.png" },
+  { entityId: "pcus_1", accountId: "acct_kes", currency: "KES", label: "KES account", eligible: true, flagUrl: "https://flagcdn.com/w40/ke.png" },
   { entityId: "pcus_1", accountId: "acct_usdc", currency: "USDC", label: "USDC · Stellar", eligible: true, network: "Stellar" },
+  {
+    entityId: "pcus_1",
+    accountId: "acct_tzs",
+    currency: "TZS",
+    label: "TZS account",
+    eligible: false,
+    reason: "This TZS account isn’t ready to receive yet",
+    flagUrl: "https://flagcdn.com/w40/tz.png",
+  },
 ];
+
+const LINK_ID = "pl_H2nKc8pXw5TfGq1VbM7eRz0";
+const PAYMENT_ID = "plp_story000000000000000000";
+const CAD = { currency: "CAD", amount: "140.00", title: "Workshop seat", description: "Saturday 16 January, 10:00" };
+/** A CAD link that Kenyan and US payers can also pay, each with their own methods. */
+const CAD_KES_USD = {
+  ...CAD,
+  methods: ["interac", "bank_transfer"],
+  allow_cross_currency: true,
+  pay_currencies: ["KES", "USD"],
+  pay_options: [
+    { country_code: "CA", currency: "CAD", methods: ["interac", "bank_transfer"] },
+    { country_code: "KE", currency: "KES", methods: ["mpesa"] },
+    { country_code: "US", currency: "USD", methods: ["bank_transfer"] },
+  ],
+};
 
 function Fake({ options, children }: { options?: FakeLinkOptions; children: React.ReactNode }) {
   const [restore] = React.useState(() => installFakePaymentLinks(options));
@@ -58,66 +84,81 @@ export const ListError: Story = {
   ),
 };
 
-/** Public checkout a payer sees (EUR: bank country picker). */
-export const PayByBank: Story = {
+const pay = (options: FakeLinkOptions | undefined, props: Partial<React.ComponentProps<typeof PayPage>> = {}): Story => ({
   parameters: { layout: "fullscreen" },
   render: () => (
-    <Fake>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" navigate={() => undefined} />
+    <Fake options={options}>
+      <PayPage linkId={LINK_ID} navigate={() => undefined} {...props} />
     </Fake>
   ),
-};
+});
 
-export const PayByInterac: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ publicLink: { currency: "CAD", methods: ["interac"], amount: "2400.00", title: "Monthly retainer" } }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" />
-    </Fake>
-  ),
-};
+/** Public pay page. EUR: pay by bank, Germany by default, any EUR bank country on Change. */
+export const PayByBank: Story = pay(undefined);
 
-export const WaitingForBank: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ paymentStatus: "pending" }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" paymentId="plp_story000000000000000000" />
-    </Fake>
-  ),
-};
+/** The payer's own country is picked for them; Change lists the others. */
+export const PayCountryPicked: Story = pay({ publicLink: CAD_KES_USD }, { detectedCountry: "CA" });
 
-export const Paid: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ paymentStatus: "paid" }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" paymentId="plp_story000000000000000000" />
-    </Fake>
-  ),
-};
+/** Paying a CAD link from Kenya: only M-Pesa, the amount in KES and the rate held. */
+export const PayFromAnotherCountry: Story = pay({ publicLink: CAD_KES_USD }, { detectedCountry: "KE" });
 
-export const Failed: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ paymentStatus: "failed" }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" paymentId="plp_story000000000000000000" />
-    </Fake>
-  ),
-};
+/** We can't tell where they are and the currencies differ, so they pick first. */
+export const PayChooseCountryFirst: Story = pay({ publicLink: CAD_KES_USD }, { detectedCountry: null });
 
-export const LinkPaused: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ publicLink: { status: "paused" } }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" />
-    </Fake>
-  ),
-};
+export const PayByInterac: Story = pay({ publicLink: { ...CAD, methods: ["interac"] } });
 
-export const LinkNotFound: Story = {
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <Fake options={{ publicError: "This payment link doesn't exist." }}>
-      <PayPage linkId="pl_H2nKc8pXw5TfGq1VbM7eRz0" />
-    </Fake>
-  ),
-};
+/** Mobile money asks for a name and a phone number, never an email. */
+export const PayByMpesaCustomerChooses: Story = pay({
+  publicLink: {
+    currency: "KES",
+    title: "Catering deposit",
+    description: null,
+    amount: "0.00",
+    amount_mode: "open",
+    min_amount: "500.00",
+    max_amount: "150000.00",
+    methods: ["mpesa", "momo", "bank_transfer"],
+  },
+});
+
+export const PayWithCrypto: Story = pay({
+  publicLink: { currency: "USDC", title: "Design sprint", description: null, amount: "500.00", methods: ["crypto", "bank_transfer"] },
+});
+
+export const WaitingForBank: Story = pay({ paymentStatus: "pending" }, { paymentId: PAYMENT_ID });
+
+export const WaitingForInterac: Story = pay(
+  { paymentStatus: "pending", paymentMethod: "interac", publicLink: { ...CAD, methods: ["interac"] } },
+  { paymentId: PAYMENT_ID },
+);
+
+export const WaitingForPhone: Story = pay(
+  { paymentStatus: "pending", paymentMethod: "mpesa", publicLink: { currency: "KES", methods: ["mpesa"], amount: "2500.00" } },
+  { paymentId: PAYMENT_ID },
+);
+
+export const BankTransferDetails: Story = pay(
+  { paymentStatus: "pending", paymentMethod: "bank_transfer", publicLink: { ...CAD, methods: ["bank_transfer"] } },
+  { paymentId: PAYMENT_ID },
+);
+
+export const Paid: Story = pay({ paymentStatus: "paid" }, { paymentId: PAYMENT_ID });
+
+export const Failed: Story = pay({ paymentStatus: "failed" }, { paymentId: PAYMENT_ID });
+
+export const FailedWrongPin: Story = pay(
+  { paymentStatus: "failed", paymentMethod: "mpesa", failureReason: "wrong_pin", publicLink: { currency: "KES", methods: ["mpesa"], amount: "2500.00" } },
+  { paymentId: PAYMENT_ID },
+);
+
+export const FailedDeclinedAtBank: Story = pay({ paymentStatus: "failed", failureReason: "declined" }, { paymentId: PAYMENT_ID });
+
+export const PaymentTimedOut: Story = pay({ paymentStatus: "expired", paymentMethod: "interac" }, { paymentId: PAYMENT_ID });
+
+export const LinkPaused: Story = pay({ publicLink: { status: "paused" } });
+
+export const LinkExpired: Story = pay({ publicLink: { status: "expired" } });
+
+export const LinkAlreadyPaid: Story = pay({ publicLink: { status: "paid" } });
+
+export const LinkNotFound: Story = pay({ publicError: "This payment link doesn't exist." });

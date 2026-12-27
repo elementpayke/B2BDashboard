@@ -45,10 +45,25 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+const KES: LinkAccount = { entityId: "pcus_1", accountId: "acct_kes", currency: "KES", label: "KES account" };
+
+/** Open the create dialog on an empty list and pick the receiving account. */
+async function startCreate(account: RegExp = /EUR account/) {
+  fireEvent.click(await screen.findByRole("button", { name: "Create your first link" }));
+  const dialog = await screen.findByRole("dialog", { name: "Where should the money go?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: account }));
+  return screen.findByRole("dialog", { name: "What is it for?" });
+}
+
+const fill = (dialog: HTMLElement, label: string | RegExp, value: string) =>
+  fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+
+const proceed = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Continue" }));
+
 describe("PaymentLinksScreen", () => {
   it("asks for a receiving account before anything else", () => {
     renderScreen([]);
-    expect(screen.getByText("Open an account that can receive payments first")).toBeInTheDocument();
+    expect(screen.getByText("No account can receive payments yet")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New link" })).toBeNull();
     expect(api.list).not.toHaveBeenCalled();
   });
@@ -85,30 +100,63 @@ describe("PaymentLinksScreen", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("lists links with amount and status", async () => {
+  it("lists links with amount and status, and filters them", async () => {
     api.list.mockResolvedValue([LINK, { ...LINK, id: "pl_zzzzzzzzzzzzzzzzzzzzzzzz", title: "Deposit", status: "paused" }]);
     renderScreen();
     expect(await screen.findByText("Invoice INV-0042")).toBeInTheDocument();
-    expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getAllByText("Active").length).toBeGreaterThan(1);
     expect(screen.getAllByText("Not paid yet")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "New link" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Payment links" })).toBeNull();
     expect(api.list).toHaveBeenCalledWith("pcus_1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Paused" }));
+    expect(screen.queryByText("Invoice INV-0042")).toBeNull();
+    expect(screen.getByText("Deposit")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Paused" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Expired" }));
+    expect(screen.getByText("No expired links")).toBeInTheDocument();
   });
 
-  it("creates a link into the chosen account and shows it to copy", async () => {
+  it("never shows 0.00 for a link whose customer chooses the amount", async () => {
+    api.list.mockResolvedValue([{ ...LINK, amount: "0.00", amount_mode: "open" }]);
+    renderScreen();
+    expect(await screen.findByText("Customer chooses")).toBeInTheDocument();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+
+  it("creates a link in four steps and shows it to share", async () => {
     api.list.mockResolvedValue([]);
-    api.create.mockResolvedValue({ ...LINK, currency: "CAD", methods: ["interac"] });
+    api.create.mockResolvedValue({ ...LINK, methods: ["open_banking"] });
     renderScreen([EUR, CAD]);
-    fireEvent.click(await screen.findByRole("button", { name: "Create your first link" }));
+    let dialog = await startCreate();
 
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    proceed();
     expect(await within(dialog).findByText("Give the link a name of at least 2 characters.")).toBeInTheDocument();
-    expect(api.create).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "How can customers pay?" })).toBeNull();
 
-    fireEvent.change(within(dialog).getByLabelText("What it’s for"), { target: { value: "Invoice INV-0042" } });
-    fireEvent.change(within(dialog).getByLabelText("Amount (EUR)"), { target: { value: "1,250.5" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: /Many payments/ }));
+    fill(dialog, "Title", "Invoice INV-0042");
+    fill(dialog, "Amount in EUR", "1,250.5");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Many payments/ }));
+    proceed();
+
+    dialog = await screen.findByRole("dialog", { name: "How can customers pay?" });
+    const bank = within(dialog).getByRole("switch", { name: /Pay by bank/ });
+    const transfer = within(dialog).getByRole("switch", { name: /^Bank transfer/ });
+    expect(bank).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(transfer);
+    expect(transfer).toHaveAttribute("aria-checked", "false");
+    // The last way to pay can't be turned off, and the row says why.
+    fireEvent.click(bank);
+    expect(bank).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByText("Keep at least one way to pay on")).toBeInTheDocument();
+    proceed();
+
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
+    expect(within(dialog).getByText("From Europe · EUR")).toBeInTheDocument();
+    expect(within(dialog).getByText("Many payments")).toBeInTheDocument();
+    expect(api.create).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
 
     await waitFor(() =>
@@ -119,97 +167,150 @@ describe("PaymentLinksScreen", () => {
         amount_mode: "fixed",
         kind: "reusable",
         description: null,
-        methods: ["open_banking", "bank_transfer"],
+        methods: ["open_banking"],
+        min_amount: null,
+        max_amount: null,
+        expires_at: null,
         allow_cross_currency: false,
       }),
     );
-    expect(await screen.findByText("Your link is ready")).toBeInTheDocument();
-    expect(screen.getByText(LINK.url)).toBeInTheDocument();
+    dialog = await screen.findByRole("dialog", { name: "Link ready" });
+    expect(within(dialog).getByText(LINK.url)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", expect.stringContaining("https://wa.me/?text="));
+    expect(within(dialog).getByText("Bank details and wallet addresses never appear in the preview.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "QR code" }));
+    expect(within(dialog).getByRole("button", { name: "QR code" })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("says which accounts can take payment links", async () => {
+  it("lets customers pay in another held currency with only the methods left on", async () => {
     api.list.mockResolvedValue([]);
-    renderScreen([CAD]);
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/methods you turn on for that currency/)).toBeInTheDocument();
+    api.create.mockResolvedValue({ ...LINK, currency: "CAD" });
+    renderScreen([CAD, KES]);
+    let dialog = await startCreate(/CAD account/);
+    fill(dialog, "Title", "Workshop seat");
+    fill(dialog, "Amount in CAD", "140");
+    proceed();
+
+    dialog = await screen.findByRole("dialog", { name: "How can customers pay?" });
+    expect(within(dialog).queryByRole("switch", { name: /M-Pesa in KES/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Pay in KES/ }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Mobile money in KES/ }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Bank transfer in KES/ }));
+    expect(within(dialog).getByText("1 of 3 ways to pay on")).toBeInTheDocument();
+    proceed();
+
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
+    expect(within(dialog).getByText("From Kenya · KES")).toBeInTheDocument();
+    expect(within(dialog).getByText(/see a locked rate/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    await waitFor(() =>
+      expect(api.create.mock.calls[0]![1]).toMatchObject({
+        methods: ["interac", "bank_transfer"],
+        allow_cross_currency: true,
+        pay_methods: { KES: ["mpesa"] },
+      }),
+    );
   });
 
-  it("lists every account in the picker with a logo, and only eligible ones can be chosen", async () => {
+  it("creates a customer-chooses link with a range, a note and an expiry", async () => {
     api.list.mockResolvedValue([]);
-    const USD: LinkAccount = {
-      entityId: "pcus_1",
-      accountId: "acct_usd",
-      currency: "USD",
-      label: "Payroll · USD",
-      eligible: true,
-      reason: null,
-    };
-    const USDC: LinkAccount = {
-      entityId: "pcus_1",
-      accountId: "acct_usdc",
-      currency: "USDC",
-      label: "USDC · Stellar",
-      eligible: true,
-      reason: null,
-      network: "stellar",
-    };
-    renderScreen([
-      { ...CAD, eligible: true, reason: null },
-      { ...EUR, eligible: true, reason: null },
-      USD,
-      USDC,
-    ]);
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    api.create.mockResolvedValue({ ...LINK, amount: "0.00", amount_mode: "open" });
+    renderScreen();
+    let dialog = await startCreate();
+    fill(dialog, "Title", "Catering deposit");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Customer chooses/ }));
+    fill(dialog, /Lowest/, "500");
+    fill(dialog, /Highest/, "100");
+    proceed();
+    expect(await within(dialog).findByText("The lowest amount can’t be more than the highest.")).toBeInTheDocument();
+    fill(dialog, /Highest/, "1500");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a note or expiry" }));
+    fill(dialog, /Note/, "Due on receipt");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "In 7 days" }));
+    proceed();
+    await screen.findByRole("dialog", { name: "How can customers pay?" });
+    proceed();
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
+    expect(within(dialog).getByText(/They choose the amount/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    await waitFor(() =>
+      expect(api.create.mock.calls[0]![1]).toMatchObject({
+        amount: null,
+        amount_mode: "open",
+        min_amount: "500.00",
+        max_amount: "1500.00",
+        description: "Due on receipt",
+        expires_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      }),
+    );
+  });
+
+  it("shows accounts that aren't ready, disabled, with the reason", async () => {
+    api.list.mockResolvedValue([]);
+    const opening: LinkAccount = { ...CAD, accountId: "acct_gbp", currency: "GBP", label: "GBP account", eligible: false, reason: "This GBP account isn’t ready to receive yet" };
+    renderScreen([{ ...EUR, eligible: true, reason: null }, opening]);
+    fireEvent.click(await screen.findByRole("button", { name: "Create your first link" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /Paid into/ }));
-    const list = await screen.findByRole("listbox");
-    expect(within(list).getByRole("option", { name: /CAD account/ })).toBeInTheDocument();
-    expect(within(list).getByRole("option", { name: /EUR account/ })).toBeInTheDocument();
-    const usd = within(list).getByRole("option", { name: /Payroll · USD/ });
-    expect(usd).not.toHaveAttribute("aria-disabled", "true");
-    expect(within(list).getByRole("option", { name: /USDC · Stellar/ })).not.toHaveAttribute("aria-disabled", "true");
-    expect(within(list).getAllByTestId(/account-mark-/).length).toBeGreaterThanOrEqual(4);
+    const row = within(dialog).getByRole("button", { name: /GBP account/ });
+    expect(row).toBeDisabled();
+    expect(within(row).getByText("This GBP account isn’t ready to receive yet")).toBeInTheDocument();
+    expect(within(row).getByText("Not ready")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /EUR account/ })).toBeEnabled();
+    expect(within(dialog).getAllByTestId(/account-mark-/).length).toBeGreaterThanOrEqual(2);
   });
 
   it("enforces the account currency's limits", async () => {
     api.list.mockResolvedValue([]);
     renderScreen([CAD]);
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("What it’s for"), { target: { value: "Rent" } });
-    fireEvent.change(within(dialog).getByLabelText("Amount (CAD)"), { target: { value: "30000" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    const dialog = await startCreate(/CAD account/);
+    fill(dialog, "Title", "Rent");
+    fill(dialog, "Amount in CAD", "30000");
+    proceed();
     expect(await within(dialog).findByText("The most a CAD link can ask for is 25,000.00.")).toBeInTheDocument();
-    expect(api.create).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "How can customers pay?" })).toBeNull();
   });
 
-  it("surfaces the server's message when creating fails", async () => {
+  it("shows the server's message beside Create link when creating fails (H-12)", async () => {
     api.list.mockResolvedValue([]);
     api.create.mockRejectedValue(new Error("This account can't take payments right now."));
     renderScreen();
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("What it’s for"), { target: { value: "Rent" } });
-    fireEvent.change(within(dialog).getByLabelText("Amount (EUR)"), { target: { value: "100" } });
+    let dialog = await startCreate();
+    fill(dialog, "Title", "Rent");
+    fill(dialog, "Amount in EUR", "100");
+    proceed();
+    await screen.findByRole("dialog", { name: "How can customers pay?" });
+    proceed();
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
-    expect(await within(dialog).findByText("This account can't take payments right now.")).toBeInTheDocument();
-  });
-
-  it("shows the create error beside Create link, not under the form (H-12)", async () => {
-    api.list.mockResolvedValue([]);
-    api.create.mockRejectedValue(new Error("Request failed (404)"));
-    renderScreen();
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("What it’s for"), { target: { value: "Rent" } });
-    fireEvent.change(within(dialog).getByLabelText("Amount (EUR)"), { target: { value: "100" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
-    const message = await within(dialog).findByText("Request failed (404)");
+    const message = await within(dialog).findByText("This account can't take payments right now.");
     const footer = message.closest("footer");
     expect(footer).not.toBeNull();
     expect(within(footer as HTMLElement).getByRole("button", { name: "Create link" })).toBeInTheDocument();
-    expect(message.closest("form")).toBeNull();
+  });
+
+  it("lets the merchant go back and edit from the review", async () => {
+    api.list.mockResolvedValue([]);
+    renderScreen();
+    let dialog = await startCreate();
+    fill(dialog, "Title", "Rent");
+    fill(dialog, "Amount in EUR", "100");
+    proceed();
+    await screen.findByRole("dialog", { name: "How can customers pay?" });
+    proceed();
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit payments" }));
+    dialog = await screen.findByRole("dialog", { name: "What is it for?" });
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("Rent");
+  });
+
+  it("only offers accounts from the entity whose links it lists", async () => {
+    api.list.mockResolvedValue([]);
+    renderScreen([EUR, GBP_OTHER]);
+    fireEvent.click(await screen.findByRole("button", { name: "Create your first link" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /EUR account/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /GBP account/ })).toBeNull();
+    expect(api.list).toHaveBeenCalledWith("pcus_1");
   });
 
   it("opens a link's payments and pauses it", async () => {
@@ -235,17 +336,17 @@ describe("PaymentLinksScreen", () => {
     await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith("pcus_1", LINK.id, "paused"));
   });
 
-  it("only offers accounts from the entity whose links it lists", async () => {
-    api.list.mockResolvedValue([]);
-    renderScreen([EUR, GBP_OTHER]);
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+  it("shows how to share an active link and what it accepts", async () => {
+    api.list.mockResolvedValue([LINK]);
+    api.get.mockResolvedValue({ ...LINK, allow_cross_currency: true, pay_methods: { KES: ["mpesa"] }, payments: [] });
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: /Invoice INV-0042/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: /Paid into: EUR account/ })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Paid into/ }));
-    const list = await screen.findByRole("listbox");
-    expect(within(list).getByRole("option", { name: /EUR account/ })).toBeInTheDocument();
-    expect(within(list).queryByRole("option", { name: /GBP account/ })).toBeNull();
-    expect(api.list).toHaveBeenCalledWith("pcus_1");
+    expect(await within(dialog).findByText("From Kenya · KES")).toBeInTheDocument();
+    expect(within(dialog).getByText("M-Pesa")).toBeInTheDocument();
+    expect(within(dialog).getByText(/into EUR account/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "WhatsApp" })).toBeInTheDocument();
+    expect(within(dialog).getByText("No payments yet")).toBeInTheDocument();
   });
 
   it("doesn't carry one link's pause error into another link", async () => {
