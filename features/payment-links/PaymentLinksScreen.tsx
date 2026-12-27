@@ -1,13 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { PageHeader } from "@/components/patterns/PageHeader";
 import { Amount } from "@/components/ui/Amount";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { isLinkReceivingAccount, linkStatusView, type LinkAccount, type PaymentLink } from "@/lib/services/paymentLinks";
+import {
+  LINK_FILTERS,
+  isLinkReceivingAccount,
+  isOpenAmount,
+  linkStatusView,
+  type LinkAccount,
+  type LinkFilter,
+  type PaymentLink,
+} from "@/lib/services/paymentLinks";
+import AccountMark from "./AccountMark";
 import { CopyLinkButton } from "./CopyLinkButton";
 import CreatePaymentLinkDialog from "./CreatePaymentLinkDialog";
 import PaymentLinkDetail from "./PaymentLinkDetail";
@@ -18,9 +26,9 @@ export default function PaymentLinksScreen({
   accountsStatus = "ready",
   onRetryAccounts,
 }: {
-  /** Every owned account (`linkAccountChoices`); only eligible CAD/EUR/GBP can receive. */
+  /** Every owned account (`linkAccountChoices`); only ready accounts with a live rail can receive. */
   accounts: LinkAccount[];
-  /** Whether `accounts` is known yet; "error" never falls through to "open an account". */
+  /** Whether `accounts` is known yet; "error" never falls through to "no account yet". */
   accountsStatus?: "loading" | "error" | "ready";
   onRetryAccounts?: () => void;
 }) {
@@ -30,20 +38,34 @@ export default function PaymentLinksScreen({
   const links = useLinks(entityId);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<LinkFilter>("all");
 
   const canCreate = eligible.some((a) => a.entityId === entityId);
+  const hasLinks = accountsStatus === "ready" && canCreate && links.isSuccess && links.data.length > 0;
+  const shown = hasLinks ? links.data.filter((l) => filter === "all" || l.status === filter) : [];
 
+  // The dashboard header already titles this page, so the screen starts with its controls.
   return (
     <div data-slot="payment-links" className="flex flex-col gap-5">
-      <PageHeader
-        title="Payment links"
-        description="Share a link and get paid straight into your account."
-        actions={
-          canCreate ? (
-            <Button onClick={() => setCreating(true)}>New link</Button>
-          ) : null
-        }
-      />
+      {hasLinks ? (
+        <div className="flex flex-col items-start gap-3 desktop:flex-row-reverse desktop:items-center desktop:justify-between">
+          <Button onClick={() => setCreating(true)}>New link</Button>
+          <div role="group" aria-label="Filter links" className="flex max-w-full gap-1.5 overflow-x-auto pb-1">
+            {LINK_FILTERS.map((f) => (
+              <Button
+                key={f.value}
+                size="sm"
+                variant="secondary"
+                aria-pressed={filter === f.value}
+                className={filter === f.value ? "min-h-11 border-primary bg-accent text-accent-foreground" : "min-h-11"}
+                onClick={() => setFilter(f.value)}
+              >
+                {f.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {accountsStatus === "loading" ? (
         <ListSkeleton />
@@ -56,8 +78,8 @@ export default function PaymentLinksScreen({
         />
       ) : !canCreate ? (
         <EmptyState
-          title="Open an account that can receive payments first"
-          description="Payment links pay into one of these accounts. Customers pay with the methods you turn on for that currency."
+          title="No account can receive payments yet"
+          description="Payment links pay into one of your accounts. You can create a link as soon as one is ready."
         />
       ) : links.isPending ? (
         <ListSkeleton />
@@ -71,20 +93,43 @@ export default function PaymentLinksScreen({
       ) : links.data.length === 0 ? (
         <EmptyState
           title="No payment links yet"
-          description="Create a link for an invoice, a deposit or a product, then share it by email or chat."
-          action={<Button variant="secondary" onClick={() => setCreating(true)}>Create your first link</Button>}
+          description="Create a link, send it to a customer, and the money lands in the account you pick."
+          action={<Button onClick={() => setCreating(true)}>Create your first link</Button>}
         />
+      ) : shown.length === 0 ? (
+        <EmptyState title={`No ${filter} links`} description="Links show here when they match this filter." />
       ) : (
         <section aria-label="Payment links" className="overflow-hidden rounded-2xl border border-border bg-card">
-          {links.data.map((link) => (
-            <LinkRow key={link.id} link={link} onOpen={() => setOpenId(link.id)} />
+          <div
+            aria-hidden
+            className="hidden border-b border-border px-5 py-2.5 text-label font-bold uppercase tracking-label text-subtle-foreground desktop:grid desktop:grid-cols-12 desktop:gap-3"
+          >
+            <span className="col-span-4">Link</span>
+            <span className="col-span-2">Amount</span>
+            <span className="col-span-2">Paid into</span>
+            <span className="col-span-2">Collected</span>
+            <span className="col-span-2">Status</span>
+          </div>
+          {shown.map((link) => (
+            <LinkRow
+              key={link.id}
+              link={link}
+              account={entityAccounts.find((a) => a.accountId === link.account_id) ?? null}
+              onOpen={() => setOpenId(link.id)}
+            />
           ))}
         </section>
       )}
 
-      <CreatePaymentLinkDialog open={creating} onOpenChange={setCreating} accounts={entityAccounts} />
+      <CreatePaymentLinkDialog open={creating} onOpenChange={setCreating} accounts={entityAccounts} onView={setOpenId} />
       {entityId ? (
-        <PaymentLinkDetail key={openId ?? ""} entityId={entityId} linkId={openId} onClose={() => setOpenId(null)} />
+        <PaymentLinkDetail
+          key={openId ?? ""}
+          entityId={entityId}
+          linkId={openId}
+          accounts={entityAccounts}
+          onClose={() => setOpenId(null)}
+        />
       ) : null}
     </div>
   );
@@ -110,14 +155,21 @@ function ListSkeleton() {
   );
 }
 
-function LinkRow({ link, onOpen }: { link: PaymentLink; onOpen: () => void }) {
+/** Never `0.00` for a link whose customer picks the amount. */
+export function LinkAmount({ link, size = "sm" }: { link: PaymentLink; size?: "sm" | "lg" | "hero" }) {
+  if (isOpenAmount(link)) return <span className="text-body text-muted-foreground">Customer chooses</span>;
+  return <Amount value={link.amount} currency={link.currency} size={size} />;
+}
+
+function LinkRow({ link, account, onOpen }: { link: PaymentLink; account: LinkAccount | null; onOpen: () => void }) {
   const status = linkStatusView(link.status);
+  const collected = Number(link.paid_total) > 0;
   return (
-    <div className="flex min-h-18 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0 hover:bg-muted">
+    <div className="flex min-h-18 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0 hover:bg-muted desktop:grid desktop:grid-cols-12">
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start text-left outline-none focus-visible:shadow-focus"
+        className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start justify-center text-left outline-none focus-visible:shadow-focus desktop:col-span-4"
       >
         <span className="block w-full truncate text-title font-bold">{link.title}</span>
         <span className="block w-full truncate text-body text-muted-foreground">
@@ -125,13 +177,29 @@ function LinkRow({ link, onOpen }: { link: PaymentLink; onOpen: () => void }) {
           {link.kind === "reusable" ? " · Many payments" : ""}
         </span>
       </button>
-      <span className="flex shrink-0 flex-col items-end gap-1">
-        <Amount value={link.amount} currency={link.currency} size="sm" />
-        <Badge tone={status.tone}>{status.label}</Badge>
+      <span className="flex shrink-0 flex-col items-end gap-1 desktop:col-span-2 desktop:items-start">
+        <LinkAmount link={link} />
+        <span className="desktop:hidden">
+          <Badge tone={status.tone}>{status.label}</Badge>
+        </span>
       </span>
-      {link.status === "active" ? (
-        <CopyLinkButton url={link.url} label="Copy" variant="ghost" size="sm" className="hidden min-h-11 desktop:inline-flex" />
-      ) : null}
+      <span className="hidden min-w-0 items-center gap-2 text-body-lg desktop:col-span-2 desktop:flex">
+        {account ? (
+          <>
+            <AccountMark account={account} />
+            <span className="truncate">{account.label}</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">{link.currency} account</span>
+        )}
+      </span>
+      <span className="hidden desktop:col-span-2 desktop:block">
+        {collected ? <Amount value={link.paid_total} currency={link.currency} size="sm" /> : <span className="text-body text-muted-foreground">Nothing yet</span>}
+      </span>
+      <span className="hidden items-center justify-between gap-2 desktop:col-span-2 desktop:flex">
+        <Badge tone={status.tone}>{status.label}</Badge>
+        {link.status === "active" ? <CopyLinkButton url={link.url} label="Copy" variant="ghost" size="sm" className="min-h-11" /> : null}
+      </span>
     </div>
   );
 }
