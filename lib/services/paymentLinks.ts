@@ -230,20 +230,11 @@ export const isCollect = (method: string) => method === COLLECT_METHOD;
 /** Payer countries on the collect rail (mirrors the backend list). */
 export const COLLECT_COUNTRIES = ["UG", "NG", "RW", "ZM", "MW", "BW", "KE", "TZ", "CM", "CG", "SN", "BJ", "TG"] as const;
 
-/**
- * Whether this build offers the collect rail when creating a link. The backend
- * has its own switch and is the authority; this only decides whether to show the toggle.
- */
-export const collectRailOn = () => process.env.NEXT_PUBLIC_PAYMENT_LINK_AFRICA_COLLECT === "true";
-
-/** Ways to pay an account: its currency's rails, plus collect for USDT on Polygon when the rail is on. */
-export function methodsForAccount(
-  account: { currency: string; network?: string | null },
-  collect: boolean = collectRailOn(),
-): string[] {
+/** Ways to pay an account: its currency's rails, plus collect for USDT on Polygon (mirrors the backend rule). */
+export function methodsForAccount(account: { currency: string; network?: string | null }): string[] {
   const base = methodsForCurrency(account.currency);
   const eligible = code(account.currency) === "USDT" && String(account.network || "").trim().toUpperCase() === "POLYGON";
-  return collect && eligible ? [...base, COLLECT_METHOD] : base;
+  return eligible ? [...base, COLLECT_METHOD] : base;
 }
 
 export function methodLabel(method: string, currency?: string | null): string {
