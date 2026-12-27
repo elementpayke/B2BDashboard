@@ -232,11 +232,34 @@ export const isCollect = (method: string) => method === COLLECT_METHOD || method
 /** Payer countries on the collect rail (mirrors the backend list). */
 export const COLLECT_COUNTRIES = ["UG", "NG", "RW", "ZM", "MW", "BW", "KE", "TZ", "CM", "CG", "SN", "BJ", "TG", "CI", "ZA"] as const;
 
-/** Ways to pay an account: its currency's rails, plus collect for USDT on Polygon (mirrors the backend rule). */
-export function methodsForAccount(account: { currency: string; network?: string | null }): string[] {
+/** Accounts the collect rail can settle into, best first (mirrors the backend's COLLECT_ASSETS). */
+const COLLECT_ASSETS: readonly (readonly [string, string])[] = [
+  ["USDT", "POLYGON"],
+  ["USDC", "BASE"],
+  ["USDC", "SOLANA"],
+];
+const NETWORK_ALIASES: Record<string, string> = { SOL: "SOLANA", MATIC: "POLYGON" };
+
+/** Whether mobile money and bank payments from other African countries can settle straight into this account. */
+export function isCollectLanding(account: { currency: string; network?: string | null }): boolean {
+  const raw = String(account.network || "").trim().toUpperCase();
+  const network = NETWORK_ALIASES[raw] ?? raw;
+  return COLLECT_ASSETS.some(([currency, chain]) => currency === code(account.currency) && chain === network);
+}
+
+/**
+ * Ways to pay an account: its currency's rails, plus collection from other
+ * African countries when the business has an account that rail can settle into
+ * (this one, or another ready one the money is then converted from).
+ */
+export function methodsForAccount(
+  account: { currency: string; network?: string | null },
+  accounts: readonly { currency: string; network?: string | null; eligible?: boolean }[] = [],
+): string[] {
   const base = methodsForCurrency(account.currency);
-  const eligible = code(account.currency) === "USDT" && String(account.network || "").trim().toUpperCase() === "POLYGON";
-  return eligible ? [...base, COLLECT_METHOD, COLLECT_BANK_METHOD] : base;
+  if (base.length === 0) return base;
+  const lands = isCollectLanding(account) || accounts.some((a) => a.eligible !== false && isCollectLanding(a));
+  return lands ? [...base, COLLECT_METHOD, COLLECT_BANK_METHOD] : base;
 }
 
 export function methodLabel(method: string, currency?: string | null): string {
@@ -702,12 +725,32 @@ export function normalizePublicPayment(raw: unknown): PublicPayment | null {
 
 const payBase = (linkId: string) => `/api/pay/${encodeURIComponent(linkId)}`;
 
+/** A pay-page failure the payer can act on: which field to fix, when the backend says. */
+export class PayError extends Error {
+  readonly field: string | null;
+  readonly status: number;
+  constructor(message: string, status = 0, field: string | null = null) {
+    super(message);
+    this.name = "PayError";
+    this.status = status;
+    this.field = field;
+  }
+}
+
+const GENERIC_PAY_ERROR = "Something went wrong. Try again in a few minutes.";
+
 async function payCall(path: string, init?: RequestInit): Promise<unknown> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      cache: "no-store",
+    });
+  } catch {
+    // fetch only throws when the request never got an answer.
+    throw new PayError("We couldn’t reach Mboka. Check your connection and try again.");
+  }
   type Envelope = { status?: string; message?: string; data?: unknown };
   let body: Envelope | null = null;
   try {
@@ -716,14 +759,42 @@ async function payCall(path: string, init?: RequestInit): Promise<unknown> {
     body = null;
   }
   if (!res.ok || body?.status !== "success") {
-    throw new Error(body?.message || "Something went wrong. Try again in a few minutes.");
+    if (res.status === 429) throw new PayError("Too many tries. Wait a minute, then try again.", 429);
+    const data = body?.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : null;
+    const field = typeof data?.field === "string" ? data.field : null;
+    throw new PayError(body?.message || GENERIC_PAY_ERROR, res.status, field);
   }
   return body.data;
 }
 
 function orFail<T>(value: T | null): T {
-  if (value === null) throw new Error("Something went wrong. Try again in a few minutes.");
+  if (value === null) throw new PayError(GENERIC_PAY_ERROR);
   return value;
+}
+
+export type PublicEstimate = {
+  payAmount: string;
+  payCurrency: string;
+  receiveAmount: string;
+  receiveCurrency: string;
+  /** Pay currency per one unit of the link currency; null when nothing is converted. */
+  rate: string | null;
+  /** Null when the fee is only known once the payer's details are in. */
+  fee: string | null;
+  /** False when the binding amount is locked later. */
+  exact: boolean;
+};
+
+export function normalizeEstimate(raw: unknown): PublicEstimate | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const payAmount = str(r.pay_amount);
+  const payCurrency = str(r.pay_currency);
+  const receiveAmount = str(r.receive_amount);
+  const receiveCurrency = str(r.receive_currency);
+  if (!payAmount || !payCurrency || !receiveAmount || !receiveCurrency) return null;
+  if (!Number.isFinite(Number(payAmount)) || !Number.isFinite(Number(receiveAmount))) return null;
+  return { payAmount, payCurrency, receiveAmount, receiveCurrency, rate: str(r.rate), fee: str(r.fee), exact: r.exact === true };
 }
 
 export const publicPayApi = {
@@ -746,6 +817,12 @@ export const publicPayApi = {
   },
   async status(linkId: string, paymentId: string): Promise<PublicPayment> {
     return orFail(normalizePublicPayment(await payCall(`${payBase(linkId)}/payments/${encodeURIComponent(paymentId)}`)));
+  },
+  async estimate(
+    linkId: string,
+    body: { method: string; pay_currency: string; country_code?: string; amount?: string; side?: "receive" | "pay" },
+  ): Promise<PublicEstimate> {
+    return orFail(normalizeEstimate(await payCall(`${payBase(linkId)}/estimate`, { method: "POST", body: JSON.stringify(body) })));
   },
   async collectNetworks(linkId: string, countryCode: string, method: string = COLLECT_METHOD): Promise<CollectNetworks> {
     const data = await payCall(

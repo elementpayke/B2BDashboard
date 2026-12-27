@@ -39,7 +39,7 @@ const CAD_KES_USD = {
   pay_currencies: ["KES", "USD"],
   pay_options: [
     { country_code: "CA", currency: "CAD", methods: ["interac", "bank_transfer"] },
-    { country_code: "KE", currency: "KES", methods: ["mpesa"] },
+    { country_code: "KE", currency: "KES", methods: ["momo", "mpesa", "bank_transfer"] },
     { country_code: "US", currency: "USD", methods: ["bank_transfer"] },
   ],
 };
@@ -124,6 +124,30 @@ export const PayByMpesaCustomerChooses: Story = pay({
 export const PayWithCrypto: Story = pay({
   publicLink: { currency: "USDC", title: "Design sprint", description: null, amount: "500.00", methods: ["crypto", "bank_transfer"] },
 });
+
+/** Customer picks the amount and pays a USD link from Kenya: type in KES or USD, rate and totals as they type. */
+export const PayOpenAmountFromKenya: Story = pay(
+  {
+    publicLink: {
+      currency: "USD",
+      title: "Kenya order",
+      description: null,
+      amount: "0.00",
+      amount_mode: "open",
+      min_amount: "5.00",
+      max_amount: "5000.00",
+      methods: ["bank_transfer"],
+      allow_cross_currency: true,
+      pay_currencies: ["KES"],
+      pay_options: [
+        { country_code: "US", currency: "USD", methods: ["bank_transfer"] },
+        { country_code: "KE", currency: "KES", methods: ["momo", "mpesa", "bank_transfer"] },
+        { country_code: "TZ", currency: "TZS", methods: ["momo"] },
+      ],
+    },
+  },
+  { detectedCountry: "KE" },
+);
 
 /** A USDT link a payer in Uganda or Nigeria pays by mobile money: network and number, ID check, exact amount. */
 const USDT_AFRICA = {

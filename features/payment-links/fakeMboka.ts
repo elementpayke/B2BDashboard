@@ -152,7 +152,7 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
           {
             quote_id: "plq_storycollect000000000000",
             pay_currency: "UGX",
-            pay_amount: "1850000.00",
+            pay_amount: "1868500.00",
             receive_amount: "500.00",
             receive_currency: "USDT",
             method: "momo_collect",
@@ -162,16 +162,40 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
           201,
         );
       }
+      if (payments === "estimate") {
+        // Storybook rates, close enough to read like the real thing.
+        const rates: Record<string, number> = { KES: 95.86, USD: 0.73, UGX: 3700, NGN: 1540, XOF: 600, ZAR: 18.2 };
+        const rate = rates[String(body.pay_currency)] ?? 1;
+        const collect = String(body.method).endsWith("_collect");
+        const link = { amount: "1250.00", ...opts.publicLink } as Row;
+        const typed = Number(body.amount ?? link.amount);
+        if (link.amount_mode === "open" && !(typed > 0)) return new Response(JSON.stringify({ status: "error", message: "Enter an amount like 25.00.", data: { field: "amount" } }), { status: 400 });
+        // Like the backend: what the business gets is settled to the cent first, then priced.
+        const receive = link.amount_mode === "open" ? (body.side === "pay" ? Math.floor((typed / rate) * 100) / 100 : typed) : Number(link.amount);
+        return ok({
+          pay_amount: (receive * rate).toFixed(2),
+          pay_currency: body.pay_currency,
+          receive_amount: receive.toFixed(2),
+          receive_currency: link.currency ?? "EUR",
+          rate: String(rate),
+          fee: collect ? null : "0.00",
+          exact: false,
+        });
+      }
       if (payments === "quotes") {
+        const rates: Record<string, number> = { KES: 95.86, USD: 0.73 };
+        const rate = rates[String(body.pay_currency)] ?? 1;
+        const link = { amount: "1250.00", ...opts.publicLink } as Row;
+        const receive = Number(body.amount ?? link.amount);
         return ok(
           {
             quote_id: "plq_story000000000000000000",
             pay_currency: body.pay_currency,
-            pay_amount: "13420.40",
-            receive_amount: "140.00",
-            receive_currency: "CAD",
+            pay_amount: (receive * rate).toFixed(2),
+            receive_amount: receive.toFixed(2),
+            receive_currency: link.currency ?? "EUR",
             method: body.method,
-            rate: "95.86",
+            rate: String(rate),
             expires_at: new Date(Date.now() + 4 * 60_000).toISOString(),
           },
           201,
