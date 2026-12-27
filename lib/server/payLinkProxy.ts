@@ -49,7 +49,7 @@ function pickPaymentBody(raw: unknown): Record<string, unknown> | null {
     method: r.method,
     payer: {
       name: payer.name,
-      email: payer.email,
+      ...(typeof payer.email === "string" && payer.email ? { email: payer.email } : {}),
       ...(typeof payer.phone === "string" && payer.phone ? { phone: payer.phone } : {}),
       ...(typeof payer.channel === "string" && payer.channel ? { channel: payer.channel } : {}),
     },
