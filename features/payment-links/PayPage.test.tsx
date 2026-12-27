@@ -411,7 +411,7 @@ describe("PayPage — mobile money from another African country", () => {
     const summary = await screen.findByRole("region", { name: "Payment summary" });
     expect(within(summary).getByText("Uganda")).toBeInTheDocument();
     expect(within(summary).getByText(/exact amount in UGX before you pay/)).toBeInTheDocument();
-    expect(api.collectNetworks).toHaveBeenCalledWith(LINK_ID, "UG");
+    expect(api.collectNetworks).toHaveBeenCalledWith(LINK_ID, "UG", "momo_collect");
     expect(api.quote).not.toHaveBeenCalled();
 
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
@@ -430,6 +430,7 @@ describe("PayPage — mobile money from another African country", () => {
 
     await waitFor(() =>
       expect(api.collectQuote).toHaveBeenCalledWith(LINK_ID, {
+        method: "momo_collect",
         country_code: "UG",
         network_id: "net_mtn",
         phone: "0772 123 456",
@@ -483,5 +484,76 @@ describe("PayPage — mobile money from another African country", () => {
     fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
     expect(await screen.findByText("Check your ID number and try again.")).toBeInTheDocument();
     expect(screen.getByLabelText("ID number")).toHaveValue("CM91081234");
+  });
+
+  const BOTH_LINK: PublicLink = {
+    ...USDT_LINK,
+    methods: ["bank_transfer", "momo_collect", "bank_collect"],
+    payOptions: [opt(null, "USDT", ["bank_transfer"]), opt("UG", "UGX", ["momo_collect", "bank_collect"]), opt("CI", "XOF", ["momo_collect"])],
+  };
+  const banks = { currency: "UGX", networks: [{ id: "bank_stanbic", name: "Stanbic Bank", minAmount: null, maxAmount: null }], needsAdditionalId: null };
+
+  it("lets the payer pay from their bank and shows the account to send to", async () => {
+    api.link.mockResolvedValue(BOTH_LINK);
+    api.collectNetworks.mockImplementation(async (_id: string, _c: string, method: string) => (method === "bank_collect" ? banks : networks()));
+    api.collectQuote.mockResolvedValue(UG_QUOTE);
+    const started = payment({
+      method: "bank_collect",
+      next: "instructions",
+      instructions: {
+        reference: "REF123",
+        amount: "1850000.00",
+        currency: "UGX",
+        fields: [
+          { label: "Amount", value: "1850000.00 UGX" },
+          { label: "Account number", value: "9030001234" },
+        ],
+      },
+    });
+    api.start.mockResolvedValue(started);
+    api.status.mockResolvedValue(started);
+    renderPage({ detectedCountry: "UG" });
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Bank transfer/ }));
+    await waitFor(() => expect(api.collectNetworks).toHaveBeenCalledWith(LINK_ID, "UG", "bank_collect"));
+    // One bank on offer is chosen for them.
+    await screen.findByLabelText("Phone number");
+    type("Phone number", "0772 123 456");
+    type("Your name", "Amina Yusuf");
+    type("Email for your receipt", "amina@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Confirm who’s paying" });
+    fillIdentity();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+    await waitFor(() => expect(api.collectQuote.mock.calls[0]![1]).toMatchObject({ method: "bank_collect", network_id: "bank_stanbic" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Get bank details · 1,850,000.00 UGX" }));
+    expect(await screen.findByText("Send a bank transfer")).toBeInTheDocument();
+    expect(screen.getByText("9030001234")).toBeInTheDocument();
+    expect(screen.queryByText("Check your phone")).toBeNull();
+  });
+
+  it("hands off to the network's own page when it needs one, and waits when the payer comes back", async () => {
+    api.link.mockResolvedValue(BOTH_LINK);
+    api.collectNetworks.mockResolvedValue({ currency: "XOF", networks: [{ id: "net_wave", name: "Wave", minAmount: null, maxAmount: null }], needsAdditionalId: null });
+    api.collectQuote.mockResolvedValue({ ...UG_QUOTE, pay_currency: "XOF", pay_amount: "305000.00" });
+    api.start.mockResolvedValue(payment({ method: "momo_collect", next: "checkout" }));
+    const navigate = vi.fn();
+    const first = renderPage({ detectedCountry: "CI", navigate });
+    await screen.findByLabelText("Mobile money number");
+    type("Mobile money number", "07 01 02 03 04");
+    type("Your name", "Awa Koné");
+    type("Email for your receipt", "awa@example.com");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Confirm who’s paying" });
+    fillIdentity();
+    fireEvent.click(screen.getByRole("button", { name: "See what you’ll pay" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send payment prompt · 305,000.00 XOF" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/api/pay/${LINK_ID}/payments/${PAY_ID}/checkout`));
+    first.unmount();
+
+    api.status.mockResolvedValue(payment({ method: "momo_collect", next: "none" }));
+    renderPage({ paymentId: PAY_ID });
+    expect(await screen.findByText("Confirming your payment")).toBeInTheDocument();
+    expect(screen.queryByText("Check your phone")).toBeNull();
   });
 });

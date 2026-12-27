@@ -347,7 +347,10 @@ describe("payment links — creating and sharing", () => {
 
 describe("payment links — mobile money from other African countries", () => {
   it("offers the rail only for a USDT account on Polygon", () => {
-    expect(methodsForAccount({ currency: "USDT", network: "Polygon" })).toEqual(["bank_transfer", "momo_collect"]);
+    expect(methodsForAccount({ currency: "USDT", network: "Polygon" })).toEqual(["bank_transfer", "momo_collect", "bank_collect"]);
+    expect(methodLabel("bank_collect")).toBe("Bank transfer");
+    expect(methodCta("bank_collect")).toBe("Get bank details");
+    expect(collectDetailErrors({ method: "bank_collect", network: "", name: "Amina Yusuf", email: "a@example.com", phone: "0772123456" })).toEqual({ network: "Choose your bank." });
     expect(methodsForAccount({ currency: "USDT", network: "Base" })).toEqual(["bank_transfer"]);
     expect(methodsForAccount({ currency: "USDT" })).toEqual(["bank_transfer"]);
     expect(methodsForAccount({ currency: "USDC", network: "Polygon" })).toEqual(["crypto", "bank_transfer"]);

@@ -88,7 +88,8 @@ export async function getCollectNetworks(request: NextRequest, linkId: string): 
   if (!LINK_ID.test(linkId)) return notFound();
   const country = (request.nextUrl.searchParams.get("country_code") || "").trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(country)) return envelope(400, "Pick the country you are paying from.");
-  return forward(request, `${upstreamPath(linkId)}/collect/networks?country_code=${country}`, { method: "GET" });
+  const method = request.nextUrl.searchParams.get("method") === "bank_collect" ? "bank_collect" : "momo_collect";
+  return forward(request, `${upstreamPath(linkId)}/collect/networks?country_code=${country}&method=${method}`, { method: "GET" });
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
@@ -102,6 +103,7 @@ function pickCollectBody(raw: unknown): Record<string, unknown> | null {
   const extraId = text(identity.additional_id_number);
   const amount = text(r.amount);
   return {
+    method: r.method === "bank_collect" ? "bank_collect" : "momo_collect",
     country_code: r.country_code,
     network_id: r.network_id,
     phone: r.phone,

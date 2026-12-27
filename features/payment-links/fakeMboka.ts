@@ -128,6 +128,14 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
       if (payments === "collect") {
         if (paymentId === "networks") {
           const nigeria = url.includes("country_code=NG");
+          if (url.includes("method=bank_collect")) {
+            return ok({
+              country_code: nigeria ? "NG" : "UG",
+              currency: nigeria ? "NGN" : "UGX",
+              networks: nigeria ? [{ id: "bank_gt", name: "GTBank" }, { id: "bank_zenith", name: "Zenith Bank" }] : [{ id: "bank_stanbic", name: "Stanbic Bank" }],
+              needs_additional_id: nigeria ? "bvn" : null,
+            });
+          }
           return ok({
             country_code: nigeria ? "NG" : "UG",
             currency: nigeria ? "NGN" : "UGX",
@@ -171,9 +179,9 @@ export function installFakePaymentLinks(opts: FakeLinkOptions = {}): () => void 
       }
       if (method === "POST") {
         const m = String(body.method);
-        const next = m === "interac" ? "interac_email" : m === "mpesa" || m === "momo" || m === "momo_collect" ? "ussd" : m === "bank_transfer" ? "instructions" : "none";
+        const next = m === "interac" ? "interac_email" : m === "mpesa" || m === "momo" || m === "momo_collect" ? "ussd" : m === "bank_transfer" || m === "bank_collect" ? "instructions" : "none";
         return ok(
-          { id: "plp_story000000000000000000", method: m, status: "pending", next, ...(m === "bank_transfer" ? { instructions: INSTRUCTIONS } : {}) },
+          { id: "plp_story000000000000000000", method: m, status: "pending", next, ...(m === "bank_transfer" || m === "bank_collect" ? { instructions: INSTRUCTIONS } : {}) },
           201,
         );
       }
