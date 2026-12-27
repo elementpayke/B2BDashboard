@@ -51,18 +51,26 @@ export type ConversionQuoteIn = {
 };
 
 const MIN_AMOUNT = 1;
+export const NUVION_STABLECOIN_MIN_AMOUNT = 5;
 
 function idempotencyHeaders(key: string): RequestOptions {
   return { headers: { "Idempotency-Key": key } };
 }
 
-export function validateConvertAmount(amount: string): string {
+export function validateConvertAmount(
+  amount: string,
+  minimum: number = MIN_AMOUNT,
+): string {
   const trimmed = amount.trim().replace(/,/g, "");
   const n = Number(trimmed);
-  if (!Number.isFinite(n) || n < MIN_AMOUNT) {
-    throw new Error(`Minimum convert amount is ${MIN_AMOUNT.toFixed(2)}.`);
+  if (!Number.isFinite(n) || n < minimum) {
+    throw new Error(`Minimum convert amount is ${minimum.toFixed(2)}.`);
   }
   return trimmed;
+}
+
+export function validateNuvionStablecoinAmount(amount: string): string {
+  return validateConvertAmount(amount, NUVION_STABLECOIN_MIN_AMOUNT);
 }
 
 export function formatConvertAmount(value: string | null | undefined): string {

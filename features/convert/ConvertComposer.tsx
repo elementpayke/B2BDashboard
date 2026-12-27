@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { describeConversionRate, formatConvertAmount, type ConversionOut } from "@/lib/services/conversions";
+import { describeConversionRate, formatConvertAmount, NUVION_STABLECOIN_MIN_AMOUNT, type ConversionOut } from "@/lib/services/conversions";
 import { isQuotableRoute, isStellarLeg, resolveConvertRoute, type ConvertRoute } from "@/lib/services/convertRoutes";
 import { CONVERSION_STAGE_LABELS, isTerminalConversionStatus } from "@/lib/services/ledgerConversions";
 import { cn } from "@/lib/utils";
@@ -299,6 +299,9 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
   const amountValue = amountInputValue(String(p.amount || ""));
   const amountNum = amountValue ?? Number.NaN;
   const amountZero = amountValue === 0;
+  const bridged = isStellarLeg(source) || isStellarLeg(dest);
+  const belowStablecoinMin =
+    bridged && Number.isFinite(amountNum) && amountNum > 0 && amountNum < NUVION_STABLECOIN_MIN_AMOUNT;
   const balance = typeof source?.balanceAmount === "number" ? source.balanceAmount : null;
   const overBalance = balance !== null && Number.isFinite(amountNum) && amountNum > 0 && amountNum > balance;
   const emptyBalance = balance !== null && balance <= 0;
@@ -309,6 +312,7 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
     Boolean(source && dest) &&
     Number.isFinite(amountNum) &&
     amountNum > 0 &&
+    !belowStablecoinMin &&
     !overBalance &&
     !emptyBalance &&
     !p.quoteLoading;
@@ -485,8 +489,8 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
                     aria-label={`Amount to convert, ${source?.currency || ""}`.trim()}
                     placeholder="0.00"
                     value={p.amount}
-                    aria-invalid={amountRejected || amountZero || undefined}
-                    aria-describedby={amountRejected || amountZero ? "convert-amount-hint" : undefined}
+                    aria-invalid={amountRejected || amountZero || belowStablecoinMin || undefined}
+                    aria-describedby={amountRejected || amountZero || belowStablecoinMin ? "convert-amount-hint" : undefined}
                     onChange={(e) => onAmountInput(e.target.value)}
                     className="h-14 min-w-0 flex-1 border-0 bg-transparent text-right font-mono text-page tabular-nums text-foreground outline-none placeholder:text-placeholder desktop:text-hero"
                   />
@@ -500,11 +504,13 @@ export default function ConvertComposer({ containerRef, ...p }: ConvertComposerP
                   </Button>
                 ) : null}
               </div>
-              {amountRejected || amountZero ? (
+              {amountRejected || amountZero || belowStablecoinMin ? (
                 <p id="convert-amount-hint" role="alert" className="pb-3 text-body text-destructive-text">
                   {amountRejected
                     ? "Use numbers only, for example 250 or 250.50. Amounts can’t be negative."
-                    : "Enter an amount above 0."}
+                    : belowStablecoinMin
+                      ? "Minimum USDC or USDT amount is 5.00."
+                      : "Enter an amount above 0."}
                 </p>
               ) : null}
               <button
