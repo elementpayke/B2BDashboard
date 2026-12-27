@@ -136,6 +136,33 @@ export async function quoteCollect(request: NextRequest, linkId: string): Promis
   return forward(request, `${upstreamPath(linkId)}/collect/quotes`, { method: "POST", body: JSON.stringify(picked) });
 }
 
+/** Rate, fee and totals as the payer types. Read-only upstream, so it needs no origin check beyond the body shape. */
+export async function estimatePayment(request: NextRequest, linkId: string): Promise<Response> {
+  const blocked = rejectCrossOrigin(request);
+  if (blocked) return blocked;
+  if (!LINK_ID.test(linkId)) return notFound();
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_BYTES) return envelope(413, "That request is too large.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return envelope(400, "Send the amount as JSON.");
+  }
+  if (!parsed || typeof parsed !== "object") return envelope(400, "Send the amount as JSON.");
+  const r = parsed as Record<string, unknown>;
+  const country = text(r.country_code);
+  const amount = text(r.amount);
+  const body = {
+    method: r.method,
+    pay_currency: r.pay_currency,
+    side: r.side === "pay" ? "pay" : "receive",
+    ...(country ? { country_code: country } : {}),
+    ...(amount ? { amount } : {}),
+  };
+  return forward(request, `${upstreamPath(linkId)}/estimate`, { method: "POST", body: JSON.stringify(body) });
+}
+
 export async function getInstructions(request: NextRequest, linkId: string, paymentId: string): Promise<Response> {
   if (!LINK_ID.test(linkId) || !PAYMENT_ID.test(paymentId)) return notFound();
   return forward(request, `${upstreamPath(linkId)}/payments/${paymentId}/instructions`, { method: "GET" });
