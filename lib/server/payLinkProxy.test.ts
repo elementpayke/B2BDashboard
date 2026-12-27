@@ -110,7 +110,11 @@ describe("payLinkProxy", () => {
     call.mockResolvedValue(json(200, { status: "success", data: {} }));
     expect((await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=../x`), LINK)).status).toBe(400);
     await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=ug`), LINK);
-    expect(call.mock.calls[0][0]).toBe(`/api/public/v1/payment-links/${LINK}/collect/networks?country_code=UG`);
+    expect(call.mock.calls[0][0]).toBe(`/api/public/v1/payment-links/${LINK}/collect/networks?country_code=UG&method=momo_collect`);
+    await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=ng&method=bank_collect`), LINK);
+    await getCollectNetworks(req(`/api/pay/${LINK}/collect/networks?country_code=ng&method=../admin`), LINK);
+    expect(call.mock.calls[1][0]).toContain("country_code=NG&method=bank_collect");
+    expect(call.mock.calls[2][0]).toContain("country_code=NG&method=momo_collect");
 
     const body = JSON.stringify({
       country_code: "UG",
@@ -121,9 +125,10 @@ describe("payLinkProxy", () => {
       wallet_address: "0xattacker",
     });
     await quoteCollect(req(`/api/pay/${LINK}/collect/quotes`, { method: "POST", body, headers: { origin: "https://app.mboka.test" } }), LINK);
-    const [path, init] = call.mock.calls[1];
+    const [path, init] = call.mock.calls[3];
     expect(path).toBe(`/api/public/v1/payment-links/${LINK}/collect/quotes`);
     expect(JSON.parse(init.body)).toEqual({
+      method: "momo_collect",
       country_code: "UG",
       network_id: "net_mtn",
       phone: "0772123456",
