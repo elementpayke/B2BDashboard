@@ -18,7 +18,7 @@ export type PhoneInputProps = Omit<
 /**
  * Mobile number input with the corridor's country code collected for the
  * user: they type the local part only, a leading trunk 0 is dropped, and a
- * pasted `+254…` / `00254…` number is folded into the prefix. Pair with
+ * pasted `+254…` / `00254…` / `254…` number is folded into the prefix. Pair with
  * <Field>; validate with `mobileNumberError` from lib/services/phone.
  */
 export function PhoneInput({
@@ -59,7 +59,10 @@ export function PhoneInput({
           if (!raw.replace(/\D/g, "")) return onValueChange("");
           // Pasted / typed full numbers carry their own code; otherwise the
           // typed digits are the national part after the fixed prefix.
-          const full = /^\s*(\+|00)/.test(raw) ? raw : `+${dialCode}${localDigits(raw.replace(/\D/g, ""), dialCode)}`;
+          // A full number typed without the plus ("256772123456") is the same number.
+          const full = /^\s*(\+|00)/.test(raw)
+            ? raw
+            : `+${dialCode}${localDigits(nationalPart(raw.replace(/\D/g, ""), dialCode), dialCode)}`;
           onValueChange(toE164(full, dialCode));
         }}
         className="h-full min-w-0 flex-1 border-0 bg-transparent px-3.5 font-mono tabular-nums text-title desktop:text-lead text-foreground outline-none placeholder:text-placeholder disabled:cursor-not-allowed disabled:opacity-60"
