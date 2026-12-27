@@ -34,6 +34,7 @@ import {
 } from "@/lib/services/paymentLinks";
 import { CopyLinkButton } from "./CopyLinkButton";
 import MethodMark from "./MethodMark";
+import { onRadioKeyDown } from "./radioKeys";
 import { usePublicLink, usePublicPayment, useStartPayment } from "./usePaymentLinks";
 
 const MBOKA_URL = "https://www.mboka.finance";
@@ -171,7 +172,7 @@ function PoweredBy() {
       href={ELEMENTPAY_URL}
       target="_blank"
       rel="noopener"
-      className="inline-block pt-1 font-semibold text-muted-foreground underline underline-offset-4 outline-none hover:text-link focus-visible:shadow-focus"
+      className="inline-flex min-h-11 items-center font-semibold text-muted-foreground underline underline-offset-4 outline-none hover:text-link focus-visible:shadow-focus"
     >
       Powered by ElementPay
     </a>
@@ -503,7 +504,7 @@ function PayerForm({
               value={amount}
               mono
               inputMode="decimal"
-              placeholder="0.00"
+              placeholder="25.00"
               onChange={(e) => setAmount(e.target.value)}
               onBlur={() => (cross && typed ? setQuotedAmount(typed) : undefined)}
             />
@@ -511,7 +512,7 @@ function PayerForm({
         ) : null}
         {cross ? (
           quote.data ? (
-            <div className="flex flex-col gap-1" role="status">
+            <div className="flex flex-col gap-1">
               <span className="text-label font-bold uppercase tracking-label text-subtle-foreground">You pay</span>
               <Amount value={quote.data.pay_amount} currency={currency} size="hero" />
               <p className="text-body leading-body text-muted-foreground">
@@ -527,7 +528,9 @@ function PayerForm({
               </p>
             </div>
           ) : quote.isFetching ? (
-            <Skeleton className="h-10 w-2/3 rounded-sm" aria-label="Working out what you pay" />
+            <div aria-busy="true" aria-label="Working out what you pay">
+              <Skeleton className="h-10 w-2/3 rounded-sm" />
+            </div>
           ) : null
         ) : !open ? (
           <Amount value={link.amount} currency={link.currency} size="hero" />
@@ -593,12 +596,14 @@ function PayerForm({
               );
               const rowClass = cn("flex min-h-14 w-full items-center gap-3.5 px-3.5 py-2 text-left", on && "bg-accent");
               return (
-                <li key={m}>
+                <li key={m} role={option.methods.length > 1 ? "presentation" : undefined}>
                   {option.methods.length > 1 ? (
                     <button
                       type="button"
                       role="radio"
                       aria-checked={on}
+                      tabIndex={on ? 0 : -1}
+                      onKeyDown={onRadioKeyDown}
                       onClick={() => setMethod(m)}
                       className={cn(rowClass, "cursor-pointer outline-none hover:bg-muted focus-visible:shadow-focus", on && "hover:bg-accent")}
                     >

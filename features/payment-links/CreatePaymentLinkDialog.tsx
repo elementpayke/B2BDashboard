@@ -28,6 +28,7 @@ import {
 import AccountMark from "./AccountMark";
 import { CopyLinkButton } from "./CopyLinkButton";
 import MethodMark from "./MethodMark";
+import { onRadioKeyDown } from "./radioKeys";
 import ShareBlock from "./ShareBlock";
 import { useCreateLink } from "./usePaymentLinks";
 
@@ -100,6 +101,8 @@ function OptionCards<T extends string>({
             type="button"
             role="radio"
             aria-checked={value === o.value}
+            tabIndex={value === o.value ? 0 : -1}
+            onKeyDown={onRadioKeyDown}
             onClick={() => onChange(o.value)}
             className={cn(
               "flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border px-3 py-2.5 text-left outline-none focus-visible:shadow-focus",
@@ -144,7 +147,7 @@ function SwitchRow({
         onClick={locked ? undefined : onToggle}
         className={cn(
           "flex w-full cursor-pointer items-center gap-3.5 px-4 text-left outline-none hover:bg-muted focus-visible:shadow-focus",
-          nested ? "min-h-14 py-2 pl-14" : "min-h-18 py-3",
+          nested ? "min-h-14 py-2 pl-8" : "min-h-18 py-3",
           locked && "cursor-default hover:bg-transparent",
         )}
       >
@@ -156,7 +159,7 @@ function SwitchRow({
         <span
           aria-hidden
           className={cn(
-            "flex h-6 w-11 shrink-0 items-center rounded-pill px-0.5 transition-[background-color] duration-150 ease-standard motion-reduce:transition-none",
+            "flex h-7 w-12 shrink-0 items-center rounded-pill px-1 transition-[background-color] duration-150 ease-standard motion-reduce:transition-none",
             checked ? "justify-end bg-primary" : "justify-start bg-surface-3",
           )}
         >
@@ -437,6 +440,8 @@ function CreateFlow({
                     type="button"
                     role="radio"
                     aria-checked={expiry === c.value}
+                    tabIndex={expiry === c.value ? 0 : -1}
+                    onKeyDown={onRadioKeyDown}
                     onClick={() => setExpiry(c.value)}
                     className={cn(
                       "inline-flex min-h-11 cursor-pointer items-center rounded-pill border px-3.5 text-body-lg font-bold outline-none focus-visible:shadow-focus",
