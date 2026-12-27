@@ -44,16 +44,16 @@ export default function ShareBlock({ link, preview = false }: { link: PaymentLin
         </div>
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <Button asChild variant="secondary">
+        <Button asChild variant="secondary" className="px-2">
           <a href={whatsappHref(link)} target="_blank" rel="noreferrer">
             WhatsApp
           </a>
         </Button>
-        <Button variant="secondary" aria-expanded={qr} onClick={() => setQr((on) => !on)}>
+        <Button variant="secondary" className="px-2" aria-expanded={qr} onClick={() => setQr((on) => !on)}>
           QR code
         </Button>
-        <Button variant="secondary" onClick={share}>
-          <span aria-live="polite">{shared === "copied" ? "Copied" : shared === "failed" ? "Couldn’t share" : "Share"}</span>
+        <Button variant="secondary" className="px-2" onClick={share}>
+          <span aria-live="polite">{shared === "copied" ? "Copied" : shared === "failed" ? "Try again" : "Share"}</span>
         </Button>
       </div>
       {qr ? (

@@ -16410,7 +16410,8 @@ button.ep-card-face:focus-visible {
    the form sits in a panel on a wider wash with two faint Chamfer marks.
    Brand tokens only, so it follows light and dark. */
 [data-slot="pay-page"] {
-  overflow: hidden;
+  /* clip, not hidden: hidden would make this the scroll container and unstick the pay button. */
+  overflow: clip;
   background:
     radial-gradient(130% 46% at 50% -12%, color-mix(in srgb, var(--indigo) 13%, transparent), transparent 72%),
     var(--bg);

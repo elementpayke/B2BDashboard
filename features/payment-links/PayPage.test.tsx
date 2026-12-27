@@ -117,6 +117,20 @@ describe("PayPage — what the payer sees first", () => {
     expect(screen.getByRole("button", { name: "Get bank details · 140.00 CAD" })).toBeInTheDocument();
   });
 
+  it("moves between ways to pay with the arrow keys, like native radios", async () => {
+    api.link.mockResolvedValue(CAD_LINK);
+    renderPage();
+    const interac = await screen.findByRole("radio", { name: /Interac e-Transfer/ });
+    const transfer = screen.getByRole("radio", { name: /Bank transfer/ });
+    expect(interac).toHaveAttribute("tabindex", "0");
+    expect(transfer).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(interac, { key: "ArrowDown" });
+    expect(transfer).toHaveAttribute("aria-checked", "true");
+    expect(transfer).toHaveFocus();
+    fireEvent.keyDown(transfer, { key: "ArrowDown" });
+    expect(interac).toHaveAttribute("aria-checked", "true");
+  });
+
   it("links the Mboka logo and credits ElementPay", async () => {
     api.link.mockResolvedValue(CAD_LINK);
     renderPage();
