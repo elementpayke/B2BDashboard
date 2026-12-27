@@ -22,6 +22,10 @@ import {
   shareText,
   startPayOption,
   whatsappHref,
+  collectDetailErrors,
+  collectIdentityErrors,
+  methodsForAccount,
+  normalizeCollectNetworks,
 } from "./paymentLinks";
 
 describe("payment links — accounts and limits", () => {
@@ -338,5 +342,41 @@ describe("payment links — creating and sharing", () => {
     const link = { title: "Workshop seat", url: "https://app.mboka.co/pay/pl_x" };
     expect(shareText(link)).toBe("Workshop seat: https://app.mboka.co/pay/pl_x");
     expect(whatsappHref(link)).toBe(`https://wa.me/?text=${encodeURIComponent(shareText(link))}`);
+  });
+});
+
+describe("payment links — mobile money from other African countries", () => {
+  it("offers the rail only for a USDT account on Polygon", () => {
+    expect(methodsForAccount({ currency: "USDT", network: "Polygon" })).toEqual(["bank_transfer", "momo_collect"]);
+    expect(methodsForAccount({ currency: "USDT", network: "Base" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USDT" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USDC", network: "Polygon" })).toEqual(["crypto", "bank_transfer"]);
+    expect(methodLabel("momo_collect")).toBe("Mobile money");
+    expect(methodCta("momo_collect")).toBe("Send payment prompt");
+    expect(needsEmail("momo_collect")).toBe(true);
+  });
+
+  it("checks the payer's details and ID before the round trip", () => {
+    expect(collectDetailErrors({ network: "n1", name: "Amina Yusuf", email: "a@example.com", phone: "0772123456" })).toEqual({});
+    expect(collectDetailErrors({ network: "", name: "Amina", email: "a@", phone: "07" })).toEqual({
+      network: "Choose your mobile money network.",
+      name: "Enter your first and last name.",
+      email: "Enter a valid email address.",
+      phone: "Enter the mobile money number that will pay.",
+    });
+    const now = new Date("2026-12-27T00:00:00Z");
+    const ok = { dob: "1991-03-14", idType: "passport", idNumber: "A1234567", address: "1 Main Street", additionalId: "" };
+    expect(collectIdentityErrors(ok, null, now)).toEqual({});
+    expect(collectIdentityErrors({ ...ok, dob: "2010-01-01" }, null, now).dob).toBe("You need to be 18 or older to pay this way.");
+    expect(collectIdentityErrors({ ...ok, dob: "" }, null, now).dob).toBe("Enter your date of birth.");
+    expect(collectIdentityErrors(ok, "bvn", now).additionalId).toBe("Enter your BVN.");
+  });
+
+  it("fails closed on malformed network lists", () => {
+    expect(
+      normalizeCollectNetworks({ currency: "ugx", networks: [{ id: "n1", name: "MTN", min_amount: "500.00" }, { id: "", name: "x" }, "nope"], needs_additional_id: null }),
+    ).toEqual({ currency: "UGX", networks: [{ id: "n1", name: "MTN", minAmount: "500.00", maxAmount: null }], needsAdditionalId: null });
+    expect(normalizeCollectNetworks({ networks: [] })).toBeNull();
+    expect(normalizeCollectNetworks(null)).toBeNull();
   });
 });
