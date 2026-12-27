@@ -153,7 +153,7 @@ export default function PayPage({
             target="_blank"
             rel="noopener"
             aria-label="Mboka, opens in a new tab"
-            className="inline-flex min-h-11 items-center rounded-sm outline-none focus-visible:shadow-focus"
+            className="inline-flex min-h-11 items-center rounded-sm no-underline outline-none focus-visible:shadow-focus"
           >
             <MbokaLogo size={28} />
           </a>
