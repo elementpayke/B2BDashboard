@@ -94,6 +94,17 @@ describe("payLinkProxy", () => {
     });
   });
 
+  it("leaves the email out for a mobile money payer who gave none", async () => {
+    call.mockResolvedValue(json(201, { status: "success", data: { id: PAY } }));
+    const body = JSON.stringify({ method: "mpesa", payer: { name: "Amina", phone: "0712345678", email: "" } });
+    await startPayment(
+      req(`/api/pay/${LINK}/payments`, { method: "POST", body, headers: { origin: "https://app.mboka.test" } }),
+      LINK,
+    );
+    const [, init] = call.mock.calls[0];
+    expect(JSON.parse(init.body)).toEqual({ method: "mpesa", payer: { name: "Amina", phone: "0712345678" } });
+  });
+
   it("refuses cross-origin and non-JSON payment starts", async () => {
     const cross = await startPayment(
       req(`/api/pay/${LINK}/payments`, { method: "POST", body: "{}", headers: { origin: "https://evil.example" } }),
