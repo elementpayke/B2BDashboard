@@ -186,7 +186,14 @@ function PaymentProgress({
             </DetailRow>
           ) : null}
         </dl>
-        <p className="pt-3">You can close this page.</p>
+        <p className="pt-3">
+          {contact.email ? (
+            <>
+              We’re emailing your receipt to <strong className="text-foreground">{contact.email}</strong>.{" "}
+            </>
+          ) : null}
+          You can close this page.
+        </p>
       </Center>
     );
   }

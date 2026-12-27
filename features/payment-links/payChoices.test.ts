@@ -97,7 +97,9 @@ describe("detailErrors — checked before anything is sent", () => {
 
   it("checks the email and the bank only when they are asked for", () => {
     expect(detailErrors({ needs: collect, dialCode: "256", ...good, email: "amina@" }).email).toBe("Enter a valid email address.");
-    expect(detailErrors({ needs: momo, dialCode: "256", ...good, email: "nope" }).email).toBeUndefined();
+    // Not needed for mobile money, but a typed address has to be one a receipt can reach.
+    expect(detailErrors({ needs: momo, dialCode: "256", ...good, email: "nope" }).email).toBe("Enter a valid email address.");
+    expect(detailErrors({ needs: momo, dialCode: "256", ...good, email: "  " }).email).toBeUndefined();
     expect(detailErrors({ needs: { ...collect, bank: true }, dialCode: "256", ...good }).bank).toBe("Choose your bank.");
     expect(detailErrors({ needs: collect, dialCode: "256", ...good }).bank).toBeUndefined();
   });
