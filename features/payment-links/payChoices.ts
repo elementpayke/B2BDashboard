@@ -137,6 +137,7 @@ export function payChoices(option: PayOption, momoNetworks: CollectNetwork[] | n
 export type DetailNeeds = {
   /** A phone number: the one that gets the prompt, or the payer's contact number for a bank payment. */
   phone: boolean;
+  /** The method itself needs an email. Where it doesn't, the payer may still give one for a receipt. */
   email: boolean;
   /** The payer's bank, picked from the country's list. */
   bank: boolean;
@@ -171,7 +172,8 @@ export function detailErrors(input: {
   const errors: DetailErrors = {};
   const words = input.name.trim().split(/\s+/).filter(Boolean).length;
   if (needs.fullName ? words < 2 : words < 1) errors.name = needs.fullName ? "Enter your first and last name." : "Enter your name.";
-  if (needs.email) {
+  // Optional where the method doesn't need it, but a typed address must still be one we can send to.
+  if (needs.email || input.email.trim()) {
     const email = payerErrors({ name: "x", email: input.email }).email;
     if (email) errors.email = email;
   }
