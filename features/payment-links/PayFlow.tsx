@@ -352,7 +352,7 @@ function PaySteps({
   const begin = (quote: PublicQuote | null) => {
     if (!choice || !needs) return;
     const who: Contact = {
-      ...(needs.email ? { email: email.trim() } : {}),
+      ...(email.trim() ? { email: email.trim() } : {}),
       ...(needs.phone ? { phone } : {}),
       label: choice.label,
       ...(quote
@@ -366,7 +366,7 @@ function PaySteps({
         method: choice.method,
         payer: {
           name: name.trim(),
-          ...(needs.email ? { email: email.trim() } : {}),
+          ...(email.trim() ? { email: email.trim() } : {}),
           ...(needs.phone ? { phone } : {}),
           ...(choice.channel ? { channel: choice.channel } : {}),
         },
@@ -459,7 +459,7 @@ function PaySteps({
     details: (
       <>
         <b className="font-bold text-foreground">{name.trim()}</b>
-        {needs?.phone && phone ? <span className="font-mono"> · {phone}</span> : needs?.email ? ` · ${email.trim()}` : null}
+        {needs?.phone && phone ? <span className="font-mono"> · {phone}</span> : email.trim() ? ` · ${email.trim()}` : null}
       </>
     ),
     identity: "ID added",
@@ -668,15 +668,17 @@ function PaySteps({
         <Field label="Your name" labelStyle="form" hint={needs.fullName ? "As it appears on your ID." : undefined} error={show("details", dErrors.name)}>
           <Input value={name} autoComplete="name" maxLength={120} onChange={(e) => setName(e.target.value)} />
         </Field>
-        {needs.email ? (
+        {
           <Field
             label={choice!.method === "interac" ? "Email for the Interac request" : "Email for your receipt"}
             labelStyle="form"
+            optional={!needs.email}
+            hint={needs.email ? undefined : "Leave it empty if you don’t need a receipt."}
             error={show("details", dErrors.email)}
           >
             <Input value={email} type="email" autoComplete="email" inputMode="email" maxLength={254} onChange={(e) => setEmail(e.target.value)} />
           </Field>
-        ) : null}
+        }
       </>
     ) : null,
     identity: (

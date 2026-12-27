@@ -543,7 +543,7 @@ describe("PayPage — when something goes wrong", () => {
 });
 
 describe("PayPage — only the details a method needs", () => {
-  it("asks mobile money payers for a phone and a name, never an email", async () => {
+  it("asks mobile money payers for a phone and a name, and never requires an email", async () => {
     api.link.mockResolvedValue(KES_LINK);
     api.start.mockResolvedValue(payment({ method: "mpesa", next: "ussd" }));
     renderPage();
@@ -551,12 +551,46 @@ describe("PayPage — only the details a method needs", () => {
     next();
     expect(screen.getByText("+254")).toBeInTheDocument();
     expect(screen.getByText("We send the prompt to this phone.")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Email/)).toBeNull();
+    // An email is offered for a receipt, never required.
+    expect(screen.getByLabelText(/Email for your receipt/)).not.toBeRequired();
+    expect(screen.getByText("Leave it empty if you don’t need a receipt.")).toBeInTheDocument();
     type("M-Pesa number", "0712345678");
     type("Your name", "Amina Yusuf");
     press("Pay 2,500.00 KES");
     await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
     expect(api.start).toHaveBeenCalledWith(LINK_ID, { method: "mpesa", payer: { name: "Amina Yusuf", phone: "+254712345678" } });
+  });
+
+  it("sends a mobile money payer's email when they give one, so they get a receipt", async () => {
+    api.link.mockResolvedValue(KES_LINK);
+    api.start.mockResolvedValue(payment({ method: "mpesa", next: "ussd" }));
+    api.status.mockResolvedValue(payment({ method: "mpesa", status: "paid" }));
+    renderPage();
+    await screen.findByRole("radio", { name: /M-Pesa/ });
+    next();
+    type("M-Pesa number", "0712345678");
+    type("Your name", "Amina Yusuf");
+    type(/Email for your receipt/, "amina@");
+    press("Pay 2,500.00 KES");
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
+    expect(api.start).not.toHaveBeenCalled();
+    type(/Email for your receipt/, " amina@example.com ");
+    press("Pay 2,500.00 KES");
+    await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
+    expect(api.start).toHaveBeenCalledWith(LINK_ID, {
+      method: "mpesa",
+      payer: { name: "Amina Yusuf", email: "amina@example.com", phone: "+254712345678" },
+    });
+    expect(await screen.findByText("Payment received")).toBeInTheDocument();
+    expect(screen.getByText(/emailing your receipt to/)).toHaveTextContent("amina@example.com");
+  });
+
+  it("promises no receipt to a payer who gave no email", async () => {
+    api.link.mockResolvedValue(KES_LINK);
+    api.status.mockResolvedValue(payment({ method: "mpesa", status: "paid" }));
+    renderPage({ paymentId: PAY_ID });
+    expect(await screen.findByText("Payment received")).toBeInTheDocument();
+    expect(screen.queryByText(/emailing your receipt/)).toBeNull();
   });
 
   it("asks Interac payers for the email the request goes to", async () => {
@@ -570,7 +604,7 @@ describe("PayPage — only the details a method needs", () => {
     press("Pay 140.00 CAD");
     expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
     type("Your name", " Dana Lee ");
-    type("Email for the Interac request", "dana@example.com");
+    type(/Email for the Interac request/, "dana@example.com");
     press("Pay 140.00 CAD");
     await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
     expect(api.start).toHaveBeenCalledWith(LINK_ID, { method: "interac", payer: { name: "Dana Lee", email: "dana@example.com" } });
@@ -594,7 +628,7 @@ describe("PayPage — only the details a method needs", () => {
     await screen.findByRole("radio", { name: /Pay by bank/ });
     next();
     type("Your name", "Anna Schmidt");
-    type("Email for your receipt", "anna@example.com");
+    type(/Email for your receipt/, "anna@example.com");
     press("Continue to your bank");
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/api/pay/${LINK_ID}/payments/${PAY_ID}/checkout`));
     expect(api.start).toHaveBeenCalledWith(LINK_ID, {
@@ -604,13 +638,13 @@ describe("PayPage — only the details a method needs", () => {
     });
   });
 
-  it("asks wallet payers for a name only", async () => {
+  it("asks wallet payers for a name, with an email only if they want a receipt", async () => {
     api.link.mockResolvedValue({ ...EUR_LINK, currency: "USDT", methods: ["bank_transfer"], payOptions: [opt(null, "USDT", ["bank_transfer"])] });
     api.start.mockResolvedValue(payment({ method: "bank_transfer", next: "instructions" }));
     renderPage();
     expect(await screen.findByRole("radio", { name: /Wallet transfer.*Minutes/ })).toBeInTheDocument();
     next();
-    expect(screen.queryByLabelText(/Email/)).toBeNull();
+    expect(screen.getByLabelText(/Email for your receipt/)).toHaveValue("");
     expect(screen.queryByLabelText(/number/)).toBeNull();
     type("Your name", "Amina Yusuf");
     press("Get wallet address");
@@ -770,7 +804,7 @@ describe("PayPage — paying from another African country", () => {
     expect(screen.getByText(`+${dial}`)).toBeInTheDocument();
     type("MTN Mobile Money number", typed);
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     expect(screen.queryByText(/Too short|Too long|isn’t a/)).toBeNull();
     fillIdentity();
@@ -801,7 +835,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("MTN Mobile Money number", typed);
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -826,7 +860,7 @@ describe("PayPage — paying from another African country", () => {
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.getByText(/\+256712345678/)).toBeInTheDocument();
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     expect(step("Your details")).toHaveAttribute("aria-current", "step");
     expect(api.collectQuote).not.toHaveBeenCalled();
@@ -852,7 +886,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("Airtel Money number", "0752 123 456");
     type("Your name", "Amina");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     expect(screen.getByText("Enter your first and last name.")).toBeInTheDocument();
     type("Your name", "Amina Yusuf");
@@ -892,7 +926,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("MTN Mobile Money number", "0801 234 5678");
     type("Your name", "Ada Obi");
-    type("Email for your receipt", "ada@example.com");
+    type(/Email for your receipt/, "ada@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -927,7 +961,7 @@ describe("PayPage — paying from another African country", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Stanbic Bank/ }));
     type("Phone number", "0772123456");
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -959,7 +993,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("MTN Mobile Money number", "0772123456");
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -976,7 +1010,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("MTN Mobile Money number", "0772123456");
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -997,7 +1031,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("MTN Mobile Money number", "0772123456");
     type("Your name", "Amina Yusuf");
-    type("Email for your receipt", "amina@example.com");
+    type(/Email for your receipt/, "amina@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
@@ -1041,7 +1075,7 @@ describe("PayPage — paying from another African country", () => {
     next();
     type("Wave number", "0712345678");
     type("Your name", "Awa Koné");
-    type("Email for your receipt", "awa@example.com");
+    type(/Email for your receipt/, "awa@example.com");
     next();
     fillIdentity();
     press("See what you’ll pay");
