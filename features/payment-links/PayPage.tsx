@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import MbokaLogo from "@/components/brand/MbokaLogo";
 import MbokaMark from "@/components/brand/MbokaMark";
-import { DetailRow, Flag, Initials, Notice, PickList, PickRow, SearchBox, SectionLabel } from "@/components/patterns/flow";
+import { DetailRow, Flag, Notice, PickList, PickRow, SearchBox, SectionLabel } from "@/components/patterns/flow";
 import { Amount, formatAmount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
@@ -12,11 +12,11 @@ import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { QK } from "@/lib/api/queryKeys";
-import { countryName } from "@/lib/data/isoCountries";
 import { cn } from "@/lib/utils";
 import {
   countryFlagUrl,
   failureView,
+  isCollect,
   isWalletTransfer,
   methodCta,
   methodLabel,
@@ -32,16 +32,14 @@ import {
   type PublicLink,
   type PublicPayment,
 } from "@/lib/services/paymentLinks";
+import CollectPay from "./CollectPay";
 import { CopyLinkButton } from "./CopyLinkButton";
 import MethodMark from "./MethodMark";
+import { Merchant, PoweredBy, clock, placeName, useNow, type Contact } from "./payParts";
 import { onRadioKeyDown } from "./radioKeys";
 import { usePublicLink, usePublicPayment, useStartPayment } from "./usePaymentLinks";
 
 const MBOKA_URL = "https://www.mboka.finance";
-const ELEMENTPAY_URL = "https://www.elementpay.net";
-
-/** What the payer typed, kept so the waiting screen can say where we sent the request. */
-type Contact = { email?: string; phone?: string };
 
 export default function PayPage({
   linkId,
@@ -166,32 +164,6 @@ export default function PayPage({
   );
 }
 
-function PoweredBy() {
-  return (
-    <a
-      href={ELEMENTPAY_URL}
-      target="_blank"
-      rel="noopener"
-      className="inline-flex min-h-11 items-center font-semibold text-muted-foreground underline underline-offset-4 outline-none hover:text-link focus-visible:shadow-focus"
-    >
-      Powered by ElementPay
-    </a>
-  );
-}
-
-function Merchant({ link }: { link: PublicLink }) {
-  return (
-    <div className="flex items-center gap-3">
-      <Initials name={link.businessName} />
-      <div className="min-w-0">
-        <span className="block text-label font-bold uppercase tracking-label text-subtle-foreground">{link.businessName}</span>
-        <h1 className="font-display text-headline font-bold tracking-title">{link.title}</h1>
-        {link.description ? <p className="text-body-lg text-muted-foreground">{link.description}</p> : null}
-      </div>
-    </div>
-  );
-}
-
 /** A single-column state: who is asking, then what happened. */
 function Lone({ link, children }: { link?: PublicLink; children: ReactNode }) {
   return (
@@ -251,9 +223,6 @@ function Center({
   );
 }
 
-const placeName = (option: PayOption) =>
-  option.countryCode ? (countryName(option.countryCode) ?? option.countryCode) : "Any country";
-
 const methodNames = (option: PayOption) => option.methods.map((m) => methodLabel(m, option.currency)).join(", ");
 
 function CountryList({
@@ -298,21 +267,6 @@ function CountryList({
   );
 }
 
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [active]);
-  return now;
-}
-
-const clock = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
-
 function PayerForm({
   link,
   detectedCountry,
@@ -356,7 +310,7 @@ function PayerForm({
     queryKey: [QK.publicLinkQuote, link.id, option?.currency, method, receive],
     queryFn: () =>
       publicPayApi.quote(link.id, { pay_currency: option!.currency, method, ...(open && receive ? { amount: receive } : {}) }),
-    enabled: cross && Boolean(option && method && receive),
+    enabled: cross && !isCollect(method) && Boolean(option && method && receive),
     retry: false,
     staleTime: Infinity,
   });
@@ -389,6 +343,30 @@ function PayerForm({
   }
 
   const currency = option.currency;
+  const multi = options.length > 1;
+  const sheetDialog = (
+    <Dialog open={sheet} onOpenChange={setSheet}>
+      {sheet ? (
+        <DialogContent title="Where are you paying from?" description="Pick the country of your bank or mobile money account.">
+          <CountryList options={options} current={option} onPick={choose} />
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  );
+  if (isCollect(method)) {
+    return (
+      <>
+        <CollectPay
+          key={option.countryCode ?? "any"}
+          link={link}
+          option={option}
+          onChangeCountry={multi ? () => setSheet(true) : undefined}
+          onStarted={onStarted}
+        />
+        {sheetDialog}
+      </>
+    );
+  }
   const errors = payerFormErrors({ method, currency, name, email, phone });
   const amountError = open && !typed ? "Enter an amount like 25.00." : undefined;
   const handingOff = start.isSuccess && start.data.next === "checkout";
@@ -459,7 +437,6 @@ function PayerForm({
     </div>
   );
 
-  const multi = options.length > 1;
   const from = (
     <>
       <span className="text-muted-foreground">Paying from</span>
@@ -641,13 +618,7 @@ function PayerForm({
         </p>
       </div>
 
-      <Dialog open={sheet} onOpenChange={setSheet}>
-        {sheet ? (
-          <DialogContent title="Where are you paying from?" description="Pick the country of your bank or mobile money account.">
-            <CountryList options={options} current={option} onPick={choose} />
-          </DialogContent>
-        ) : null}
-      </Dialog>
+      {sheetDialog}
     </form>
   );
 }

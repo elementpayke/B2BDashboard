@@ -9,6 +9,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { countryName } from "@/lib/data/isoCountries";
 import {
+  COLLECT_COUNTRIES,
+  isCollect,
   isOpenAmount,
   linkStatusView,
   methodLabel,
@@ -132,9 +134,14 @@ export default function PaymentLinkDetail({
               <DetailRow label="Collected">
                 {Number(data.paid_total) > 0 ? <Amount value={data.paid_total} currency={data.currency} /> : "Nothing yet"}
               </DetailRow>
-              <DetailRow label={`From ${payFromLabel(data.currency, countryName)} · ${data.currency}`}>
-                {names(data.methods, data.currency)}
-              </DetailRow>
+              {data.methods.some((m) => !isCollect(m)) ? (
+                <DetailRow label={`From ${payFromLabel(data.currency, countryName)} · ${data.currency}`}>
+                  {names(data.methods.filter((m) => !isCollect(m)), data.currency)}
+                </DetailRow>
+              ) : null}
+              {data.methods.some(isCollect) ? (
+                <DetailRow label={`From ${COLLECT_COUNTRIES.length} African countries`}>Mobile money</DetailRow>
+              ) : null}
               {otherPay.map(([currency, methods]) => (
                 <DetailRow key={currency} label={`From ${payFromLabel(currency, countryName)} · ${currency}`}>
                   {names(methods, currency)}

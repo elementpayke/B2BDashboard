@@ -15,9 +15,12 @@ import {
   expiryIso,
   isLinkReceivingAccount,
   linkFormErrors,
+  COLLECT_COUNTRIES,
+  isCollect,
   linkLimits,
   methodLabel,
   methodMerchantHint,
+  methodsForAccount,
   methodsForCurrency,
   normalizeAmountInput,
   payFromLabel,
@@ -211,7 +214,7 @@ function CreateFlow({
   const pickAccount = (next: LinkAccount) => {
     if (next.accountId !== accountId) {
       setAccountId(next.accountId);
-      setPay({ [next.currency]: methodsForCurrency(next.currency) });
+      setPay({ [next.currency]: methodsForAccount(next) });
     }
     setStep(2);
   };
@@ -238,7 +241,7 @@ function CreateFlow({
 
   const toggleMethod = (cur: string, method: string) => {
     setPay((prev) => {
-      const live = methodsForCurrency(cur);
+      const live = cur === currency && account ? methodsForAccount(account) : methodsForCurrency(cur);
       const on = prev[cur] ?? [];
       if (!on.includes(method)) return { ...prev, [cur]: live.filter((m) => m === method || on.includes(m)) };
       const rest = on.filter((m) => m !== method);
@@ -268,7 +271,7 @@ function CreateFlow({
         amount_mode: mode,
         kind,
         description: note.trim() || null,
-        methods: pay[currency] ?? methodsForCurrency(currency),
+        methods: pay[currency] ?? methodsForAccount(account),
         min_amount: mode === "open" ? minValue : null,
         max_amount: mode === "open" ? maxValue : null,
         expires_at: expiryIso(expiry),
@@ -340,7 +343,7 @@ function CreateFlow({
                 key={a.accountId}
                 leading={<AccountMark account={a} />}
                 title={a.label}
-                meta={ok ? names(methodsForCurrency(a.currency), a.currency) : (a.reason ?? "This account can’t take payment links yet")}
+                meta={ok ? names(methodsForAccount(a), a.currency) : (a.reason ?? "This account can’t take payment links yet")}
                 wrapMeta={!ok}
                 disabled={!ok}
                 hint={a.reason ?? undefined}
@@ -473,7 +476,7 @@ function CreateFlow({
           <SectionLabel>Pay in {currency}</SectionLabel>
           <p className="text-body-lg text-muted-foreground">Paid straight into your {account.label}. Turn off any you don’t want.</p>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {methodsForCurrency(currency).map((m) => {
+            {methodsForAccount(account).map((m) => {
               const on = own.includes(m);
               const last = on && own.length === 1;
               return (
@@ -576,12 +579,21 @@ function CreateFlow({
             {EXPIRY_CHOICES.find((c) => c.value === expiry)?.label}
             {edit(2, "expiry")}
           </DetailRow>
-          {payCurrencies.map((c) => (
-            <DetailRow key={c} label={`From ${payFromLabel(c, countryName)} · ${c}`}>
-              {names(pay[c]!, c)}
-              {edit(3, `ways to pay in ${c}`)}
+          {payCurrencies.map((c) => {
+            const direct = pay[c]!.filter((m) => !isCollect(m));
+            return direct.length > 0 ? (
+              <DetailRow key={c} label={`From ${payFromLabel(c, countryName)} · ${c}`}>
+                {names(direct, c)}
+                {edit(3, `ways to pay in ${c}`)}
+              </DetailRow>
+            ) : null;
+          })}
+          {(pay[currency] ?? []).some(isCollect) ? (
+            <DetailRow label={`From ${COLLECT_COUNTRIES.length} African countries`}>
+              Mobile money
+              {edit(3, "mobile money")}
             </DetailRow>
-          ))}
+          ) : null}
         </dl>
         {hasOther ? (
           <Notice tone="info" role="note">
