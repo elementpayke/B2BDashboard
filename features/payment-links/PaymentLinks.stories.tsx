@@ -131,12 +131,13 @@ const USDT_AFRICA = {
   title: "Design sprint",
   description: null,
   amount: "500.00",
-  methods: ["bank_transfer", "momo_collect"],
+  methods: ["bank_transfer", "momo_collect", "bank_collect"],
   pay_options: [
     { country_code: null, currency: "USDT", methods: ["bank_transfer"] },
-    { country_code: "UG", currency: "UGX", methods: ["momo_collect"] },
-    { country_code: "NG", currency: "NGN", methods: ["momo_collect"] },
-    { country_code: "RW", currency: "RWF", methods: ["momo_collect"] },
+    { country_code: "UG", currency: "UGX", methods: ["momo_collect", "bank_collect"] },
+    { country_code: "NG", currency: "NGN", methods: ["momo_collect", "bank_collect"] },
+    { country_code: "CI", currency: "XOF", methods: ["momo_collect", "bank_collect"] },
+    { country_code: "ZA", currency: "ZAR", methods: ["momo_collect", "bank_collect"] },
   ],
 };
 

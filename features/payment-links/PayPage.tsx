@@ -362,6 +362,7 @@ function PayerForm({
           option={option}
           onChangeCountry={multi ? () => setSheet(true) : undefined}
           onStarted={onStarted}
+          navigate={navigate}
         />
         {sheetDialog}
       </>
@@ -727,7 +728,9 @@ function PaymentProgress({
       </Center>
     );
   }
-  if (needsPhone(p.method)) {
+  // Back from a hosted page, or a bank payment with nothing more to show: just wait.
+  const settling = isCollect(p.method) && p.next === "none";
+  if (needsPhone(p.method) && !settling) {
     return (
       <Center mark="spin" title="Check your phone" actions={<>{live}{another}</>}>
         We sent a prompt to{" "}
@@ -736,7 +739,7 @@ function PaymentProgress({
       </Center>
     );
   }
-  if (p.method === "bank_transfer") {
+  if (p.method === "bank_transfer" || (p.method === "bank_collect" && !settling)) {
     const wallet = isWalletTransfer(p.method, currency);
     return (
       <div className="flex flex-col gap-3.5" role="status">
@@ -780,7 +783,7 @@ function PaymentProgress({
     );
   }
   return (
-    <Center mark="spin" title={p.method === "crypto" ? "Confirming your payment" : "Confirming with your bank"} actions={another}>
+    <Center mark="spin" title={p.method === "crypto" || isCollect(p.method) ? "Confirming your payment" : "Confirming with your bank"} actions={another}>
       This usually takes a few seconds. You can close this page and we’ll still record the payment.
     </Center>
   );

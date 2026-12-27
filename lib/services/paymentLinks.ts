@@ -68,7 +68,7 @@ const METHODS_BY_CURRENCY: Record<string, string[]> = {
   USDT: ["bank_transfer"],
 };
 
-const KNOWN_METHODS = new Set(["interac", "open_banking", "bank_transfer", "momo", "mpesa", "crypto", "momo_collect"]);
+const KNOWN_METHODS = new Set(["interac", "open_banking", "bank_transfer", "momo", "mpesa", "crypto", "momo_collect", "bank_collect"]);
 const LINK_STATUSES = new Set(["active", "paused", "paid", "expired"]);
 const PHASES = new Set(["pending", "paid", "failed", "expired"]);
 const NEXT_STEPS = new Set(["checkout", "interac_email", "instructions", "ussd", "none"]);
@@ -225,20 +225,23 @@ export function isWalletTransfer(method: string, currency?: string | null): bool
 
 /** Mobile money collected in the payer's own country and settled as USDT (other African countries). */
 export const COLLECT_METHOD = "momo_collect";
-export const isCollect = (method: string) => method === COLLECT_METHOD;
+/** The same rail from the payer's bank. */
+export const COLLECT_BANK_METHOD = "bank_collect";
+export const isCollect = (method: string) => method === COLLECT_METHOD || method === COLLECT_BANK_METHOD;
 
 /** Payer countries on the collect rail (mirrors the backend list). */
-export const COLLECT_COUNTRIES = ["UG", "NG", "RW", "ZM", "MW", "BW", "KE", "TZ", "CM", "CG", "SN", "BJ", "TG"] as const;
+export const COLLECT_COUNTRIES = ["UG", "NG", "RW", "ZM", "MW", "BW", "KE", "TZ", "CM", "CG", "SN", "BJ", "TG", "CI", "ZA"] as const;
 
 /** Ways to pay an account: its currency's rails, plus collect for USDT on Polygon (mirrors the backend rule). */
 export function methodsForAccount(account: { currency: string; network?: string | null }): string[] {
   const base = methodsForCurrency(account.currency);
   const eligible = code(account.currency) === "USDT" && String(account.network || "").trim().toUpperCase() === "POLYGON";
-  return eligible ? [...base, COLLECT_METHOD] : base;
+  return eligible ? [...base, COLLECT_METHOD, COLLECT_BANK_METHOD] : base;
 }
 
 export function methodLabel(method: string, currency?: string | null): string {
-  if (isCollect(method)) return "Mobile money";
+  if (method === COLLECT_METHOD) return "Mobile money";
+  if (method === COLLECT_BANK_METHOD) return "Bank transfer";
   if (isWalletTransfer(method, currency)) return "Wallet transfer";
   if (method === "open_banking") return "Pay by bank";
   if (method === "interac") return "Interac e-Transfer";
@@ -251,7 +254,8 @@ export function methodLabel(method: string, currency?: string | null): string {
 
 /** What the payer does, in one line under the method name. */
 export function methodPayerHint(method: string, currency?: string | null): string {
-  if (isCollect(method)) return "Approve a prompt on your phone";
+  if (method === COLLECT_METHOD) return "Approve a prompt on your phone";
+  if (method === COLLECT_BANK_METHOD) return "Send from your bank with our details";
   if (isWalletTransfer(method, currency)) return "Send from your own wallet";
   if (method === "open_banking") return "Approve it in your banking app";
   if (method === "interac") return "Approve a request in your bank";
@@ -262,7 +266,8 @@ export function methodPayerHint(method: string, currency?: string | null): strin
 
 /** What the customer does, as the merchant reads it when choosing methods. */
 export function methodMerchantHint(method: string, currency?: string | null): string {
-  if (isCollect(method)) return `Customers in ${COLLECT_COUNTRIES.length} African countries pay in their own currency`;
+  if (method === COLLECT_METHOD) return `Customers in ${COLLECT_COUNTRIES.length} African countries pay in their own currency`;
+  if (method === COLLECT_BANK_METHOD) return `Customers in ${COLLECT_COUNTRIES.length} African countries pay from their bank`;
   if (isWalletTransfer(method, currency)) return "Customer sends to your wallet address";
   if (method === "open_banking") return "Customer approves it in their banking app";
   if (method === "interac") return "Customer approves a request from their bank";
@@ -273,7 +278,8 @@ export function methodMerchantHint(method: string, currency?: string | null): st
 
 /** The pay button says what happens next. */
 export function methodCta(method: string, currency?: string | null): string {
-  if (isCollect(method)) return "Send payment prompt";
+  if (method === COLLECT_METHOD) return "Send payment prompt";
+  if (method === COLLECT_BANK_METHOD) return "Get bank details";
   if (isWalletTransfer(method, currency)) return "Get wallet address";
   if (method === "open_banking") return "Continue to your bank";
   if (method === "interac") return "Send Interac request";
@@ -283,7 +289,7 @@ export function methodCta(method: string, currency?: string | null): string {
   return "Get bank details";
 }
 
-export const needsPhone = (method: string) => method === "momo" || method === "mpesa" || isCollect(method);
+export const needsPhone = (method: string) => method === "momo" || method === "mpesa" || method === COLLECT_METHOD;
 
 /** Phone rails and wallet transfers never use the payer's email (mirrors the backend). */
 export function needsEmail(method: string, currency?: string | null): boolean {
@@ -306,17 +312,20 @@ export type CollectIdType = (typeof COLLECT_ID_TYPES)[number]["value"];
 export type CollectIdentity = { dob: string; idType: string; idNumber: string; address: string; additionalId: string };
 
 /** Mirrors the backend checks so the payer hears about a problem before the round trip. */
-export function collectDetailErrors(input: { network: string; name: string; email: string; phone: string }): {
+export function collectDetailErrors(input: { method?: string; network: string; name: string; email: string; phone: string }): {
   network?: string;
   name?: string;
   email?: string;
   phone?: string;
 } {
   const errors: { network?: string; name?: string; email?: string; phone?: string } = {};
-  if (!input.network) errors.network = "Choose your mobile money network.";
+  const bank = input.method === COLLECT_BANK_METHOD;
+  if (!input.network) errors.network = bank ? "Choose your bank." : "Choose your mobile money network.";
   if (input.name.trim().split(/\s+/).filter(Boolean).length < 2) errors.name = "Enter your first and last name.";
   if (!EMAIL_RE.test(input.email.trim())) errors.email = "Enter a valid email address.";
-  if (input.phone.replace(/\D/g, "").length < 8) errors.phone = "Enter the mobile money number that will pay.";
+  if (input.phone.replace(/\D/g, "").length < 8) {
+    errors.phone = bank ? "Enter your phone number." : "Enter the mobile money number that will pay.";
+  }
   return errors;
 }
 
@@ -738,13 +747,16 @@ export const publicPayApi = {
   async status(linkId: string, paymentId: string): Promise<PublicPayment> {
     return orFail(normalizePublicPayment(await payCall(`${payBase(linkId)}/payments/${encodeURIComponent(paymentId)}`)));
   },
-  async collectNetworks(linkId: string, countryCode: string): Promise<CollectNetworks> {
-    const data = await payCall(`${payBase(linkId)}/collect/networks?country_code=${encodeURIComponent(countryCode)}`);
+  async collectNetworks(linkId: string, countryCode: string, method: string = COLLECT_METHOD): Promise<CollectNetworks> {
+    const data = await payCall(
+      `${payBase(linkId)}/collect/networks?country_code=${encodeURIComponent(countryCode)}&method=${encodeURIComponent(method)}`,
+    );
     return orFail(normalizeCollectNetworks(data));
   },
   async collectQuote(
     linkId: string,
     body: {
+      method: string;
       country_code: string;
       network_id: string;
       phone: string;

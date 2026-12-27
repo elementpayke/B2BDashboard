@@ -11,8 +11,13 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { QK } from "@/lib/api/queryKeys";
 import {
+  COLLECT_BANK_METHOD,
   COLLECT_ID_TYPES,
   COLLECT_METHOD,
+  isCollect,
+  methodCta,
+  methodLabel,
+  methodPayerHint,
   collectDetailErrors,
   collectIdentityErrors,
   countryFlagUrl,
@@ -25,27 +30,34 @@ import {
 } from "@/lib/services/paymentLinks";
 import MethodMark from "./MethodMark";
 import { Merchant, PoweredBy, clock, placeName, useNow, type Contact } from "./payParts";
+import { onRadioKeyDown } from "./radioKeys";
 import { useStartPayment } from "./usePaymentLinks";
 
 type Step = "details" | "identity" | "confirm";
 
 /**
- * Paying by mobile money from another African country. Three short steps:
- * network and number, an ID check the collection partner requires, then the
- * exact amount in the payer's currency before the prompt goes to their phone.
+ * Paying by mobile money or bank from another African country. Three short
+ * steps: network or bank, an ID check the collection partner requires, then the
+ * exact amount in the payer's currency. After that the payer gets a phone
+ * prompt, bank details, or a hosted page, depending on the network.
  */
 export default function CollectPay({
   link,
   option,
   onChangeCountry,
   onStarted,
+  navigate,
 }: {
   link: PublicLink;
   option: PayOption;
   /** Opens the country sheet; absent when this is the only country. */
   onChangeCountry?: () => void;
   onStarted: (paymentId: string, contact: Contact) => void;
+  navigate: (href: string) => void;
 }) {
+  const methods = option.methods.filter(isCollect);
+  const [method, setMethod] = useState(methods[0] ?? COLLECT_METHOD);
+  const bank = method === COLLECT_BANK_METHOD;
   const country = option.countryCode ?? "";
   const place = placeName(option);
   const open = link.amountMode === "open";
@@ -59,8 +71,8 @@ export default function CollectPay({
   const [touched, setTouched] = useState<Step | null>(null);
 
   const networks = useQuery({
-    queryKey: [QK.publicLinkCollectNetworks, link.id, country],
-    queryFn: () => publicPayApi.collectNetworks(link.id, country),
+    queryKey: [QK.publicLinkCollectNetworks, link.id, country, method],
+    queryFn: () => publicPayApi.collectNetworks(link.id, country, method),
     enabled: Boolean(country),
     retry: 1,
     staleTime: 5 * 60_000,
@@ -73,6 +85,7 @@ export default function CollectPay({
   const quote = useMutation({
     mutationFn: () =>
       publicPayApi.collectQuote(link.id, {
+        method,
         country_code: country,
         network_id: chosen,
         phone: phone.trim(),
@@ -93,7 +106,7 @@ export default function CollectPay({
   const msLeft = quote.data ? Date.parse(quote.data.expires_at) - now : null;
   const expired = msLeft !== null && msLeft <= 0;
 
-  const detailErrors = collectDetailErrors({ network: chosen, name, email, phone });
+  const detailErrors = collectDetailErrors({ method, network: chosen, name, email, phone });
   const amountError = open && !typed ? "Enter an amount like 25.00." : undefined;
   const idErrors = collectIdentityErrors(identity, needsExtraId);
   const show = <T,>(at: Step, value: T | undefined) => (touched === at ? value : undefined);
@@ -115,8 +128,14 @@ export default function CollectPay({
     if (!quote.data || expired) return;
     const who: Contact = { email: email.trim(), phone: phone.trim() };
     start.mutate(
-      { method: COLLECT_METHOD, quote_id: quote.data.quote_id, payer: { name: name.trim(), ...who } },
-      { onSuccess: (payment: PublicPayment) => onStarted(payment.id, who) },
+      { method, quote_id: quote.data.quote_id, payer: { name: name.trim(), ...who } },
+      {
+        onSuccess: (payment: PublicPayment) => {
+          // Some networks finish on a hosted page; the payer comes back to this payment.
+          if (payment.next === "checkout") navigate(publicPayApi.checkoutHref(link.id, payment.id));
+          else onStarted(payment.id, who);
+        },
+      },
     );
   };
 
@@ -145,8 +164,8 @@ export default function CollectPay({
       : step === "identity"
         ? "See what you’ll pay"
         : quote.data && formatAmount(quote.data.pay_amount)
-          ? `Send payment prompt · ${formatAmount(quote.data.pay_amount)} ${quote.data.pay_currency}`
-          : "Send payment prompt";
+          ? `${methodCta(method)} · ${formatAmount(quote.data.pay_amount)} ${quote.data.pay_currency}`
+          : methodCta(method);
 
   return (
     <form
@@ -169,19 +188,30 @@ export default function CollectPay({
             <p className="text-body leading-body text-muted-foreground">
               {link.businessName} receives <Amount value={quote.data.receive_amount} currency={quote.data.receive_currency} size="sm" />
               <br />
-              {expired ? "This rate has run out." : <>Rate held for <span className="font-mono">{clock(msLeft ?? 0)}</span>. No extra fees from Mboka.</>}
+              {expired ? (
+                "This rate has run out."
+              ) : (
+                <>
+                  Rate held for <span className="font-mono">{clock(msLeft ?? 0)}</span>. No extra fees from Mboka.
+                </>
+              )}
             </p>
           </div>
         ) : open ? (
           <Field label={`Amount in ${link.currency}`} labelStyle="form" error={show("details", amountError)}>
-            <Input value={amount} mono inputMode="decimal" placeholder="25.00" disabled={step !== "details"} onChange={(e) => setAmount(e.target.value)} />
+            <Input
+              value={amount}
+              mono
+              inputMode="decimal"
+              placeholder="25.00"
+              disabled={step !== "details"}
+              onChange={(e) => setAmount(e.target.value)}
+            />
           </Field>
         ) : (
           <div className="flex flex-col gap-1">
             <Amount value={link.amount} currency={link.currency} size="hero" />
-            <p className="text-body text-muted-foreground">
-              You’ll see the exact amount in {option.currency} before you pay.
-            </p>
+            <p className="text-body text-muted-foreground">You’ll see the exact amount in {option.currency} before you pay.</p>
           </div>
         )}
         {onChangeCountry && step === "details" ? (
@@ -202,67 +232,131 @@ export default function CollectPay({
         {step === "details" ? (
           <section className="flex flex-col gap-2.5">
             <SectionLabel>Pay with</SectionLabel>
-            <div className="overflow-hidden rounded-2xl border border-border bg-card">
-              <div className="flex min-h-14 items-center gap-3.5 bg-accent px-3.5 py-2">
-                <MethodMark method="momo" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-title font-bold leading-snug">Mobile money</span>
-                  <span className="block truncate text-body-lg leading-snug text-muted-foreground">Approve a prompt on your phone</span>
-                </span>
-              </div>
-              <div className="flex flex-col gap-2.5 bg-accent px-3.5 pb-3.5 pt-1">
-                {networks.isPending ? (
-                  <div aria-busy="true" aria-label="Loading networks">
-                    <Skeleton className="h-12 w-full rounded-md" />
-                  </div>
-                ) : networks.isError || list.length === 0 ? (
-                  <Notice
-                    tone="warning"
-                    role="status"
-                    title={`Mobile money isn’t available from ${place} right now`}
-                    action={
-                      networks.isError ? (
-                        <Button type="button" variant="secondary" size="sm" onClick={() => networks.refetch()}>
-                          Try again
-                        </Button>
-                      ) : undefined
-                    }
-                  >
-                    {onChangeCountry ? "Pick another country, or ask for another way to pay." : `Ask ${link.businessName} for another way to pay.`}
-                  </Notice>
-                ) : (
+            <ul
+              role={methods.length > 1 ? "radiogroup" : undefined}
+              aria-label="Pay with"
+              className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
+            >
+              {methods.map((m) => {
+                const on = m === method;
+                const text = (
                   <>
-                    <ChoicePicker
-                      id="collect-network"
-                      label="Mobile money network"
-                      labelStyle="form"
-                      title="Choose your network"
-                      placeholder="Choose your network"
-                      value={chosen}
-                      options={list.map((n) => ({ value: n.id, label: n.name }))}
-                      onChange={setNetwork}
-                      compactSheet
-                      hint={
-                        show("details", detailErrors.network) ? (
-                          <span role="alert" className="font-semibold text-destructive-text">
-                            {detailErrors.network}
-                          </span>
-                        ) : undefined
-                      }
-                    />
-                    <Field label="Mobile money number" labelStyle="form" error={show("details", detailErrors.phone)}>
-                      <Input value={phone} mono inputMode="tel" autoComplete="tel" maxLength={20} onChange={(e) => setPhone(e.target.value)} />
-                    </Field>
-                    <Field label="Your name" labelStyle="form" hint="As it appears on your ID." error={show("details", detailErrors.name)}>
-                      <Input value={name} autoComplete="name" maxLength={120} onChange={(e) => setName(e.target.value)} />
-                    </Field>
-                    <Field label="Email for your receipt" labelStyle="form" error={show("details", detailErrors.email)}>
-                      <Input value={email} type="email" autoComplete="email" inputMode="email" maxLength={254} onChange={(e) => setEmail(e.target.value)} />
-                    </Field>
+                    <MethodMark method={m === COLLECT_BANK_METHOD ? "bank_transfer" : "momo"} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-title font-bold leading-snug">{methodLabel(m)}</span>
+                      <span className="block truncate text-body-lg leading-snug text-muted-foreground">{methodPayerHint(m)}</span>
+                    </span>
                   </>
-                )}
-              </div>
-            </div>
+                );
+                const rowClass = `flex min-h-14 w-full items-center gap-3.5 px-3.5 py-2 text-left ${on ? "bg-accent" : ""}`;
+                return (
+                  <li key={m} role={methods.length > 1 ? "presentation" : undefined}>
+                    {methods.length > 1 ? (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        tabIndex={on ? 0 : -1}
+                        onKeyDown={onRadioKeyDown}
+                        onClick={() => {
+                          setMethod(m);
+                          setNetwork("");
+                          setTouched(null);
+                        }}
+                        className={`${rowClass} cursor-pointer outline-none focus-visible:shadow-focus ${on ? "" : "hover:bg-muted"}`}
+                      >
+                        {text}
+                        <span
+                          aria-hidden
+                          className={`flex size-5 shrink-0 items-center justify-center rounded-pill border-2 ${on ? "border-primary" : "border-input"}`}
+                        >
+                          {on ? <span className="size-2.5 rounded-pill bg-primary" /> : null}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className={rowClass}>{text}</div>
+                    )}
+                    {on ? (
+                      <div className="flex flex-col gap-2.5 bg-accent px-3.5 pb-3.5 pt-1">
+                        {networks.isPending ? (
+                          <div aria-busy="true" aria-label="Loading networks">
+                            <Skeleton className="h-12 w-full rounded-md" />
+                          </div>
+                        ) : networks.isError || list.length === 0 ? (
+                          <Notice
+                            tone="warning"
+                            role="status"
+                            title={`${bank ? "Bank transfer" : "Mobile money"} isn’t available from ${place} right now`}
+                            action={
+                              networks.isError ? (
+                                <Button type="button" variant="secondary" size="sm" onClick={() => networks.refetch()}>
+                                  Try again
+                                </Button>
+                              ) : undefined
+                            }
+                          >
+                            {methods.length > 1
+                              ? "Try the other way to pay."
+                              : onChangeCountry
+                                ? "Pick another country, or ask for another way to pay."
+                                : `Ask ${link.businessName} for another way to pay.`}
+                          </Notice>
+                        ) : (
+                          <>
+                            <ChoicePicker
+                              id="collect-network"
+                              label={bank ? "Your bank" : "Mobile money network"}
+                              labelStyle="form"
+                              title={bank ? "Choose your bank" : "Choose your network"}
+                              placeholder={bank ? "Choose your bank" : "Choose your network"}
+                              searchable={list.length > 8}
+                              value={chosen}
+                              options={list.map((n) => ({ value: n.id, label: n.name }))}
+                              onChange={setNetwork}
+                              compactSheet={list.length <= 8}
+                              hint={
+                                show("details", detailErrors.network) ? (
+                                  <span role="alert" className="font-semibold text-destructive-text">
+                                    {detailErrors.network}
+                                  </span>
+                                ) : undefined
+                              }
+                            />
+                            <Field
+                              label={bank ? "Phone number" : "Mobile money number"}
+                              labelStyle="form"
+                              error={show("details", detailErrors.phone)}
+                            >
+                              <Input
+                                value={phone}
+                                mono
+                                inputMode="tel"
+                                autoComplete="tel"
+                                maxLength={20}
+                                onChange={(e) => setPhone(e.target.value)}
+                              />
+                            </Field>
+                            <Field label="Your name" labelStyle="form" hint="As it appears on your ID." error={show("details", detailErrors.name)}>
+                              <Input value={name} autoComplete="name" maxLength={120} onChange={(e) => setName(e.target.value)} />
+                            </Field>
+                            <Field label="Email for your receipt" labelStyle="form" error={show("details", detailErrors.email)}>
+                              <Input
+                                value={email}
+                                type="email"
+                                autoComplete="email"
+                                inputMode="email"
+                                maxLength={254}
+                                onChange={(e) => setEmail(e.target.value)}
+                              />
+                            </Field>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         ) : null}
 
@@ -288,15 +382,33 @@ export default function CollectPay({
               compactSheet
             />
             <Field label="ID number" labelStyle="form" error={show("identity", idErrors.idNumber)}>
-              <Input value={identity.idNumber} mono autoComplete="off" maxLength={40} onChange={(e) => setIdentity({ ...identity, idNumber: e.target.value })} />
+              <Input
+                value={identity.idNumber}
+                mono
+                autoComplete="off"
+                maxLength={40}
+                onChange={(e) => setIdentity({ ...identity, idNumber: e.target.value })}
+              />
             </Field>
             {needsExtraId ? (
               <Field label={needsExtraId.toUpperCase()} labelStyle="form" error={show("identity", idErrors.additionalId)}>
-                <Input value={identity.additionalId} mono inputMode="numeric" autoComplete="off" maxLength={40} onChange={(e) => setIdentity({ ...identity, additionalId: e.target.value })} />
+                <Input
+                  value={identity.additionalId}
+                  mono
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={40}
+                  onChange={(e) => setIdentity({ ...identity, additionalId: e.target.value })}
+                />
               </Field>
             ) : null}
             <Field label="Home address" labelStyle="form" error={show("identity", idErrors.address)}>
-              <Input value={identity.address} autoComplete="street-address" maxLength={200} onChange={(e) => setIdentity({ ...identity, address: e.target.value })} />
+              <Input
+                value={identity.address}
+                autoComplete="street-address"
+                maxLength={200}
+                onChange={(e) => setIdentity({ ...identity, address: e.target.value })}
+              />
             </Field>
             {quote.isError ? <Notice tone="danger">{quote.error.message}</Notice> : null}
             <Button type="button" variant="link" className="self-start" onClick={() => back("details")}>
@@ -309,8 +421,8 @@ export default function CollectPay({
           <section className="flex flex-col gap-3">
             <h2 className="font-display text-headline font-bold tracking-title">Check and pay</h2>
             <dl className="rounded-xl border border-border bg-card px-4 py-1.5">
-              <DetailRow label="Network">{list.find((n) => n.id === chosen)?.name ?? "Mobile money"}</DetailRow>
-              <DetailRow label="Number">
+              <DetailRow label={bank ? "Bank" : "Network"}>{list.find((n) => n.id === chosen)?.name ?? methodLabel(method)}</DetailRow>
+              <DetailRow label={bank ? "Phone" : "Number"}>
                 <span className="font-mono">{phone.trim()}</span>
               </DetailRow>
               <DetailRow label="Name">{name.trim()}</DetailRow>
@@ -329,7 +441,9 @@ export default function CollectPay({
               </Notice>
             ) : (
               <Notice tone="neutral" role="note">
-                We’ll send a prompt to your phone. Enter your mobile money PIN there to pay.
+                {bank
+                  ? "Next we’ll show the account to send to. Pay it from your banking app."
+                  : "We’ll send a prompt to your phone, or take you to your network’s page, to approve the payment."}
               </Notice>
             )}
             {start.isError ? <Notice tone="danger">{start.error.message}</Notice> : null}
