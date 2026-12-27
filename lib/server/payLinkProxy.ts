@@ -83,6 +83,57 @@ export async function quotePayment(request: NextRequest, linkId: string): Promis
   return forward(request, `${upstreamPath(linkId)}/quotes`, { method: "POST", body: JSON.stringify(body) });
 }
 
+/** Mobile money networks for a payer country (links that collect from other African countries). */
+export async function getCollectNetworks(request: NextRequest, linkId: string): Promise<Response> {
+  if (!LINK_ID.test(linkId)) return notFound();
+  const country = (request.nextUrl.searchParams.get("country_code") || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) return envelope(400, "Pick the country you are paying from.");
+  return forward(request, `${upstreamPath(linkId)}/collect/networks?country_code=${country}`, { method: "GET" });
+}
+
+const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+
+/** Rebuilds the collect quote from known fields only. The payer's ID details pass through and are never logged. */
+function pickCollectBody(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const payer = (r.payer && typeof r.payer === "object" ? r.payer : {}) as Record<string, unknown>;
+  const identity = (r.identity && typeof r.identity === "object" ? r.identity : {}) as Record<string, unknown>;
+  const extraId = text(identity.additional_id_number);
+  const amount = text(r.amount);
+  return {
+    country_code: r.country_code,
+    network_id: r.network_id,
+    phone: r.phone,
+    payer: { name: payer.name, ...(text(payer.email) ? { email: text(payer.email) } : {}) },
+    identity: {
+      dob: identity.dob,
+      id_type: identity.id_type,
+      id_number: identity.id_number,
+      address: identity.address,
+      ...(extraId ? { additional_id_number: extraId } : {}),
+    },
+    ...(amount ? { amount } : {}),
+  };
+}
+
+export async function quoteCollect(request: NextRequest, linkId: string): Promise<Response> {
+  const blocked = rejectCrossOrigin(request);
+  if (blocked) return blocked;
+  if (!LINK_ID.test(linkId)) return notFound();
+  const body = await request.text();
+  if (body.length > MAX_BODY_BYTES) return envelope(413, "That request is too large.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return envelope(400, "Send the payment details as JSON.");
+  }
+  const picked = pickCollectBody(parsed);
+  if (!picked) return envelope(400, "Send the payment details as JSON.");
+  return forward(request, `${upstreamPath(linkId)}/collect/quotes`, { method: "POST", body: JSON.stringify(picked) });
+}
+
 export async function getInstructions(request: NextRequest, linkId: string, paymentId: string): Promise<Response> {
   if (!LINK_ID.test(linkId) || !PAYMENT_ID.test(paymentId)) return notFound();
   return forward(request, `${upstreamPath(linkId)}/payments/${paymentId}/instructions`, { method: "GET" });

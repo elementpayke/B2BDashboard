@@ -212,6 +212,39 @@ describe("PaymentLinksScreen", () => {
     );
   });
 
+  it("offers mobile money from other African countries on a USDT Polygon account when the rail is on", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PAYMENT_LINK_AFRICA_COLLECT", "true");
+    const USDT: LinkAccount = { entityId: "pcus_1", accountId: "acct_usdt", currency: "USDT", label: "USDT · Polygon", network: "Polygon" };
+    api.list.mockResolvedValue([]);
+    api.create.mockResolvedValue({ ...LINK, currency: "USDT", methods: ["bank_transfer", "momo_collect"] });
+    renderScreen([USDT]);
+    let dialog = await startCreate(/USDT · Polygon/);
+    fill(dialog, "Title", "Design sprint");
+    fill(dialog, "Amount in USDT", "500");
+    proceed();
+    dialog = await screen.findByRole("dialog", { name: "How can customers pay?" });
+    expect(within(dialog).getByRole("switch", { name: /Mobile money/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByText("Customers in 13 African countries pay in their own currency")).toBeInTheDocument();
+    proceed();
+    dialog = await screen.findByRole("dialog", { name: "Check your link" });
+    expect(within(dialog).getByText("From 13 African countries")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create link" }));
+    await waitFor(() => expect(api.create.mock.calls[0]![1]).toMatchObject({ methods: ["bank_transfer", "momo_collect"] }));
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps that rail hidden when it is off", async () => {
+    const USDT: LinkAccount = { entityId: "pcus_1", accountId: "acct_usdt", currency: "USDT", label: "USDT · Polygon", network: "Polygon" };
+    api.list.mockResolvedValue([]);
+    renderScreen([USDT]);
+    const dialog = await startCreate(/USDT · Polygon/);
+    fill(dialog, "Title", "Design sprint");
+    fill(dialog, "Amount in USDT", "500");
+    proceed();
+    const step = await screen.findByRole("dialog", { name: "How can customers pay?" });
+    expect(within(step).queryByRole("switch", { name: /Mobile money/ })).toBeNull();
+  });
+
   it("creates a customer-chooses link with a range, a note and an expiry", async () => {
     api.list.mockResolvedValue([]);
     api.create.mockResolvedValue({ ...LINK, amount: "0.00", amount_mode: "open" });
