@@ -7,7 +7,7 @@ vi.mock("@/lib/server/mbokaCall", async (importOriginal) => {
   return { ...real, callMboka: call };
 });
 
-import { checkout, getLink, getPayment, startPayment } from "./payLinkProxy";
+import { checkout, estimatePayment, getLink, getPayment, startPayment } from "./payLinkProxy";
 
 const LINK = "pl_" + "a".repeat(24);
 const PAY = "plp_" + "b".repeat(24);
@@ -137,6 +137,34 @@ describe("payLinkProxy", () => {
     });
     const cross = await quoteCollect(req(`/api/pay/${LINK}/collect/quotes`, { method: "POST", body, headers: { origin: "https://evil.example" } }), LINK);
     expect(cross.status).toBe(403);
+  });
+
+  it("forwards an estimate with only the fields Mboka reads, keeping its answer and any field it names", async () => {
+    const post = (body: unknown, headers: Record<string, string> = { origin: "https://app.mboka.test" }) =>
+      estimatePayment(req(`/api/pay/${LINK}/estimate`, { method: "POST", body: JSON.stringify(body), headers }), LINK);
+    call.mockResolvedValue(json(400, { status: "error", message: "The least you can pay is 5.00 USD.", data: { field: "amount" } }));
+    const res = await post({ method: "mpesa", pay_currency: "KES", country_code: "KE", amount: "100.00", side: "pay", entity_id: "pcus_x", quote_id: "plq_x" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ status: "error", message: "The least you can pay is 5.00 USD.", data: { field: "amount" } });
+    const [path, init, ip] = call.mock.calls[0]!;
+    expect(path).toBe(`/api/public/v1/payment-links/${LINK}/estimate`);
+    expect(ip).toBe("203.0.113.9");
+    expect(JSON.parse(init.body)).toEqual({ method: "mpesa", pay_currency: "KES", country_code: "KE", amount: "100.00", side: "pay" });
+
+    call.mockClear();
+    call.mockResolvedValue(json(200, { status: "success", data: {} }));
+    await post({ method: "interac", pay_currency: "CAD", side: "sideways" });
+    expect(JSON.parse(call.mock.calls[0]![1].body)).toEqual({ method: "interac", pay_currency: "CAD", side: "receive" });
+  });
+
+  it("refuses estimates from another site, for a bad link id, or that aren't JSON", async () => {
+    const at = (body: string, headers: Record<string, string>, id = LINK) =>
+      estimatePayment(req(`/api/pay/${id}/estimate`, { method: "POST", body, headers }), id);
+    expect((await at("{}", { origin: "https://evil.example" })).status).toBe(403);
+    expect((await at("{}", { origin: "https://app.mboka.test" }, "pl_short")).status).toBe(404);
+    expect((await at("not json", { origin: "https://app.mboka.test" })).status).toBe(400);
+    expect((await at(JSON.stringify({ amount: "9".repeat(5000) }), { origin: "https://app.mboka.test" })).status).toBe(413);
+    expect(call).not.toHaveBeenCalled();
   });
 
   it("refuses cross-origin and non-JSON payment starts", async () => {

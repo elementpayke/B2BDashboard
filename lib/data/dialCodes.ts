@@ -8,9 +8,13 @@ const DIAL_BY_ISO: Record<string, string> = {
   AT: "43",
   BE: "32",
   BG: "359",
+  BJ: "229",
   BR: "55",
   BW: "267",
+  CG: "242",
   CH: "41",
+  CI: "225",
+  CM: "237",
   CY: "357",
   CZ: "420",
   DE: "49",
@@ -48,10 +52,13 @@ const DIAL_BY_ISO: Record<string, string> = {
   SE: "46",
   SI: "386",
   SK: "421",
+  SN: "221",
+  TG: "228",
   TZ: "255",
   UG: "256",
   US: "1",
   ZA: "27",
+  ZM: "260",
 };
 
 /** Digits-only calling code for an ISO country, or undefined if unknown. */
