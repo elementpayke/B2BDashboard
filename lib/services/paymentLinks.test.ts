@@ -346,12 +346,11 @@ describe("payment links — creating and sharing", () => {
 });
 
 describe("payment links — mobile money from other African countries", () => {
-  it("offers the rail only for a USDT account on Polygon, and only when it is on", () => {
-    const polygon = { currency: "USDT", network: "Polygon" };
-    expect(methodsForAccount(polygon, true)).toEqual(["bank_transfer", "momo_collect"]);
-    expect(methodsForAccount(polygon, false)).toEqual(["bank_transfer"]);
-    expect(methodsForAccount({ currency: "USDT", network: "Base" }, true)).toEqual(["bank_transfer"]);
-    expect(methodsForAccount({ currency: "USDC", network: "Polygon" }, true)).toEqual(["crypto", "bank_transfer"]);
+  it("offers the rail only for a USDT account on Polygon", () => {
+    expect(methodsForAccount({ currency: "USDT", network: "Polygon" })).toEqual(["bank_transfer", "momo_collect"]);
+    expect(methodsForAccount({ currency: "USDT", network: "Base" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USDT" })).toEqual(["bank_transfer"]);
+    expect(methodsForAccount({ currency: "USDC", network: "Polygon" })).toEqual(["crypto", "bank_transfer"]);
     expect(methodLabel("momo_collect")).toBe("Mobile money");
     expect(methodCta("momo_collect")).toBe("Send payment prompt");
     expect(needsEmail("momo_collect")).toBe(true);
