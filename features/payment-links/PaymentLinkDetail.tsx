@@ -140,7 +140,9 @@ export default function PaymentLinkDetail({
                 </DetailRow>
               ) : null}
               {data.methods.some(isCollect) ? (
-                <DetailRow label={`From ${COLLECT_COUNTRIES.length} African countries`}>Mobile money</DetailRow>
+                <DetailRow label={`From ${COLLECT_COUNTRIES.length} African countries`}>
+                  {names(data.methods.filter(isCollect), data.currency)}
+                </DetailRow>
               ) : null}
               {otherPay.map(([currency, methods]) => (
                 <DetailRow key={currency} label={`From ${payFromLabel(currency, countryName)} · ${currency}`}>
