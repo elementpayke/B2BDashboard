@@ -33,6 +33,7 @@ export const QK = {
   payoutRun: "payout-run",
   payoutRuns: "payout-runs",
   publicLinkPayment: "public-link-payment",
+  publicLinkInstructions: "public-link-instructions",
   publicLinkQuote: "public-link-quote",
   publicLinkEstimate: "public-link-estimate",
   publicLinkCollectNetworks: "public-link-collect-networks",

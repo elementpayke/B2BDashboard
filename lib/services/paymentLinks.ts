@@ -689,6 +689,23 @@ function fallbackPayOptions(currency: string, methods: string[], payCurrencies: 
   });
 }
 
+export function normalizePublicInstructions(raw: unknown): PublicInstructions | null {
+  if (!raw || typeof raw !== "object") return null;
+  const instructionsRaw = raw as Record<string, unknown>;
+  const fields = Array.isArray(instructionsRaw.fields)
+    ? instructionsRaw.fields
+        .filter((f): f is { label: string; value: string } => Boolean(f && typeof f === "object" && typeof (f as { label?: unknown }).label === "string" && typeof (f as { value?: unknown }).value === "string"))
+        .map((f) => ({ label: f.label, value: f.value }))
+    : [];
+  if (!str(instructionsRaw.reference) || !str(instructionsRaw.amount) || !str(instructionsRaw.currency)) return null;
+  return {
+    reference: str(instructionsRaw.reference)!,
+    amount: str(instructionsRaw.amount)!,
+    currency: str(instructionsRaw.currency)!,
+    fields,
+  };
+}
+
 export function normalizePublicPayment(raw: unknown): PublicPayment | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -697,21 +714,7 @@ export function normalizePublicPayment(raw: unknown): PublicPayment | null {
   const status = str(r.status);
   const next = str(r.next) ?? "none";
   if (!id || !method || !status || !PHASES.has(status) || !NEXT_STEPS.has(next)) return null;
-  const instructionsRaw = r.instructions && typeof r.instructions === "object" ? (r.instructions as Record<string, unknown>) : null;
-  const fields = Array.isArray(instructionsRaw?.fields)
-    ? instructionsRaw!.fields
-        .filter((f): f is { label: string; value: string } => Boolean(f && typeof f === "object" && typeof (f as { label?: unknown }).label === "string" && typeof (f as { value?: unknown }).value === "string"))
-        .map((f) => ({ label: f.label, value: f.value }))
-    : [];
-  const instructions =
-    instructionsRaw && str(instructionsRaw.reference) && str(instructionsRaw.amount) && str(instructionsRaw.currency)
-      ? {
-          reference: str(instructionsRaw.reference)!,
-          amount: str(instructionsRaw.amount)!,
-          currency: str(instructionsRaw.currency)!,
-          fields,
-        }
-      : null;
+  const instructions = normalizePublicInstructions(r.instructions);
   const reason = str(r.failure_reason);
   return {
     id,
@@ -817,6 +820,9 @@ export const publicPayApi = {
   },
   async status(linkId: string, paymentId: string): Promise<PublicPayment> {
     return orFail(normalizePublicPayment(await payCall(`${payBase(linkId)}/payments/${encodeURIComponent(paymentId)}`)));
+  },
+  async instructions(linkId: string, paymentId: string): Promise<PublicInstructions> {
+    return orFail(normalizePublicInstructions(await payCall(`${payBase(linkId)}/payments/${encodeURIComponent(paymentId)}/instructions`)));
   },
   async estimate(
     linkId: string,

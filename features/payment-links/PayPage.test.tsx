@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   link: vi.fn(),
   start: vi.fn(),
   status: vi.fn(),
+  instructions: vi.fn(),
   quote: vi.fn(),
   estimate: vi.fn(),
   collectNetworks: vi.fn(),
@@ -132,6 +133,7 @@ const next = () => press("Continue");
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   window.history.replaceState(null, "", `/pay/${LINK_ID}`);
   api.status.mockResolvedValue(payment({ method: "mpesa", next: "ussd" }));
 });
@@ -168,6 +170,18 @@ describe("PayPage — what the payer sees first", () => {
     renderPage();
     expect(await screen.findByRole("radio", { name: /M-Pesa/ })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
+  it("keeps the country the payer picked after they try another way", async () => {
+    api.link.mockResolvedValue(USD_OPEN_LINK);
+    const view = renderPage({ detectedCountry: "US" });
+    expect(await screen.findByRole("button", { name: "Change country" })).toHaveTextContent("United States of America");
+    fireEvent.click(screen.getByRole("button", { name: "Change country" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Kenya/ }));
+    expect(await screen.findByRole("button", { name: "Change country" })).toHaveTextContent("Kenya");
+    view.unmount();
+    renderPage({ detectedCountry: "US" });
+    expect(await screen.findByRole("button", { name: "Change country" })).toHaveTextContent("Kenya");
   });
 
   it("names each network once: one M-Pesa row in Kenya, never a generic mobile money beside it", async () => {
@@ -702,6 +716,35 @@ describe("PayPage — after the payer starts", () => {
     expect(screen.getByText("MBK7QK2X9P4A")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
     expect(screen.getByText("Without the reference we may not be able to match your transfer.")).toBeInTheDocument();
+    expect(api.instructions).not.toHaveBeenCalled();
+  });
+
+  it("loads transfer details when the status poll leaves them out", async () => {
+    api.link.mockResolvedValue(CAD_LINK);
+    api.status.mockResolvedValue(payment({ method: "bank_transfer", next: "instructions" }));
+    api.instructions.mockResolvedValue({
+      reference: "MBK7QK2X9P4A",
+      amount: "140.00",
+      currency: "CAD",
+      fields: [
+        { label: "Bank", value: "Example Bank" },
+        { label: "Account number", value: "000111222333" },
+      ],
+    });
+    renderPage({ paymentId: PAY_ID });
+    expect(await screen.findByText("Example Bank")).toBeInTheDocument();
+    expect(screen.getByText("000111222333")).toBeInTheDocument();
+    expect(api.instructions).toHaveBeenCalledWith(LINK_ID, PAY_ID);
+  });
+
+  it("offers another try when transfer details cannot be loaded", async () => {
+    api.link.mockResolvedValue(CAD_LINK);
+    api.status.mockResolvedValue(payment({ method: "bank_transfer", next: "instructions" }));
+    api.instructions.mockRejectedValue(new Error("We couldn't load this payment. Try again in a few minutes."));
+    renderPage({ paymentId: PAY_ID });
+    expect(await screen.findByText("We couldn’t load the transfer details", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+    expect(screen.queryByText("Use the details from the previous step and include the payment reference.")).not.toBeInTheDocument();
   });
 
   it("explains a bank step that couldn't be opened", async () => {
