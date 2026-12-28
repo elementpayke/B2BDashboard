@@ -16,7 +16,7 @@ import {
 import { CopyLinkButton } from "./CopyLinkButton";
 import PayFlow from "./PayFlow";
 import { Center, Lone, PayShell, type Contact } from "./payParts";
-import { usePublicLink, usePublicPayment } from "./usePaymentLinks";
+import { usePublicInstructions, usePublicLink, usePublicPayment } from "./usePaymentLinks";
 
 export default function PayPage({
   linkId,
@@ -129,6 +129,8 @@ function PaymentProgress({
   onRestart: () => void;
 }) {
   const payment = usePublicPayment(link.id, paymentId);
+  const needsDetails = payment.data?.next === "instructions" && !payment.data.instructions;
+  const details = usePublicInstructions(link.id, paymentId, Boolean(needsDetails));
   const canRetry = link.status === "active";
   const another = canRetry ? (
     <Button variant="link" onClick={onRestart}>
@@ -160,8 +162,27 @@ function PaymentProgress({
       </Center>
     );
   }
+  if (needsDetails && details.isPending) {
+    return (
+      <div aria-busy="true" aria-label="Loading transfer details">
+        <Skeleton className="h-24 w-full rounded-xl" />
+      </div>
+    );
+  }
+  if (needsDetails && (details.isError || !details.data)) {
+    return (
+      <Center
+        mark="bad"
+        role="alert"
+        title="We couldn’t load the transfer details"
+        actions={<Button variant="secondary" onClick={() => details.refetch()}>Check again</Button>}
+      >
+        {details.error?.message ?? "Try again in a few minutes."}
+      </Center>
+    );
+  }
 
-  const p = payment.data;
+  const p = { ...payment.data, instructions: payment.data.instructions ?? details.data ?? null };
   const currency = p.instructions?.currency ?? link.currency;
   if (p.status === "paid") {
     return (
