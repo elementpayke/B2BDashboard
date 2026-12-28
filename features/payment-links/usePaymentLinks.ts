@@ -71,6 +71,16 @@ export function usePublicPayment(linkId: string, paymentId: string | null) {
   });
 }
 
+/** Bank details for a started transfer. Status polls omit them on older backends. */
+export function usePublicInstructions(linkId: string, paymentId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: [QK.publicLinkInstructions, linkId, paymentId],
+    queryFn: () => publicPayApi.instructions(linkId, paymentId!),
+    enabled: Boolean(paymentId) && enabled,
+    retry: 1,
+  });
+}
+
 export function useStartPayment(linkId: string) {
   return useMutation({
     mutationFn: (body: {
