@@ -46,6 +46,27 @@ import { useStartPayment } from "./usePaymentLinks";
 type StepId = "method" | "amount" | "details" | "identity" | "confirm";
 type Side = "pay" | "receive";
 
+const payFromKey = (linkId: string) => `mboka-pay-from:${linkId}`;
+
+function rememberedPayOption(linkId: string, options: PayOption[], detectedCountry: string | null): PayOption | null {
+  try {
+    const saved = sessionStorage.getItem(payFromKey(linkId));
+    const match = saved ? options.find((o) => payOptionKey(o) === saved) : undefined;
+    if (match) return match;
+  } catch {
+    // Private mode can block sessionStorage; fall through to the detected country.
+  }
+  return startPayOption(options, detectedCountry);
+}
+
+function rememberPayOption(linkId: string, option: PayOption) {
+  try {
+    sessionStorage.setItem(payFromKey(linkId), payOptionKey(option));
+  } catch {
+    // Ignore storage failures; the in-memory choice still applies.
+  }
+}
+
 const STEP_TITLES: Record<Exclude<StepId, "confirm">, string> = {
   method: "Pay with",
   amount: "Amount",
@@ -118,9 +139,10 @@ export default function PayFlow({
   navigate: (href: string) => void;
 }) {
   const options = link.payOptions;
-  const [option, setOption] = useState<PayOption | null>(() => startPayOption(options, detectedCountry));
+  const [option, setOption] = useState<PayOption | null>(() => rememberedPayOption(link.id, options, detectedCountry));
   const [sheet, setSheet] = useState(false);
   const choose = (next: PayOption) => {
+    rememberPayOption(link.id, next);
     setOption(next);
     setSheet(false);
   };
