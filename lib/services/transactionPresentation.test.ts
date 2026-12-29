@@ -27,6 +27,36 @@ function transaction(overrides: Partial<Transaction> = {}): Transaction {
 }
 
 describe("presentTransaction", () => {
+  it("never shows a PSP brand or internal slug as the counterparty, network or meta", () => {
+    const view = presentTransaction(
+      transaction({
+        direction: "in",
+        currency: "USD",
+        amount_fiat: "3.75",
+        payment: {
+          party_name: "sent from Nuvion",
+          network_name: "book-transfer-inflow-for-a2416ced-9563-4954-9fa0-ceb258e79aee",
+        },
+      }),
+    );
+
+    expect(view.client).toBe("Deposit · USD");
+    expect(view.partyName).toBeNull();
+    expect(view.networkName).toBeNull();
+    expect(view.meta).not.toMatch(/nuvion/i);
+    expect(view.meta).not.toContain("book-transfer");
+  });
+
+  it("keeps a real counterparty name and rail name", () => {
+    const view = presentTransaction(
+      transaction({
+        payment: { party_name: "Jane Wanjiku", network_name: "M-PESA" },
+      }),
+    );
+    expect(view.client).toBe("Jane Wanjiku");
+    expect(view.networkName).toBe("M-PESA");
+  });
+
   it("keeps technical IDs secondary and never surfaces partner brands", () => {
     const view = presentTransaction(transaction({ provider: "yellowcard" }));
 

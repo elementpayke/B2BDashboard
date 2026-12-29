@@ -39,6 +39,36 @@ export function isInternalProviderName(value: string | null | undefined): boolea
 }
 
 /**
+ * PSP, aggregator and partner-ledger brands. These must never appear as a
+ * counterparty, network or reference on a transaction, in the list or in a
+ * receipt. Rail names (M-Pesa, bank names) are not listed here; they are the
+ * customer-facing payment method.
+ */
+const PARTNER_BRAND_PATTERN =
+  /\b(nuvion|yellow\s?card|modulr|clearbank|circle|stripe|rapyd|flutterwave|paystack|onafriq|dlocal|moonpay|transak|mercuryo)\b/i;
+
+/**
+ * Internal book-keeping slugs such as `book-transfer-inflow-for-<uuid>`:
+ * lowercase, hyphenated, long. Real names and rails never look like this.
+ */
+function isInternalSlug(value: string): boolean {
+  return value.length > 20 && /^[a-z0-9]+(-[a-z0-9]+){2,}$/.test(value);
+}
+
+/**
+ * A counterparty, network or reference name that is safe to show to the
+ * customer. Returns null for partner brands ("sent from Nuvion") and internal
+ * slugs, so callers fall back to the generic workflow label.
+ */
+export function customerSafeName(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (PARTNER_BRAND_PATTERN.test(raw)) return null;
+  if (isInternalSlug(raw)) return null;
+  return raw;
+}
+
+/**
  * Prefer a human workflow title over raw provider / aggregator names.
  * Example: "yellowcard" → "Deposit · KES".
  *

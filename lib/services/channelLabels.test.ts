@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   channelLabelForRail,
+  customerSafeName,
   displayChannelName,
   isInternalProviderName,
   transactionPartyLabel,
@@ -49,5 +50,24 @@ describe("displayChannelName", () => {
     expect(displayChannelName("mobile", "M-Pesa")).toBe("Mobile money");
     expect(displayChannelName("bank", "NATIONAL BANK OF KENYA")).toBe("Bank transfer");
     expect(displayChannelName("bank", "NCBA Bank")).toBe("Bank transfer");
+  });
+});
+
+describe("customerSafeName", () => {
+  it("drops PSP and aggregator brands, even inside a phrase", () => {
+    expect(customerSafeName("sent from Nuvion")).toBeNull();
+    expect(customerSafeName("Yellow Card")).toBeNull();
+    expect(customerSafeName("Paid via Modulr")).toBeNull();
+  });
+
+  it("drops internal book-transfer slugs", () => {
+    expect(customerSafeName("book-transfer-inflow-for-a2416ced-9563-4954-9fa0-ceb258e79aee")).toBeNull();
+  });
+
+  it("keeps customer names, rail names and empty-safe input", () => {
+    expect(customerSafeName("Jane Wanjiku")).toBe("Jane Wanjiku");
+    expect(customerSafeName("M-PESA")).toBe("M-PESA");
+    expect(customerSafeName("  ")).toBeNull();
+    expect(customerSafeName(undefined)).toBeNull();
   });
 });
