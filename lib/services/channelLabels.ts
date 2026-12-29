@@ -65,6 +65,12 @@ export function customerSafeName(value: string | null | undefined): string | nul
   if (!raw) return null;
   if (PARTNER_BRAND_PATTERN.test(raw)) return null;
   if (isInternalSlug(raw)) return null;
+  // Our own order labels ("O932 Elementpay fAJv6EfO") and internal ids
+  // ("plp_4DSkj…") are not names a customer recognises.
+  if (/\belementpay\b/i.test(raw)) return null;
+  if (/^[a-z]{2,5}_[A-Za-z0-9]{4,}$/.test(raw)) return null;
+  // Generic placeholders the backend uses when it has no real counterparty.
+  if (/^wallet$/i.test(raw) || /^stablecoin send\b/i.test(raw)) return null;
   return raw;
 }
 

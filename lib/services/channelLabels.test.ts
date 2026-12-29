@@ -71,3 +71,15 @@ describe("customerSafeName", () => {
     expect(customerSafeName(undefined)).toBeNull();
   });
 });
+
+describe("customerSafeName: order labels and internal ids", () => {
+  it("drops our own order labels and internal ids", () => {
+    expect(customerSafeName("O932 Elementpay fAJv6EfO")).toBeNull();
+    expect(customerSafeName("plp_4DSkjQwe")).toBeNull();
+  });
+
+  it("drops generic placeholders the backend sends for wallet payouts", () => {
+    expect(customerSafeName("Wallet")).toBeNull();
+    expect(customerSafeName("Stablecoin send 146")).toBeNull();
+  });
+});
