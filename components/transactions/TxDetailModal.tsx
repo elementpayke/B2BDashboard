@@ -497,6 +497,8 @@ export default function TxDetailModal({
   onRetry,
   onContactSupport,
 }: TxDetailModalProps) {
+  // Hooks must run before the early return below.
+  const [showAll, setShowAll] = useState(false);
   if (!txDetail) {
     return isLoading ? (
       <div className="ep-txn-detail__loading" role="status" aria-live="polite">
@@ -783,6 +785,29 @@ export default function TxDetailModal({
   const failed = FAILURE_STATUSES.has(String(txDetail.status || "").toLowerCase());
   const reference = typeof txDetail.ref === "string" ? txDetail.ref : "";
 
+  // Simple view for business owners: the reference, who was paid or paid
+  // you, how, the fee, and when. Everything else (chain hashes, provider
+  // references, account and institution detail) sits under "More details".
+  const essentialLabels = new Set<string>([
+    "Reference",
+    "Payment method",
+    "Fee",
+    "Circle fee",
+    "Time",
+    receiptPartyLabel(txDetail.direction || ""),
+    receiptAccountLabel(
+      txDetail.direction || "",
+      txDetail.accountKind,
+      txDetail.networkName,
+      txDetail.provider,
+      txDetail.railType,
+    ),
+    updatedLabel(txDetail.status),
+  ]);
+  const essentialRows = rows.filter((row) => essentialLabels.has(row.label));
+  const hasMore = essentialRows.length < rows.length;
+  const shownRows = showAll ? rows : essentialRows;
+
   return (
     <div className="ep-txn-detail">
       <header className={`ep-txn-detail__hero ep-txn-detail__hero--${status.tone}`}>
@@ -881,17 +906,27 @@ export default function TxDetailModal({
       </ol>
 
       <div className="ep-txn-detail__rows">
-        {rows.map((row, i) => (
+        {shownRows.map((row, i) => (
           <DetailRow
             key={row.label}
             label={row.label}
             mono={row.mono}
-            last={i === rows.length - 1}
+            last={!hasMore && i === shownRows.length - 1}
           >
             {row.value}
           </DetailRow>
         ))}
       </div>
+      {hasMore ? (
+        <button
+          type="button"
+          className="ep-txn-detail__more"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((open) => !open)}
+        >
+          {showAll ? "Hide details" : "More details"}
+        </button>
+      ) : null}
 
       {!txDetail.hideReceipt && !failed ? (
         <ReceiptActions txDetail={txDetail} />
