@@ -48,6 +48,8 @@ export default function ForgotPasswordPage() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // Each submit spends the token, so a retry needs a fresh challenge.
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const turnstileBlocked = Boolean(TURNSTILE_SITE_KEY) && !turnstileToken;
 
   async function onSubmit(event: React.FormEvent) {
@@ -62,6 +64,7 @@ export default function ForgotPasswordPage() {
       setError(forgotPasswordErrorMessage(err));
     } finally {
       setSubmitting(false);
+      setTurnstileResetKey((key) => key + 1);
     }
   }
 
@@ -149,7 +152,7 @@ export default function ForgotPasswordPage() {
           />
         </div>
 
-        <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setTurnstileToken} />
+        <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
         <button
           type="submit"

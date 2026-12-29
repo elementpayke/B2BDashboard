@@ -20,6 +20,7 @@ function installTurnstileApi() {
     remove: vi.fn((id: string) => {
       live.delete(id);
     }),
+    reset: vi.fn(),
   };
   window.turnstile = api;
   return { api, live };
@@ -33,6 +34,25 @@ describe("Turnstile", () => {
   afterEach(() => {
     vi.useRealTimers();
     delete window.turnstile;
+  });
+
+  it("resets the widget and clears the spent token when resetKey changes", () => {
+    const { api } = installTurnstileApi();
+    const onToken = vi.fn();
+    const { rerender } = render(<Turnstile siteKey="site" onToken={onToken} resetKey={0} />);
+    act(() => vi.runAllTimers());
+    onToken.mockClear();
+
+    rerender(<Turnstile siteKey="site" onToken={onToken} resetKey={1} />);
+    expect(api.reset).toHaveBeenCalledWith("w0");
+    expect(onToken).toHaveBeenCalledWith(null);
+  });
+
+  it("does not reset on the first render", () => {
+    const { api } = installTurnstileApi();
+    render(<Turnstile siteKey="site" onToken={() => {}} resetKey={0} />);
+    act(() => vi.runAllTimers());
+    expect(api.reset).not.toHaveBeenCalled();
   });
 
   it("renders nothing without a site key", () => {
