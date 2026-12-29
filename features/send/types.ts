@@ -148,6 +148,9 @@ export type SendFlowProps = {
   /** Country OffRamp: ready stablecoin wallets used as the refund/source rail. */
   sendRefundWalletOptions?: { value: string; label: string }[];
   sendRefundWalletId?: string;
+  /** Send was opened from this account (Accounts → account → Send): show it as
+   * the fixed pay-from rather than a picker the user has to choose from. */
+  sendRefundWalletLocked?: boolean;
   selectSendRefundWallet?: (accountId: string) => void;
   sendRefundWalletsLoading?: boolean;
   /** The account list failed to load (not the same as having no accounts). */

@@ -437,6 +437,19 @@ describe("SendFlow — amount", () => {
     expect(review).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the account Send was opened from as a fixed Pay from, with no picker", () => {
+    render(<SendFlow {...baseProps({ sendRefundWalletLocked: true })} />);
+    toBankAmount();
+    expect(screen.getByText("USDT · Polygon · Available 900.00 USDT")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pay from/ })).toBeNull();
+  });
+
+  it("keeps the Pay from picker when the account was not chosen from the account screen", () => {
+    render(<SendFlow {...baseProps()} />);
+    toBankAmount();
+    expect(screen.getByRole("button", { name: /Pay from/ })).toBeInTheDocument();
+  });
+
   it("disables Continue with no amount", () => {
     render(<SendFlow {...baseProps({ sendAmount: "" })} />);
     toBankAmount();

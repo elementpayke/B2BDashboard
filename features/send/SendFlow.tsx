@@ -1189,6 +1189,14 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
               </Button>
             ) : null}
           </Notice>
+        ) : p.sendIsCountry && p.sendRefundWalletLocked && sourceOption ? (
+          <div
+            id="send-refund-wallet"
+            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+          >
+            <span className="text-dense text-muted-foreground">Pay from</span>
+            <span className="text-body font-medium">{sourceOption.label}</span>
+          </div>
         ) : p.sendIsCountry ? (
           p.selectSendRefundWallet &&
           (p.sendRefundWalletsLoading || (p.sendRefundWalletOptions || []).length > 0) ? (
