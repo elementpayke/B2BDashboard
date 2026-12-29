@@ -49,4 +49,45 @@ describe("POST /api/auth/signup", () => {
   it("serves the old path with the same handler", () => {
     expect(oldPOST).toBe(POST);
   });
+
+  it("refuses a denylisted client IP before calling Mboka", async () => {
+    const req = new NextRequest("https://app.example/api/auth/signup", {
+      method: "POST",
+      headers: { "x-forwarded-for": "176.111.37.5" },
+      body: JSON.stringify({ business_name: "Acme Ltd", email: "a@acme.co", password: "x", turnstileToken: "t" }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    expect(callMboka).not.toHaveBeenCalled();
+  });
+
+  it("refuses throwaway signup email and still allows Gmail", async () => {
+    const throwaway = new NextRequest("https://app.example/api/auth/signup", {
+      method: "POST",
+      headers: { "x-forwarded-for": "203.0.113.9" },
+      body: JSON.stringify({
+        business_name: "Acme Ltd",
+        email: "alias@simplelogin.fr",
+        password: "x",
+        turnstileToken: "t",
+      }),
+    });
+    const blocked = await POST(throwaway);
+    expect(blocked.status).toBe(400);
+    expect(callMboka).not.toHaveBeenCalled();
+
+    const gmail = new NextRequest("https://app.example/api/auth/signup", {
+      method: "POST",
+      headers: { "x-forwarded-for": "203.0.113.9" },
+      body: JSON.stringify({
+        business_name: "Acme Ltd",
+        email: "merchant@gmail.com",
+        password: "x",
+        turnstileToken: "t",
+      }),
+    });
+    const ok = await POST(gmail);
+    expect(ok.status).toBe(200);
+    expect(callMboka).toHaveBeenCalled();
+  });
 });
