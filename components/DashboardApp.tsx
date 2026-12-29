@@ -7861,6 +7861,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
           })),
       ]}
   sendRefundWalletId={sendUnifiedCountry ? sendUnifiedSource?.account_id || "" : s.sendAccountId || ""}
+  sendRefundWalletLocked={
+    // Opened from an account: that account pays, so no picker. The row shows
+    // the account the send will actually use (sendRefundWalletId below).
+    Boolean(s.sendOrigin?.accountId) &&
+    Boolean(sendUnifiedCountry ? sendUnifiedSource?.account_id : s.sendAccountId)
+  }
   selectSendRefundWallet={(accountId) => {
     if (String(accountId).startsWith("fiat:")) {
       setState({
