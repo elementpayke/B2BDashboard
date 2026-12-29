@@ -1,7 +1,7 @@
 import { buildSendExplorerUrl } from "./accountSends";
 import { isInboundStellarDeposit } from "./accountCredits";
 import { isCardSpendTransaction } from "./cardTransactions";
-import { transactionPartyLabel } from "./channelLabels";
+import { customerSafeName, transactionPartyLabel } from "./channelLabels";
 import { formatNetworkLabel } from "./entities";
 import type { Transaction } from "./transactions";
 import { describeTransactionStatus } from "./transactionStatus";
@@ -55,8 +55,8 @@ export function resolvePartyDisplayName(payment: Transaction["payment"]): {
   partyName: string | null;
   accountName: string | null;
 } {
-  const party = payment?.party_name?.trim() || null;
-  const account = payment?.account_name?.trim() || null;
+  const party = customerSafeName(payment?.party_name);
+  const account = customerSafeName(payment?.account_name);
   if (party && account && party.toLowerCase() !== account.toLowerCase()) {
     return { partyName: party, accountName: account };
   }
@@ -371,7 +371,7 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // List title: prefer recipient/payer name when Mboka sent payment details.
   // Fallback stays workflow · currency (never partner brands).
   const accountNumber = payment?.account_number?.trim() || null;
-  const networkName = payment?.network_name?.trim() || null;
+  const networkName = customerSafeName(payment?.network_name);
   const collect = isCollectTransfer(transaction);
   const swap = isCollectSwap(transaction);
   const swapSource = (transaction.source_currency || "EURC").trim().toUpperCase();
