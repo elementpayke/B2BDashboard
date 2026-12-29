@@ -18,6 +18,7 @@ type TurnstileApi = {
     },
   ) => TurnstileWidgetId;
   remove: (widgetId: TurnstileWidgetId) => void;
+  reset: (widgetId: TurnstileWidgetId) => void;
 };
 
 declare global {
@@ -42,18 +43,35 @@ declare global {
 export default function Turnstile({
   siteKey,
   onToken,
+  resetKey,
 }: {
   siteKey: string;
   onToken: (token: string | null) => void;
+  /**
+   * Bump this after a submit. Tokens are single-use: once the server has
+   * verified one, a retry with the same token is refused. Changing the key
+   * resets the widget so it issues a fresh token.
+   */
+  resetKey?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<TurnstileWidgetId | null>(null);
   const mountedRef = useRef(false);
   const onTokenRef = useRef(onToken);
+  const resetKeyRef = useRef(resetKey);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
+
+  useEffect(() => {
+    if (resetKeyRef.current === resetKey) return;
+    resetKeyRef.current = resetKey;
+    const widgetId = widgetIdRef.current;
+    const api = window.turnstile;
+    onTokenRef.current(null);
+    if (widgetId && api) api.reset(widgetId);
+  }, [resetKey]);
 
   const renderWidget = useCallback(() => {
     const container = containerRef.current;
