@@ -145,6 +145,12 @@ describe("RecipientsScreen — drawer", () => {
   });
 });
 
+/** Choose a country from the "Country of the …" dropdown (the list is portalled to body). */
+function pickCountry(step2: HTMLElement, name: RegExp) {
+  fireEvent.click(within(step2).getByRole("combobox", { name: /^Country of the/ }));
+  fireEvent.click(screen.getByRole("option", { name }));
+}
+
 describe("RecipientsScreen — add recipient", () => {
   async function toAccountStep() {
     renderScreen();
@@ -154,7 +160,7 @@ describe("RecipientsScreen — add recipient", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Next: how to pay them" }));
     const step2 = await screen.findByRole("dialog", { name: "How do you pay Mary?" });
     fireEvent.click(await within(step2).findByRole("button", { name: /Bank account/ }));
-    fireEvent.click(within(step2).getByRole("radio", { name: /Kenya/ }));
+    pickCountry(step2, /Kenya/);
     fireEvent.change(within(step2).getByLabelText("Bank or transfer type"), { target: { value: "dst_ke_bank_kcb" } });
     return step2;
   }
@@ -167,13 +173,17 @@ describe("RecipientsScreen — add recipient", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Next: how to pay them" }));
     const step2 = await screen.findByRole("dialog", { name: "How do you pay Sam?" });
     fireEvent.click(await within(step2).findByRole("button", { name: /Bank account/ }));
-    expect(within(step2).queryByRole("radio", { name: /Nigeria/ })).toBeNull(); // not live
-    fireEvent.click(within(step2).getByRole("radio", { name: /United States/ }));
+    const country = within(step2).getByRole("combobox", { name: "Country of the bank account" });
+    expect(country).toHaveTextContent("Choose a country");
+    fireEvent.click(country);
+    expect(screen.queryByRole("option", { name: /Nigeria/ })).toBeNull(); // not live
+    fireEvent.click(screen.getByRole("option", { name: /United States/ }));
+    expect(country).toHaveTextContent(/United States\s*USD/);
     expect(within(step2).getByLabelText("Routing number")).toBeInTheDocument();
     expect(within(step2).getByLabelText("Account type")).toBeInTheDocument();
-    fireEvent.click(within(step2).getByRole("radio", { name: /United Kingdom/ }));
+    pickCountry(step2, /United Kingdom/);
     expect(within(step2).getByLabelText("Sort code")).toBeInTheDocument();
-    fireEvent.click(within(step2).getByRole("radio", { name: /China/ }));
+    pickCountry(step2, /China/);
     expect(within(step2).getByLabelText("SWIFT / BIC")).toBeInTheDocument();
     expect(within(step2).queryByLabelText(/ID number/)).toBeNull();
   });
