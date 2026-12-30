@@ -785,7 +785,9 @@ export default function TxDetailModal({
   const directionLabel =
     txDetail.direction === "in" ? "Inflow" : txDetail.direction === "out" ? "Outflow" : null;
   // The counterparty leads, with the account's own mark beside it.
-  const partySub = accountNumber || (isFiatRail ? "" : toAddress || fromAddress);
+  // On a fiat rail the account number already has its own labelled row, so
+  // the card carries only an on-chain address, which otherwise has none.
+  const partySub = isFiatRail ? "" : accountNumber || toAddress || fromAddress;
 
   return (
     <div className="ep-txn-detail">
