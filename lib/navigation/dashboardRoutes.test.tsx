@@ -38,6 +38,7 @@ describe("dashboard route map", () => {
     expect(screenForSegments([])).toBe("home");
     expect(screenForSegments(["accounts"])).toBe("wallets");
     expect(screenForSegments(["developers"])).toBe("developer");
+    expect(screenForSegments(["recipients"])).toBe("recipients");
     expect(screenForSegments(["nope"])).toBeNull();
     expect(screenForSegments(["transactions", "extra"])).toBeNull();
   });

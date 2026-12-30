@@ -182,6 +182,7 @@ describe("createSavedRecipient", () => {
         destination_id: "dst_ke_mobile_money_m_pesa",
         recipient_id: "rcp_test1",
         details: { bank_code: "00" },
+        on_duplicate: "allow",
       },
       undefined,
     );
@@ -195,6 +196,7 @@ describe("createSavedRecipient", () => {
       name: "Test Payee Two",
       account: "0xabc",
       destination_id: "dst_usdt_polygon",
+      on_duplicate: "allow",
     });
   });
 });

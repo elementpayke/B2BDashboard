@@ -30,11 +30,23 @@ export type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Con
   hideClose?: boolean;
   /** "flow": opened from inside a full-screen flow (z-100), so it stacks above it. */
   layer?: "page" | "flow";
+  /**
+   * "center" (default): centered dialog from `desktop`. "side": a detail
+   * drawer pinned to the right edge, full height, from `desktop`. Both are
+   * bottom sheets below it.
+   */
+  placement?: "center" | "side";
 };
 
 const LAYERS = { page: "z-50", flow: "z-110" } as const;
 
 const SIZES = { sm: "desktop:max-w-sm", md: "desktop:max-w-lg", lg: "desktop:max-w-2xl" } as const;
+
+const PLACEMENTS = {
+  center:
+    "desktop:inset-auto desktop:top-1/2 desktop:left-1/2 desktop:-translate-x-1/2 desktop:-translate-y-1/2 desktop:rounded-3xl desktop:pb-0",
+  side: "desktop:inset-y-0 desktop:right-0 desktop:left-auto desktop:h-dvh desktop:max-h-dvh desktop:rounded-none desktop:rounded-l-3xl desktop:pb-0",
+} as const;
 
 export function DialogContent({
   title,
@@ -44,6 +56,7 @@ export function DialogContent({
   size = "md",
   hideClose,
   layer = "page",
+  placement = "center",
   className,
   children,
   ...props
@@ -53,6 +66,7 @@ export function DialogContent({
       <DialogPrimitive.Overlay className={cn("fixed inset-0 bg-overlay", LAYERS[layer])} />
       <DialogPrimitive.Content
         data-slot="dialog"
+        data-placement={placement}
         // No description → opt out explicitly (silences Radix's a11y warning)
         // without breaking the auto-link when one is given.
         {...(description ? {} : { "aria-describedby": undefined })}
@@ -60,8 +74,8 @@ export function DialogContent({
           "fixed flex max-h-[92dvh] w-full flex-col bg-popover text-popover-foreground shadow-modal outline-none",
           // mobile: bottom sheet
           "inset-x-0 bottom-0 rounded-t-3xl pb-[env(safe-area-inset-bottom)]",
-          // ≥900: centered dialog
-          "desktop:inset-auto desktop:top-1/2 desktop:left-1/2 desktop:-translate-x-1/2 desktop:-translate-y-1/2 desktop:rounded-3xl desktop:pb-0",
+          // ≥900: centered dialog, or a drawer on the right
+          PLACEMENTS[placement],
           LAYERS[layer],
           SIZES[size],
           className,

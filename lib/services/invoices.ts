@@ -28,6 +28,10 @@ export type DraftPayload = {
   due_date?: string | null;
   network?: "stellar" | null;
   timeline?: { event: string; at: string }[];
+  /** Bill a saved recipient: blank client fields are filled from it on issue. */
+  recipient_id?: string | null;
+  /** Save a newly typed client to Recipients when the invoice is issued. */
+  save_client_as_recipient?: boolean;
 };
 
 export type InvoiceStatus =
@@ -241,6 +245,10 @@ export function lineItemsTotal(items: LineItem[] | undefined): string {
 export function buildCreatePayloadFromWizard(input: {
   clientName: string;
   clientEmail: string;
+  clientPhone?: string | null;
+  /** The saved recipient being billed, when picked from Recipients. */
+  recipientId?: string | null;
+  saveClientAsRecipient?: boolean;
   currency: string;
   description: string;
   dueDate: string;
@@ -266,6 +274,9 @@ export function buildCreatePayloadFromWizard(input: {
     email_on_create: input.emailOnCreate,
     note: input.note ?? null,
     network: input.methods.includes("usdc") ? "stellar" : null,
+    ...(input.clientPhone ? { client_phone: input.clientPhone } : {}),
+    ...(input.recipientId ? { recipient_id: input.recipientId } : {}),
+    ...(input.saveClientAsRecipient && !input.recipientId ? { save_client_as_recipient: true } : {}),
   };
 }
 

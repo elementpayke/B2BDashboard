@@ -20,7 +20,7 @@ describe("dashboard navigation contract", () => {
 
   it("moves secondary workspace destinations into More", () => {
     expect(MOBILE_MORE_NAV_ITEMS.map((item) => item.key)).toEqual(
-      expect.arrayContaining(["reports", "invoices", "verification", "team", "developer"]),
+      expect.arrayContaining(["recipients", "reports", "invoices", "verification", "team", "developer"]),
     );
     expect(MOBILE_MORE_NAV_ITEMS.some((item) => item.key === "cards")).toBe(false);
   });
@@ -36,11 +36,11 @@ describe("dashboard navigation contract", () => {
     expect(isMoreNavigationActive("home", true)).toBe(true);
   });
 
-  it("places Cards next to Accounts, and Payouts last, under Money", () => {
+  it("places Cards next to Accounts, Recipients after Transactions, and Payouts last, under Money", () => {
     const moneyKeys = DASHBOARD_NAV_ITEMS.filter((item) => item.group === "Money").map(
       (item) => item.key,
     );
-    expect(moneyKeys).toEqual(["wallets", "cards", "transactions", "payouts"]);
+    expect(moneyKeys).toEqual(["wallets", "cards", "transactions", "recipients", "payouts"]);
   });
 
   it("assigns every destination to one desktop group", () => {

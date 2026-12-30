@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 export type ToastProps = {
@@ -14,15 +15,18 @@ export type ToastProps = {
   tone?: "success" | "error";
   /** Auto-dismiss after this many ms. 0 keeps it until closed. */
   duration?: number;
+  /** One follow-up, e.g. Undo after a delete. Clicking it also dismisses the toast. */
+  action?: { label: string; onClick: () => void };
   onDismiss: () => void;
 };
 
 /**
  * Transient confirmation pinned to the top of the viewport, above modals.
+ * Rendered into <body> through a portal.
  * Announced politely to screen readers; dismisses itself, and pauses while
  * hovered or focused so it can be read.
  */
-export function Toast({ title, description, tone = "success", duration = 4000, onDismiss }: ToastProps) {
+export function Toast({ title, description, tone = "success", duration = 4000, action, onDismiss }: ToastProps) {
   const [paused, setPaused] = React.useState(false);
   const dismissRef = React.useRef(onDismiss);
   React.useEffect(() => {
@@ -35,7 +39,7 @@ export function Toast({ title, description, tone = "success", duration = 4000, o
     return () => window.clearTimeout(timer);
   }, [duration, paused]);
 
-  return (
+  const toast = (
     <div
       role={tone === "error" ? "alert" : "status"}
       aria-live={tone === "error" ? "assertive" : "polite"}
@@ -68,6 +72,18 @@ export function Toast({ title, description, tone = "success", duration = 4000, o
         <span className="text-body font-semibold">{title}</span>
         {description ? <span className="truncate text-caption text-muted-foreground">{description}</span> : null}
       </span>
+      {action ? (
+        <button
+          type="button"
+          onClick={() => {
+            action.onClick();
+            onDismiss();
+          }}
+          className="flex min-h-11 shrink-0 cursor-pointer items-center rounded-pill px-3 font-display text-body font-bold text-link hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
+        >
+          {action.label}
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onDismiss}
@@ -80,4 +96,7 @@ export function Toast({ title, description, tone = "success", duration = 4000, o
       </button>
     </div>
   );
+  // On <body>, so it stays announced and clickable when an open dialog has
+  // hidden the rest of the page from assistive tech.
+  return typeof document === "undefined" ? toast : createPortal(toast, document.body);
 }

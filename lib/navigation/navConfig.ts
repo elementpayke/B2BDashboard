@@ -6,6 +6,7 @@ export type DashboardScreen =
   | "accountDetail"
   | "transactions"
   | "payouts"
+  | "recipients"
   | "invoices"
   | "paymentLinks"
   | "reports"
@@ -33,6 +34,7 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
     group: "Money",
     mobilePrimary: true,
   },
+  { key: "recipients", label: "Recipients", icon: "☺", group: "Money" },
   ...(SEND_TO_MANY_ENABLED
     ? [{ key: "payouts", label: "Payouts", icon: "⇉", group: "Money" } satisfies NavigationItem]
     : []),

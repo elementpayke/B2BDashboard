@@ -172,6 +172,8 @@ export async function createSavedRecipient(input: SaveRecipientInput): Promise<S
     name: input.name.trim(),
     account: input.account.trim(),
     destination_id: input.destinationId,
+    // Send's "save for next time" may save an account another recipient has.
+    on_duplicate: "allow",
   };
   if (input.recipientId) body.recipient_id = input.recipientId;
   // Only rail extras are kept, so an ID number is never sent.
