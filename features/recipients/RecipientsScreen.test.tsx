@@ -172,6 +172,7 @@ describe("RecipientsScreen — add recipient", () => {
     fireEvent.change(within(dialog).getByLabelText("Full name"), { target: { value: "Sam Lee" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Next: how to pay them" }));
     const step2 = await screen.findByRole("dialog", { name: "How do you pay Sam?" });
+    expect(step2).toHaveAttribute("data-placement", "side");
     fireEvent.click(await within(step2).findByRole("button", { name: /Bank account/ }));
     const country = within(step2).getByRole("combobox", { name: "Country of the bank account" });
     expect(country).toHaveTextContent("Choose a country");
@@ -275,6 +276,8 @@ describe("RecipientsScreen — add recipient", () => {
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Add recipient" }));
     const dialog = await screen.findByRole("dialog", { name: "Add recipient" });
+    // The add/edit forms open as a right-side sheet on desktop (bottom sheet on mobile).
+    expect(dialog).toHaveAttribute("data-placement", "side");
     fireEvent.change(within(dialog).getByLabelText("Full name"), { target: { value: "Kim Otieno" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save without a payment method" }));
     await waitFor(() =>
@@ -295,6 +298,7 @@ describe("RecipientsScreen — block, unblock, replace, delete", () => {
     await user.click(within(drawer).getByRole("button", { name: "More for Jane Wanjiku" }));
     await user.click(await screen.findByRole("menuitem", { name: "Block" }));
     const dialog = await screen.findByRole("dialog", { name: "Block Jane Wanjiku?" });
+    expect(dialog).toHaveAttribute("data-placement", "center"); // confirmations stay centred
     expect(within(dialog).getByText(/their 2 saved accounts are refused/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "paid_in_error" } });
     fireEvent.change(within(dialog).getByLabelText(/Note/), { target: { value: "Wrong number" } });
@@ -333,6 +337,7 @@ describe("RecipientsScreen — block, unblock, replace, delete", () => {
     await user.click(within(drawer).getByRole("button", { name: /Options for KCB Bank/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Replace account details" }));
     const dialog = await screen.findByRole("dialog", { name: "Replace KCB Bank account" });
+    expect(dialog).toHaveAttribute("data-placement", "side");
     expect(within(dialog).getByText("Check this change with Jane directly")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("New account number"), { target: { value: "9988776655" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
@@ -372,6 +377,7 @@ describe("RecipientsScreen — block, unblock, replace, delete", () => {
     const drawer = await openDrawer(/^Jane Wanjiku/);
     await user.click(within(drawer).getByRole("button", { name: "Edit details" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit details" });
+    expect(dialog).toHaveAttribute("data-placement", "side");
     fireEvent.change(within(dialog).getByLabelText(/Nickname/), { target: { value: "Jay" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(await within(dialog).findByText("Only an account owner can do this.")).toBeInTheDocument();

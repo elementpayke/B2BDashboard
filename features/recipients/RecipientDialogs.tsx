@@ -143,6 +143,7 @@ export function EditRecipientDialog({ recipient, onClose, onDone }: BaseProps) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        placement="side"
         title="Edit details"
         description={recipient.name}
         hideDescription
@@ -474,6 +475,7 @@ export function ReplaceMethodDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        placement="side"
         title={`Replace ${title} account`}
         footer={
           <>
