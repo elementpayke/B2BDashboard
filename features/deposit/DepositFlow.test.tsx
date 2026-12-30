@@ -488,6 +488,12 @@ describe("DepositFlow — how much", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
+  it("shows the receive-side minimum when the receive amount is locked", () => {
+    renderFlow(amountProps({ amountLock: "crypto", limitsText: "Min KES 660", receiveLimitsText: "Min USD 5" }));
+    expect(screen.getByText("Min USD 5")).toBeInTheDocument();
+    expect(screen.queryByText("Min KES 660")).not.toBeInTheDocument();
+  });
+
   it("says it's getting the quote while it loads", () => {
     renderFlow(amountProps({ phone: "712345678", amount: "13000", quoteLoading: true }));
     expect(screen.getByRole("button", { name: /Getting quote/ })).toBeDisabled();
