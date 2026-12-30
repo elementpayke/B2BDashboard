@@ -138,8 +138,10 @@ import {
   createSavedRecipient,
   listSavedRecipients,
   revealSavedRecipient,
+  savedRecipientsFromApi,
   type SavedRecipient,
 } from "@/lib/clients/savedRecipientsApi";
+import { recipientPermissions, type Recipient, type RecipientRoute } from "@/lib/services/recipients";
 import {
   accountForNetwork,
   listSendableStablecoinAccounts,
@@ -372,6 +374,7 @@ import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 
 const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
 const PaymentLinksScreen = dynamic(() => import("@/features/payment-links/PaymentLinksScreen"), { ssr: false });
+const RecipientsScreen = dynamic(() => import("@/features/recipients/RecipientsScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -752,6 +755,12 @@ export default function DashboardApp(props: Props = {}) {
   const myRole = meQuery.data?.role ?? null;
   const myUserId = meQuery.data?.user?.id ?? null;
   const isTeamAdmin = canManageTeam(myRole);
+  // Recipients: owners manage, money roles add, everyone else reads.
+  const recipientPerms = recipientPermissions({
+    role: myRole,
+    hasBusiness: businessId !== null,
+    known: meQuery.isSuccess,
+  });
   const meKybStatus =
     (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? null;
   const meKybApproved = isKybApproved(meKybStatus);
@@ -2943,6 +2952,17 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const pickSendProvider = (index: number) => setState({ sendProviderIdx: index });
+  // Recipients → Send money: the method the flow opens with (read once by SendFlow).
+  const [sendPreselect, setSendPreselect] = useState<SavedRecipient | null>(null);
+  const clearSendPreselect = useCallback(() => setSendPreselect(null), []);
+  const sendToRecipient = (recipient: Recipient, route: RecipientRoute) => {
+    const options = queryClient.getQueryData([QK.sendOptions]) as Parameters<typeof savedRecipientsFromApi>[1];
+    const row =
+      savedRecipientsFromApi([{ ...recipient, routes: [route] }], options).find(
+        (r) => r.routeId === route.route_id,
+      ) ?? null;
+    if (guardMoneyModal("send")()) setSendPreselect(row);
+  };
   const applySavedRecipient = async (row: SavedRecipient) => {
     setSaveRecipientMessage("");
     // The list only holds masked accounts; fetch the full one for this route.
@@ -4732,6 +4752,7 @@ export default function DashboardApp(props: Props = {}) {
       developer: ["Developers", "API keys and webhooks"],
       payouts: ["Payouts", "Pay many people at once, each in their own currency"],
       paymentLinks: ["Payment links", "Share a link and get paid into your account"],
+      recipients: ["Recipients", "People and businesses you pay, and how to pay them"],
       send: ["Send money", "Pay a bank account, mobile money wallet or stablecoin wallet"],
       deposit: [
         s.fundAfricanTargetCurrency
@@ -5168,6 +5189,7 @@ export default function DashboardApp(props: Props = {}) {
   const isInvoices = s.screen === "invoices";
   const isPayouts = s.screen === "payouts";
   const isPaymentLinks = s.screen === "paymentLinks";
+  const isRecipients = s.screen === "recipients";
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
@@ -7427,6 +7449,17 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 ) : null}
 
+{(isRecipients) ? (
+<div data-screen-label="Recipients">
+<RecipientsScreen
+  permissions={recipientPerms}
+  mfaEnabled={mfaEnabled}
+  onSendMoney={recipientPerms.canSend ? sendToRecipient : undefined}
+  onViewTransactions={goTransactions}
+/>
+</div>
+) : null}
+
 {(isPaymentLinks) ? (
 <div data-screen-label="Payment links">
 {kybApproved ? (
@@ -7814,6 +7847,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   }
   sendIndicativeRateLine={sendIndicativeRateLine}
   sendQuotedRateLine={sendQuotedRateLine}
+  sendNewRecipientAccount={Boolean(s.sendUnifiedQuote?.new_recipient_account)}
   sendLimitError={sendLimitError}
   sendMaxAmount={sendMaxAmount}
   onMaxSendAmount={
@@ -7831,6 +7865,8 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   savedRecipients={savedRecipientsQuery.data ?? []}
   savedRecipientsLoading={savedRecipientsQuery.isLoading}
   onSelectSavedRecipient={applySavedRecipient}
+  preselectRecipient={sendPreselect}
+  onPreselectHandled={clearSendPreselect}
   onSaveRecipientDetails={saveCurrentRecipientDetails}
   saveRecipientBusy={saveRecipientBusy}
   saveRecipientMessage={saveRecipientMessage}
