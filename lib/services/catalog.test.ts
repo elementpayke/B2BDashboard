@@ -5,6 +5,7 @@ import {
   offRampCountriesFromCatalog,
   offRampProvidersForRail,
   onRampCountriesFromCatalog,
+  onRampMinDeposit,
   onRampProvidersForRail,
   networkIdForProvider,
   providerNamesFromCatalog,
@@ -485,5 +486,24 @@ describe("Add money mobile money lists operators only (M-08)", () => {
 
   it("leaves the Send (offramp) catalog as it was", () => {
     expect(offRampProvidersForRail(mixed, "KE", "mobile", "KES")?.map((p) => p.name)).toEqual(["M-Pesa", "Absa Bank"]);
+  });
+});
+
+describe("onRampMinDeposit", () => {
+  const data: SupportedCatalogData = {
+    onramp: { countries: { KE: { ...CATALOG.onramp!.countries.KE, min_deposit: 660 } } },
+    international_bank: {
+      currencies: { EUR: { currency: "EUR", label: "Euro", onramp: true, offramp: true, payment_methods: {}, min_deposit: 4.8 } },
+    },
+  };
+
+  it("reads country and international rows", () => {
+    expect(onRampMinDeposit(data, "ke", "KES")).toBe(660);
+    expect(onRampMinDeposit(data, "eu", "EUR")).toBe(4.8);
+  });
+
+  it("is null when the catalog publishes none", () => {
+    expect(onRampMinDeposit(CATALOG, "ke", "KES")).toBeNull();
+    expect(onRampMinDeposit(undefined, "ke", "KES")).toBeNull();
   });
 });

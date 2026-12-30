@@ -64,6 +64,7 @@ export type SendQuoteErrorData = {
   message?: string;
   detail?: string;
   min_amount?: string | number;
+  min_amount_usd?: string | number;
   max_amount?: string | number;
   currency?: string;
   example?: string;
@@ -253,6 +254,18 @@ export function friendlySendQuoteError(
   data?: SendQuoteErrorData | null,
   status?: number,
 ): string {
+  if (data?.code === "below_minimum_deposit") {
+    const min = formatLimitAmount(data.min_amount, data.currency);
+    if (min) {
+      const usd = formatLimitAmount(data.min_amount_usd, "USD");
+      const inDollars = /^USD/i.test(String(data.currency || "").trim());
+      return `The minimum deposit is ${min}${usd && !inDollars ? ` (about ${usd})` : ""}. Increase the amount and try again.`;
+    }
+  }
+  if (data?.code === "minimum_deposit_unverified") {
+    return "We couldn't check this deposit against the minimum right now. Please try again in a moment.";
+  }
+
   const upstreamMsg = extractUpstreamMessage(data);
   const field = extractErrorField(data);
   const messageHint = [upstreamMsg, message].find(

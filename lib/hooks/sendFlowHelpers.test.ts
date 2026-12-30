@@ -283,3 +283,20 @@ describe("countryIndexForMethod", () => {
     expect(countryIndexForMethod(countries.slice(1), "mobile", null)).toBe(0);
   });
 });
+
+describe("friendlySendQuoteError minimum deposit", () => {
+  const data = { code: "below_minimum_deposit", field: "local_amount", min_amount_usd: "5" };
+
+  it("names the minimum and its dollar value", () => {
+    expect(friendlySendQuoteError("x", { ...data, min_amount: "7500", currency: "NGN" }, 422)).toBe(
+      "The minimum deposit is 7,500 NGN (about 5 USD). Increase the amount and try again.",
+    );
+    expect(friendlySendQuoteError("x", { ...data, field: "crypto_amount", min_amount: "5", currency: "USDC" }, 422)).toBe(
+      "The minimum deposit is 5 USDC. Increase the amount and try again.",
+    );
+  });
+
+  it("asks to retry when the minimum could not be checked", () => {
+    expect(friendlySendQuoteError("x", { code: "minimum_deposit_unverified", currency: "KES" }, 422)).toMatch(/try again/);
+  });
+});
