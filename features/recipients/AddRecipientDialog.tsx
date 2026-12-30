@@ -302,7 +302,7 @@ export default function AddRecipientDialog({ existing, options, onClose, onSaved
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent title={title} footer={footer}>
+      <DialogContent placement="side" title={title} footer={footer}>
         <div className="flex flex-col gap-5">
           {!existing ? <StepDots step={step} /> : null}
           {step === 1 ? (
