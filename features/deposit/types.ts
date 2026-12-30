@@ -163,6 +163,8 @@ export type DepositFlowProps = {
   /** Wallet asset code when locking receive side, e.g. "USDT". */
   receiveAssetCode: string;
   limitsText?: string | null;
+  /** Minimum deposit shown when the receive side is locked, e.g. "Min USD 5". */
+  receiveLimitsText?: string | null;
   limitError?: string | null;
   quoteLoading: boolean;
   quoteError: string;

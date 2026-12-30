@@ -222,6 +222,7 @@ import {
   offRampCountriesFromCatalog,
   offRampProvidersForRail,
   onRampCountriesFromCatalog,
+  onRampMinDeposit,
   onRampProvidersForRail,
   networkIdForProvider,
   providerNamesFromCatalog,
@@ -236,6 +237,8 @@ import {
   limitViolationAcrossCurrencies,
   maxSendableAmount,
   providerLimits,
+  receiveMinDeposit,
+  withMinDeposit,
 } from "@/lib/services/transferTerms";
 import {
   resolveTreasuryWalletAddress,
@@ -6584,21 +6587,28 @@ export default function DashboardApp(props: Props = {}) {
   // Never estimate: before a quote exists the fee is "shown on review".
   const depositFeeText = depositQuote ? formatQuoteFees(depositQuote.amounts.fees) : "Shown on review";
   const depositLimits = depositIsCountry
-    ? providerLimits(depositCatalogProviders, depositProvider, depositCountry.code)
+    ? withMinDeposit(
+        providerLimits(depositCatalogProviders, depositProvider, depositCountry.code),
+        onRampMinDeposit(sendCatalogQuery.data, depositCountry.iso, depositCountry.code),
+        depositCountry.code,
+      )
     : null;
   const depositLimitsText = formatLimitsLine(depositLimits);
-  // Catalog limits are fiat — only gate when locking the local (you-pay) side.
-  const depositLimitError =
-    s.depositAmountLock !== "crypto" &&
-    depositLimits &&
-    depositLimits.currency === depositCountry.code.toUpperCase()
-      ? limitViolation(s.depositAmount, depositLimits)
-      : null;
   const depositReceiveAssetCode = depositReceiveCode({
     fiatTargetCurrency: s.fundFiatAccountId ? s.fundAfricanTargetCurrency : null,
     stablecoinCurrency: resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency,
     depositAsset: s.depositAsset,
   });
+  const depositReceiveLimits = depositIsCountry
+    ? receiveMinDeposit(sendCatalogQuery.data?.min_deposit_usd, depositReceiveAssetCode)
+    : null;
+  // Provider limits are fiat, so the receive side only checks the minimum deposit.
+  const depositLimitError =
+    s.depositAmountLock === "crypto"
+      ? limitViolation(s.depositAmount, depositReceiveLimits)
+      : depositLimits && depositLimits.currency === depositCountry.code.toUpperCase()
+        ? limitViolation(s.depositAmount, depositLimits)
+        : null;
   const depositRateLine = depositQuote
     ? formatRateLine(
         depositQuote.amounts.rate,
@@ -8187,6 +8197,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setAmountLock={setDepositAmountLock}
   receiveAssetCode={depositReceiveAssetCode}
   limitsText={depositLimitsText}
+  receiveLimitsText={formatLimitsLine(depositReceiveLimits)}
   limitError={depositLimitError}
   quoteLoading={depositQuoteLoading}
   quoteError={depositQuoteError}
