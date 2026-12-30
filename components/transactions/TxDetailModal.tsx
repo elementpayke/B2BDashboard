@@ -784,10 +784,20 @@ export default function TxDetailModal({
     : liveStatus?.label || "This payment is on its way.";
   const directionLabel =
     txDetail.direction === "in" ? "Inflow" : txDetail.direction === "out" ? "Outflow" : null;
-  // The counterparty leads, with the account's own mark beside it.
-  // On a fiat rail the account number already has its own labelled row, so
-  // the card carries only an on-chain address, which otherwise has none.
-  const partySub = isFiatRail ? "" : accountNumber || toAddress || fromAddress;
+  // The counterparty leads, with the account's own mark beside it. On a fiat
+  // rail the account number already has its own labelled row, so the card
+  // carries only the address at the counterparty's end of the transfer — the
+  // one they sent from on money in, the one we paid on money out — which
+  // otherwise has no row of its own.
+  const partySub = !partyName
+    ? ""
+    : isFiatRail
+      ? ""
+      : (txDetail.direction === "in" ? fromAddress : toAddress) || accountNumber;
+  // The From/To row holding that same address would now say it twice.
+  const shownRows = partySub
+    ? rows.filter((row) => !(typeof row.value === "string" && row.value === partySub))
+    : rows;
 
   return (
     <div className="ep-txn-detail">
@@ -916,12 +926,12 @@ export default function TxDetailModal({
       ) : null}
 
       <div className="ep-txn-detail__rows">
-        {rows.map((row, i) => (
+        {shownRows.map((row, i) => (
           <DetailRow
             key={row.label}
             label={row.label}
             mono={row.mono}
-            last={i === rows.length - 1}
+            last={i === shownRows.length - 1}
           >
             {row.value}
           </DetailRow>

@@ -612,6 +612,32 @@ describe("TxDetailModal references", () => {
 });
 
 describe("TxDetailModal counterparty", () => {
+  it("shows the counterparty's address once, not in the card and a row", () => {
+    const theirs = "GZYXWVUTSRQPONMLKJIHGFEDCBA765432ZYXWVUTSRQPONMLKJIHGFED";
+    const ours = "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWX";
+    render(
+      <TxDetailModal
+        txDetail={stellarDepositDetail({
+          type: "Stellar send",
+          client: "Payout · USDC",
+          amount: "−2.00 USDC",
+          direction: "out",
+          partyName: "Kito Logistics",
+          from_address: ours,
+          to_address: theirs,
+          hideReceipt: true,
+        })}
+      />,
+    );
+    // The card carries the address we paid, so the To row that repeated it goes.
+    expect(screen.getAllByText(theirs)).toHaveLength(1);
+    expect(screen.queryByText("To")).not.toBeInTheDocument();
+    // Our own side keeps its labelled row.
+    expect(screen.getByText("From")).toBeInTheDocument();
+    expect(screen.getByText(ours)).toBeInTheDocument();
+  });
+
+
   it("gives the counterparty its own row with the account mark", () => {
     const { container } = render(
       <TxDetailModal
