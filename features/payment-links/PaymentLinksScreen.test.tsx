@@ -30,6 +30,8 @@ const LINK: PaymentLink = {
   paid_count: 0,
   paid_total: "0.00",
   created_at: "2026-12-20T10:00:00Z",
+  amount_mode: "fixed",
+  allow_cross_currency: false,
 };
 
 function renderScreen(accounts: LinkAccount[] = [EUR]) {

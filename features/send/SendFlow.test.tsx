@@ -175,12 +175,17 @@ describe("SendFlow — who are you paying", () => {
         id: "rcp_test1",
         name: "Test Payee One",
         send_count: 2,
+        type: "individual",
+        status: "active",
+        source: "send",
         routes: [
           {
             route_id: "rte_test1",
             destination_id: "dst_ke_bank_test",
             account_masked: "•••• 1111",
             last_sent: { amount: { value: "500.00", currency: "KES" }, at: "2026-12-01T10:00:00Z" },
+            name_check: "unavailable",
+            is_default: true,
           },
         ],
       },
