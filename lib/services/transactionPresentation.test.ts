@@ -26,6 +26,35 @@ function transaction(overrides: Partial<Transaction> = {}): Transaction {
   };
 }
 
+describe("presentTransaction: list titles", () => {
+  it("titles a deposit with our order label by its workflow, not the order label", () => {
+    const view = presentTransaction(
+      transaction({
+        direction: "in",
+        currency: "KES",
+        amount_fiat: "50",
+        payment: { party_name: "O932 Elementpay fAJv6EfO", network_name: "plp_4DSkjQwe" },
+      }),
+    );
+    expect(view.client).toBe("Deposit · KES");
+    expect(view.meta).not.toContain("plp_");
+    expect(view.meta).not.toContain("Elementpay");
+  });
+
+  it("titles a stablecoin payout by destination network, not the generic 'Wallet'", () => {
+    const view = presentTransaction(
+      transaction({
+        source: "stablecoin_send",
+        currency: "USDT",
+        crypto_network: "polygon",
+        payment: { party_name: "Wallet" },
+      }),
+    );
+    expect(view.client).not.toBe("Wallet");
+    expect(view.client).toContain("USDT");
+  });
+});
+
 describe("presentTransaction", () => {
   it("never shows a PSP brand or internal slug as the counterparty, network or meta", () => {
     const view = presentTransaction(
