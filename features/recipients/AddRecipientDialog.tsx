@@ -4,6 +4,7 @@ import * as React from "react";
 import CoinMark, { isCoinMarkAsset } from "@/components/brand/CoinMark";
 import { Flag, Notice } from "@/components/patterns/flow";
 import { Button } from "@/components/ui/Button";
+import { Combobox } from "@/components/ui/Combobox";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field } from "@/components/ui/Field";
@@ -40,6 +41,13 @@ const GROUP_PROMPT: Record<PayMethod, string> = {
   interac: "Country",
 };
 
+const GROUP_PLACEHOLDER: Record<PayMethod, string> = {
+  bank: "Choose a country",
+  mobile_money: "Choose a country",
+  stablecoin: "Choose a stablecoin",
+  interac: "Choose a country",
+};
+
 const PROVIDER_LABEL: Record<PayMethod, string> = {
   bank: "Bank or transfer type",
   mobile_money: "Provider",
@@ -68,7 +76,7 @@ export type AddRecipientDialogProps = {
 
 /**
  * Add recipient, in two steps: who they are, then how to pay them (method →
- * country tile → provider → the fields that rail needs). The account is
+ * country → provider → the fields that rail needs). The account is
  * checked against the block list and saved accounts before it's saved.
  */
 export default function AddRecipientDialog({ existing, options, onClose, onSaved, onOpenRecipient }: AddRecipientDialogProps) {
@@ -356,35 +364,25 @@ export default function AddRecipientDialog({ existing, options, onClose, onSaved
                 ))}
               </div>
               {method && groups.length > 1 ? (
-                <div className="flex flex-col gap-2">
-                  <SectionTitle id="add-group-label">{GROUP_PROMPT[method]}</SectionTitle>
-                  <div role="radiogroup" aria-labelledby="add-group-label" className="grid grid-cols-2 gap-2 desktop:grid-cols-3">
-                    {groups.map((g) => (
-                      <button
-                        key={g.key}
-                        type="button"
-                        role="radio"
-                        aria-checked={g.key === groupKey}
-                        onClick={() => chooseGroup(g.key)}
-                        className={cn(
-                          "flex min-h-14 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left outline-none",
-                          "transition-[background-color,border-color] duration-150 ease-standard focus-visible:shadow-focus",
-                          g.key === groupKey ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted",
-                        )}
-                      >
-                        {g.flagUrl ? (
-                          <Flag url={g.flagUrl} className="size-6" />
-                        ) : isCoinMarkAsset(g.currency) ? (
-                          <CoinMark asset={g.currency} size={24} title={null} />
-                        ) : null}
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-body-lg font-semibold text-foreground">{g.label}</span>
-                          {method !== "stablecoin" ? <span className="text-caption text-muted-foreground">{g.currency}</span> : null}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <Field label={GROUP_PROMPT[method]}>
+                  <Combobox
+                    value={groupKey ?? ""}
+                    onChange={chooseGroup}
+                    placeholder={GROUP_PLACEHOLDER[method]}
+                    searchPlaceholder={method === "stablecoin" ? "Search stablecoins" : "Search countries or currencies"}
+                    options={groups.map((g) => ({
+                      value: g.key,
+                      label: g.label,
+                      trailing: method !== "stablecoin" ? g.currency : undefined,
+                      keywords: g.currency,
+                      leading: g.flagUrl ? (
+                        <Flag url={g.flagUrl} className="size-6" />
+                      ) : isCoinMarkAsset(g.currency) ? (
+                        <CoinMark asset={g.currency} size={24} title={null} />
+                      ) : null,
+                    }))}
+                  />
+                </Field>
               ) : null}
               {group && group.destinations.length > 1 ? (
                 <Field label={PROVIDER_LABEL[method ?? "bank"]}>
