@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import {
   PAY_METHODS,
   accountFieldLabel,
+  accountForDestination,
+  formatAccount,
   availablePayMethods,
   blockReasonLabel,
   destinationFields,
@@ -29,6 +31,7 @@ import {
   type Recipient,
   type RecipientType,
 } from "@/lib/services/recipients";
+import type { SendDestination } from "@/lib/services/unifiedSends";
 import { accountBoxError, extraFieldError, type SendExtraField, type SendOptions } from "@/lib/services/unifiedSends";
 import { useAddMethod, useCheckAccount, useCreateRecipient } from "./useRecipients";
 import { OptionCard, SectionTitle } from "./parts";
@@ -129,7 +132,7 @@ export default function AddRecipientDialog({ existing, options, onClose, onSaved
     setDuplicate(null);
     setBlocked(null);
     check.mutate(
-      { destination_id: destination.id, account: account.trim(), details: cleanDetails(details), name: name || null },
+      { destination_id: destination.id, account: accountForDestination(account, destination), details: cleanDetails(details), name: name || null },
       {
         onSuccess: (result) => {
           setChecked(result);
@@ -239,7 +242,7 @@ export default function AddRecipientDialog({ existing, options, onClose, onSaved
     if (blocked || duplicate) return;
     const base = {
       destination_id: destination.id,
-      account: account.trim(),
+      account: accountForDestination(account, destination),
       details: cleanDetails(details),
       label: label.trim() || null,
       on_duplicate: "error" as const,
@@ -412,7 +415,7 @@ export default function AddRecipientDialog({ existing, options, onClose, onSaved
                   <Field
                     label={accountFieldLabel(destination)}
                     error={errors.account}
-                    hint={checkHint(check.isPending, checked)}
+                    hint={savedAsHint(account, destination) ?? checkHint(check.isPending, checked)}
                   >
                     <Input
                       mono
@@ -550,4 +553,13 @@ function StepDots({ step }: { step: 1 | 2 }) {
       ))}
     </div>
   );
+}
+
+/** "Will be saved as +254 110 919 165" when a national-format phone is turned into E.164. */
+function savedAsHint(account: string, destination: SendDestination | null): string | undefined {
+  const typed = account.trim();
+  if (!typed || !destination) return undefined;
+  const saved = accountForDestination(typed, destination);
+  if (saved === typed) return undefined;
+  return `Will be saved as ${formatAccount(saved, "mobile_money", destination.country ?? null)}`;
 }

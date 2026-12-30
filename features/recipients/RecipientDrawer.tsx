@@ -14,7 +14,9 @@ import {
   blockReasonLabel,
   countryLabel,
   defaultRoute,
+  detailLines,
   eventText,
+  formatAccount,
   formatDay,
   nameCheckView,
   routePlace,
@@ -25,7 +27,7 @@ import {
   type RecipientRoute,
 } from "@/lib/services/recipients";
 import type { SendDestination } from "@/lib/services/unifiedSends";
-import { useRecipientActivity, useRecipientHistory } from "./useRecipients";
+import { useRecipientActivity, useRecipientDetail, useRecipientHistory } from "./useRecipients";
 import { Avatar, MethodMark, SectionTitle } from "./parts";
 
 export type RecipientAction =
@@ -80,6 +82,9 @@ export default function RecipientDrawer({
   canOpenSend,
 }: RecipientDrawerProps) {
   const blocked = r.status === "blocked";
+  // People who can send see full account numbers and bank details; viewers see them masked.
+  const detail = useRecipientDetail(r.id, permissions.canSend);
+  const fullById = new Map((detail.data?.routes ?? []).map((route) => [route.route_id, route]));
   const canSend = !blocked && canOpenSend && permissions.canSend && r.routes.length > 0;
   // Send / Unblock / Edit are buttons; the rest go in the ⋯ menu.
   const more = recipientMenuActions(r, permissions, canOpenSend).filter(
@@ -157,6 +162,8 @@ export default function RecipientDrawer({
                   <MethodCard
                     key={route.route_id}
                     route={route}
+                    full={fullById.get(route.route_id) ?? null}
+                    fullLoading={permissions.canSend && detail.isLoading}
                     title={routeTitle(route, destinations)}
                     isDefault={defaultRoute(r.routes)?.route_id === route.route_id}
                     canManage={permissions.canManage}
@@ -165,6 +172,9 @@ export default function RecipientDrawer({
                 ))}
               </ul>
             )}
+            {!permissions.canSend && r.routes.length > 0 ? (
+              <p className="text-body text-subtle-foreground">Only people who can send money see full account numbers.</p>
+            ) : null}
             {!blocked && permissions.canAdd ? (
               <Button variant="secondary" className="self-start" onClick={() => onAction("addMethod", r)}>
                 Add a way to pay
@@ -198,12 +208,17 @@ const NAME_TONE = {
 
 function MethodCard({
   route,
+  full,
+  fullLoading,
   title,
   isDefault,
   canManage,
   onAction,
 }: {
   route: RecipientRoute;
+  /** Full account and saved bank details, for people who can send. */
+  full: { account: string; details?: Record<string, string> | null } | null;
+  fullLoading: boolean;
   title: string;
   isDefault: boolean;
   canManage: boolean;
@@ -211,6 +226,8 @@ function MethodCard({
 }) {
   const place = routePlace(route);
   const check = nameCheckView(route);
+  const account = full?.account ? formatAccount(full.account, route.method_type, route.country_code) : null;
+  const lines = detailLines(full?.details);
   return (
     <li
       aria-label={`${title} ${route.account_masked}`}
@@ -234,7 +251,25 @@ function MethodCard({
           ) : null}
         </div>
         {route.label ? <span className="text-body text-muted-foreground">{route.label}</span> : null}
-        <span className="break-all font-mono text-body-lg text-foreground">{route.account_masked}</span>
+        {account ? (
+          <span className="break-all font-mono text-body-lg text-foreground" data-testid="full-account">
+            {account}
+          </span>
+        ) : fullLoading ? (
+          <Skeleton className="h-5 w-40" />
+        ) : (
+          <span className="break-all font-mono text-body-lg text-foreground">{route.account_masked}</span>
+        )}
+        {lines.length > 0 ? (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-body">
+            {lines.map((line) => (
+              <React.Fragment key={line.key}>
+                <dt className="text-muted-foreground">{line.label}</dt>
+                <dd className="min-w-0 break-all font-mono text-foreground">{line.value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        ) : null}
         <span className={cn("text-body", NAME_TONE[check.tone])}>
           {check.text}
           {check.holder ? <span className="text-muted-foreground"> · {check.holder}</span> : null}

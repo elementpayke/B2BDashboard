@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ApiRequestError } from "@/lib/apiClient";
 import { ACME, JANE, PETER, SEND_OPTIONS } from "@/features/recipients/fixtures";
 import {
+  accountForDestination,
+  detailLines,
+  formatAccount,
   availablePayMethods,
   destinationFields,
   destinationGroups,
@@ -194,5 +197,31 @@ describe("destinations for Add recipient", () => {
     expect(destinationFields(SEND_OPTIONS.destinations.find((d) => d.id === "dst_cn_bank_wire")).map((f) => f.key)).toEqual([
       "swift_bic",
     ]);
+  });
+});
+
+describe("account display and normalizing", () => {
+  const mpesa = SEND_OPTIONS.destinations.find((d) => d.method === "mobile_money" && d.country === "KE")!;
+  const bank = SEND_OPTIONS.destinations.find((d) => d.method === "bank")!;
+
+  it("turns national-format mobile numbers into E.164 and leaves banks alone", () => {
+    expect(accountForDestination("0110 919 165", mpesa)).toBe("+254110919165");
+    expect(accountForDestination("+254 110 919 165", mpesa)).toBe("+254110919165");
+    expect(accountForDestination(" 0012345678 ", bank)).toBe("0012345678");
+    expect(accountForDestination("0712345678", null)).toBe("0712345678");
+  });
+
+  it("groups phone numbers after the country code", () => {
+    expect(formatAccount("+254110919165", "mobile_money", "KE")).toBe("+254 110 919 165");
+    expect(formatAccount("+233245550192", "mobile_money", "GH")).toBe("+233 245 550 192");
+    expect(formatAccount("1100224417", "bank", "KE")).toBe("1100224417");
+  });
+
+  it("labels saved bank details and drops ID fields", () => {
+    expect(detailLines({ swift_bic: "KCBLKENX", account_type: "checking", identification_number: "x" })).toEqual([
+      { key: "account_type", label: "Account type", value: "Checking" },
+      { key: "swift_bic", label: "SWIFT / BIC", value: "KCBLKENX" },
+    ]);
+    expect(detailLines(null)).toEqual([]);
   });
 });

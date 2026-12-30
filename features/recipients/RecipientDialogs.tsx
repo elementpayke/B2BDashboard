@@ -11,6 +11,9 @@ import { ISO_COUNTRIES } from "@/lib/data/isoCountries";
 import {
   BLOCK_REASONS,
   accountFieldLabel,
+  accountForDestination,
+  detailLines,
+  formatAccount,
   blockReasonLabel,
   destinationFields,
   errorInput,
@@ -28,6 +31,7 @@ import type { SendDestination } from "@/lib/services/unifiedSends";
 import {
   useBlockRecipient,
   useDeleteRecipient,
+  useRecipientDetail,
   useRemoveMethod,
   useReplaceMethod,
   useUnblockRecipient,
@@ -427,8 +431,28 @@ export function ReplaceMethodDialog({
 }: MethodProps & { destination: SendDestination | null; mfaEnabled?: boolean }) {
   const replace = useReplaceMethod();
   const fields = destinationFields(destination);
+  // The full current account and bank details, so the owner can compare before changing them.
+  const detail = useRecipientDetail(recipient.id);
+  const current = detail.data?.routes.find((r) => r.route_id === route.route_id) ?? null;
+  const currentAccount = current?.account
+    ? formatAccount(current.account, route.method_type, route.country_code)
+    : null;
+  const currentLines = detailLines(current?.details);
   const [account, setAccount] = React.useState("");
   const [details, setDetails] = React.useState<Record<string, string>>({});
+  // Start from the saved bank details: usually only the account number changes.
+  const prefilled = React.useRef(false);
+  React.useEffect(() => {
+    if (prefilled.current || !current?.details) return;
+    prefilled.current = true;
+    const keys = new Set(fields.map((f) => f.key));
+    setDetails(Object.fromEntries(Object.entries(current.details).filter(([k]) => keys.has(k))));
+  }, [current, fields]);
+  const normalized = account.trim() ? accountForDestination(account, destination) : "";
+  const preview =
+    normalized && normalized !== account.trim()
+      ? formatAccount(normalized, route.method_type, route.country_code)
+      : null;
   const [askCode, setAskCode] = React.useState(Boolean(mfaEnabled));
   const [code, setCode] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -438,6 +462,8 @@ export function ReplaceMethodDialog({
   const save = () => {
     const next: Record<string, string> = {};
     if (!account.trim()) next.account = "Enter the new account details.";
+    else if (current?.account && normalized.replace(/\s+/g, "") === current.account.replace(/\s+/g, ""))
+      next.account = "That’s the account already saved. Enter the new one.";
     for (const f of fields) if (!details[f.key]?.trim()) next[f.key] = `Enter the ${f.label.toLowerCase()}.`;
     if (askCode && code.length !== 6) next.mfa_code = "Enter the 6-digit code.";
     setErrors(next);
@@ -448,7 +474,7 @@ export function ReplaceMethodDialog({
       {
         recipientId: recipient.id,
         methodId: route.route_id,
-        body: { account: account.trim(), details: Object.keys(clean).length ? clean : null, mfa_code: askCode ? code : null },
+        body: { account: normalized, details: Object.keys(clean).length ? clean : null, mfa_code: askCode ? code : null },
       },
       {
         onSuccess: (r) => onDone("Account details replaced", r),
@@ -490,9 +516,24 @@ export function ReplaceMethodDialog({
           <Notice tone="warning" role="note" title={`Check this change with ${firstName(recipient.name)} directly`}>
             Requests to change bank details by email or message are a common fraud. Call them on a number you already have.
           </Notice>
-          <div className="flex flex-col gap-1">
-            <p className="text-label font-bold uppercase tracking-label text-subtle-foreground">Current</p>
-            <p className="font-mono text-body-lg text-muted-foreground">{route.account_masked}</p>
+          <div className="flex flex-col gap-1.5 rounded-xl bg-muted p-3.5">
+            <p className="text-label font-bold uppercase tracking-label text-subtle-foreground">Current {title} account</p>
+            <p className="break-all font-mono text-title font-semibold text-foreground" data-testid="current-account">
+              {currentAccount ?? route.account_masked}
+            </p>
+            {current?.holder_name || route.holder_name ? (
+              <p className="text-body text-muted-foreground">Name on account: {current?.holder_name ?? route.holder_name}</p>
+            ) : null}
+            {currentLines.length > 0 ? (
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-body">
+                {currentLines.map((line) => (
+                  <React.Fragment key={line.key}>
+                    <dt className="text-muted-foreground">{line.label}</dt>
+                    <dd className="min-w-0 break-all font-mono text-foreground">{line.value}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            ) : null}
           </div>
           {fields
             .filter((f) => f.lead)
@@ -507,7 +548,11 @@ export function ReplaceMethodDialog({
                 />
               </Field>
             ))}
-          <Field label={accountLabel} error={errors.account}>
+          <Field
+            label={accountLabel}
+            error={errors.account}
+            hint={preview ? `Will be saved as ${preview}` : undefined}
+          >
             <Input mono value={account} onChange={(e) => setAccount(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
           {fields

@@ -3,7 +3,7 @@
  * `/v1/recipients` responses (lib/api/generated/mboka.ts). Never imported by
  * app code.
  */
-import type { Recipient, RecipientEvent, RecipientPayment, RecipientRoute } from "@/lib/services/recipients";
+import type { Recipient, RecipientDetail, RecipientEvent, RecipientPayment, RecipientRoute } from "@/lib/services/recipients";
 import type { SendDestination, SendOptions } from "@/lib/services/unifiedSends";
 
 const field = { type: "account_number", label: "Account number", pattern: null };
@@ -130,6 +130,15 @@ export const JANE = recipient({
     }),
   ],
 });
+
+/** What GET /v1/recipients/{id} returns for Jane: full accounts, for people who can send. */
+export const JANE_DETAIL: RecipientDetail = {
+  ...JANE,
+  routes: [
+    { ...JANE.routes[0], account: "+254712345678", details: {} },
+    { ...JANE.routes[1], account: "1100224417", details: { bank_code: "01", swift_bic: "KCBLKENX" } },
+  ],
+};
 
 export const ACME = recipient({
   id: "rcp_acme",

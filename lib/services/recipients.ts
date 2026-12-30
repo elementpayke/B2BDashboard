@@ -9,7 +9,9 @@
  */
 import { mboka, type MbokaSchema } from "@/lib/api/mboka";
 import { ApiRequestError } from "@/lib/apiClient";
+import { dialCodeForIso } from "@/lib/data/dialCodes";
 import { countryName } from "@/lib/data/isoCountries";
+import { toE164 } from "@/lib/services/orders";
 import { mobileMoneyDisplayLabel } from "@/lib/services/mobileMoneyBrands";
 import {
   recipientExtraFields,
@@ -583,6 +585,58 @@ export function accountFieldLabel(d: SendDestination | null | undefined): string
   if (d.method === "stablecoin") return "Wallet address";
   if (d.method === "interac") return "Email";
   return "Account number";
+}
+
+/**
+ * The account as it should be saved for this destination. Mobile money numbers
+ * typed in national format ("0110 919 165") become E.164 ("+254110919165"), so
+ * the same number is never saved twice in two shapes.
+ */
+export function accountForDestination(account: string, d: SendDestination | null | undefined): string {
+  const trimmed = account.trim();
+  if (!d || d.method !== "mobile_money") return trimmed;
+  return toE164(trimmed, dialCodeForIso(d.country ?? null));
+}
+
+/** Readable account: "+254 110 919 165" for phones; other accounts as saved. */
+export function formatAccount(account: string, methodType?: string | null, countryIso?: string | null): string {
+  const clean = account.trim();
+  const compact = clean.replace(/\s+/g, "");
+  if (methodType !== "mobile_money" || !/^\+\d{7,15}$/.test(compact)) return clean;
+  const dial = dialCodeForIso(countryIso ?? null);
+  if (!dial || !compact.startsWith(`+${dial}`)) return compact;
+  const rest = compact.slice(dial.length + 1);
+  return `+${dial} ${rest.replace(/(\d{3})(?=\d)/g, "$1 ")}`;
+}
+
+const DETAIL_LABELS: Record<string, string> = {
+  routing_number: "Routing number",
+  bank_name: "Bank name",
+  swift_bic: "SWIFT / BIC",
+  iban: "IBAN",
+  account_type: "Account type",
+  country: "Bank country",
+  bank_code: "Bank code",
+  bank_institution_number: "Institution number",
+  transit_number: "Transit number",
+  sort_code: "Sort code",
+  branch_code: "Branch code",
+  beneficiary_email: "Email",
+  beneficiary_address_line_1: "Street address",
+  beneficiary_city: "City",
+  beneficiary_postal_code: "Postal code",
+};
+
+/** Saved rail extras as label/value rows, in a stable order. ID numbers never reach here. */
+export function detailLines(details: Record<string, string> | null | undefined): { key: string; label: string; value: string }[] {
+  return Object.entries(details ?? {})
+    .filter(([key, value]) => Boolean(value) && !key.startsWith("identification"))
+    .map(([key, value]) => ({
+      key,
+      label: DETAIL_LABELS[key] ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
+      value: key === "account_type" ? value.charAt(0).toUpperCase() + value.slice(1) : value,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // ---------------------------------------------------------------------------

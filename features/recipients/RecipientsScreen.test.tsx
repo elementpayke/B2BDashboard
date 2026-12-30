@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/lib/apiClient";
 import type { RecipientList, RecipientPermissions } from "@/lib/services/recipients";
-import { ACME, ACTIVE, ACTIVITY, HISTORY, JANE, PETER, SEND_OPTIONS } from "./fixtures";
+import { ACME, ACTIVE, ACTIVITY, HISTORY, JANE, JANE_DETAIL, PETER, SEND_OPTIONS } from "./fixtures";
 import RecipientsScreen from "./RecipientsScreen";
 
 const api = vi.hoisted(() => ({
@@ -65,6 +65,7 @@ beforeEach(() => {
   api.list.mockImplementation(async (params: { status: string }) => (params.status === "blocked" ? BLOCKED_LIST : ACTIVE_LIST));
   api.history.mockResolvedValue(HISTORY);
   api.activity.mockResolvedValue(ACTIVITY);
+  api.get.mockImplementation(async (id: string) => (id === JANE_DETAIL.id ? JANE_DETAIL : Promise.reject(new Error("no detail"))));
   sends.options.mockResolvedValue(SEND_OPTIONS);
 });
 
@@ -126,6 +127,27 @@ describe("RecipientsScreen — drawer", () => {
     expect(await within(drawer).findByText("Details changed · name")).toBeInTheDocument();
     expect(within(drawer).getByText("Saved from Send")).toBeInTheDocument();
     expect(within(drawer).getByText("by Mary K · 1 Nov 2026")).toBeInTheDocument();
+  });
+
+  it("shows full account numbers and bank details to people who can send", async () => {
+    renderScreen();
+    const drawer = await openDrawer(/^Jane Wanjiku/);
+    const mpesa = within(drawer).getByRole("listitem", { name: /M-Pesa/ });
+    expect(await within(mpesa).findByText("+254 712 345 678")).toBeInTheDocument();
+    const kcb = within(drawer).getByRole("listitem", { name: /KCB Bank/ });
+    expect(await within(kcb).findByText("1100224417")).toBeInTheDocument();
+    expect(within(kcb).getByText("SWIFT / BIC")).toBeInTheDocument();
+    expect(within(kcb).getByText("KCBLKENX")).toBeInTheDocument();
+    expect(within(kcb).getByText("Bank code")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("rcp_jane");
+  });
+
+  it("keeps accounts masked for a viewer and never fetches them", async () => {
+    renderScreen({ permissions: VIEWER });
+    const drawer = await openDrawer(/^Jane Wanjiku/);
+    expect(within(drawer).getByText("+254 7•• ••• 678")).toBeInTheDocument();
+    expect(within(drawer).getByText("Only people who can send money see full account numbers.")).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalled();
   });
 
   it("shows match styling only when the provider returned a name", async () => {
@@ -324,6 +346,8 @@ describe("RecipientsScreen — block, unblock, replace, delete", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Replace account details" }));
     const dialog = await screen.findByRole("dialog", { name: "Replace KCB Bank account" });
     expect(within(dialog).getByText("Check this change with Jane directly")).toBeInTheDocument();
+    expect(await within(dialog).findByTestId("current-account")).toHaveTextContent("1100224417");
+    expect(within(dialog).getByText("KCBLKENX")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("New account number"), { target: { value: "9988776655" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
     expect(await within(dialog).findByText("Enter the 6-digit code.")).toBeInTheDocument();
@@ -333,8 +357,35 @@ describe("RecipientsScreen — block, unblock, replace, delete", () => {
     await waitFor(() =>
       expect(api.replaceMethod).toHaveBeenCalledWith("rcp_jane", "rte_jane_kcb", {
         account: "9988776655",
+        // KCB asks for no extra fields; the backend keeps the saved SWIFT and bank code.
         details: null,
         mfa_code: "654321",
+      }),
+    );
+  });
+
+  it("saves a national-format phone as E.164 and refuses the number already saved", async () => {
+    const user = userEvent.setup();
+    api.replaceMethod.mockResolvedValue(JANE);
+    renderScreen();
+    const drawer = await openDrawer(/^Jane Wanjiku/);
+    await user.click(within(drawer).getByRole("button", { name: /Options for M-Pesa/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Replace account details" }));
+    const dialog = await screen.findByRole("dialog", { name: /Replace M-Pesa account/ });
+    expect(await within(dialog).findByTestId("current-account")).toHaveTextContent("+254 712 345 678");
+    const box = within(dialog).getByRole("textbox", { name: /New/ });
+    fireEvent.change(box, { target: { value: "0712 345 678" } });
+    expect(within(dialog).getByText("Will be saved as +254 712 345 678")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+    expect(await within(dialog).findByText("That’s the account already saved. Enter the new one.")).toBeInTheDocument();
+    expect(api.replaceMethod).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: "0110919165" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+    await waitFor(() =>
+      expect(api.replaceMethod).toHaveBeenCalledWith("rcp_jane", "rte_jane_mpesa", {
+        account: "+254110919165",
+        details: null,
+        mfa_code: null,
       }),
     );
   });
