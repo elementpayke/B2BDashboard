@@ -8,7 +8,9 @@ import {
   limitViolationAcrossCurrencies,
   maxSendableAmount,
   providerLimits,
+  receiveMinDeposit,
   totalWithFee,
+  withMinDeposit,
 } from "./transferTerms";
 import { insufficientBalanceMessage } from "@/lib/services/balances";
 
@@ -264,5 +266,37 @@ describe("bankInstructionsText", () => {
         arrival: "Within minutes",
       }),
     ).toBe("Pay exactly 5,000 KES\nAccount number: 0100234567\nReference: MBK-7Q4K2\nArrival: Within minutes");
+  });
+});
+
+describe("minimum deposit", () => {
+  it("raises a lower provider minimum and keeps the maximum", () => {
+    expect(withMinDeposit({ min: 50, max: 250000, currency: "KES" }, 660, "kes")).toEqual({
+      min: 660,
+      max: 250000,
+      currency: "KES",
+    });
+  });
+
+  it("keeps a higher provider minimum", () => {
+    expect(withMinDeposit({ min: 150, max: null, currency: "BWP" }, 78, "BWP")?.min).toBe(150);
+  });
+
+  it("stands alone when the provider publishes nothing usable", () => {
+    const expected = { min: 4.8, max: null, currency: "EUR" };
+    expect(withMinDeposit(null, "4.8", "EUR")).toEqual(expected);
+    expect(withMinDeposit({ min: 1, max: 900, currency: "USD" }, 4.8, "EUR")).toEqual(expected);
+  });
+
+  it("leaves limits alone when no minimum is published", () => {
+    const limits = { min: 50, max: null, currency: "KES" };
+    expect(withMinDeposit(limits, null, "KES")).toBe(limits);
+    expect(receiveMinDeposit(undefined, "USDC")).toBeNull();
+  });
+
+  it("checks the receive side for dollar assets only", () => {
+    expect(limitViolation("4.99", receiveMinDeposit(5, "usdt"))).toBe("Minimum is USDT 5 per transaction.");
+    expect(limitViolation("5", receiveMinDeposit(5, "USD"))).toBeNull();
+    expect(receiveMinDeposit(5, "EURC")).toBeNull();
   });
 });

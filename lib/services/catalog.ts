@@ -57,6 +57,8 @@ export type CatalogCountry = {
   currency: string;
   enabled: boolean;
   payment_methods: Record<string, CatalogPaymentMethod>;
+  /** OnRamp only: the minimum deposit in `currency`, added by Mboka. */
+  min_deposit?: string | number | null;
 };
 
 export type CatalogInternationalCurrency = {
@@ -65,10 +67,14 @@ export type CatalogInternationalCurrency = {
   onramp: boolean;
   offramp: boolean;
   payment_methods: Record<string, CatalogPaymentMethod>;
+  /** The minimum OnRamp deposit in `currency`, added by Mboka. */
+  min_deposit?: string | number | null;
 };
 
 export type SupportedCatalogData = {
   disclaimer?: string;
+  /** Smallest OnRamp deposit in USD, added by Mboka. Absent when there is none. */
+  min_deposit_usd?: string | number | null;
   onramp?: { countries: Record<string, CatalogCountry> };
   offramp?: { countries: Record<string, CatalogCountry> };
   international_bank?: { currencies: Record<string, CatalogInternationalCurrency> };
@@ -386,6 +392,24 @@ export function onRampProvidersForRail(
   }
 
   return null;
+}
+
+/**
+ * The minimum deposit Mboka publishes for a corridor, in the corridor's
+ * currency. Same lookup order as `onRampProvidersForRail`.
+ */
+export function onRampMinDeposit(
+  data: SupportedCatalogData | null | undefined,
+  countryIso: string,
+  currency: string,
+): string | number | null {
+  const code = currency.trim().toUpperCase();
+  const country = data?.onramp?.countries?.[countryIso.toUpperCase()];
+  if (country?.enabled && (country.currency || "").trim().toUpperCase() === code && country.min_deposit) {
+    return country.min_deposit;
+  }
+  const intl = data?.international_bank?.currencies?.[code];
+  return intl?.onramp ? (intl.min_deposit ?? null) : null;
 }
 
 /**

@@ -462,6 +462,9 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             {p.amountLock === "local" && p.limitsText ? (
               <p className="text-body text-muted-foreground">{p.limitsText}</p>
             ) : null}
+            {p.amountLock === "crypto" && p.receiveLimitsText ? (
+              <p className="text-body text-muted-foreground">{p.receiveLimitsText}</p>
+            ) : null}
             {p.amountLock === "crypto" ? (
               <p className="text-center text-dense text-muted-foreground">
                 Local currency charged adjusts with the rate and fee so you land this amount.

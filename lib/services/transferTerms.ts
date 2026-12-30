@@ -79,6 +79,36 @@ export function providerLimits(
   return { min, max, currency: currency || fallbackCurrency.toUpperCase() };
 }
 
+/**
+ * Provider limits for a deposit, with the minimum raised to the platform's
+ * minimum deposit in `currency`. Limits published in another currency give
+ * way to that minimum, which is the one the amount field can check.
+ */
+export function withMinDeposit(
+  limits: AmountLimits | null,
+  minDeposit: unknown,
+  currency: string,
+): AmountLimits | null {
+  const floor = toNumber(minDeposit);
+  const code = currency.trim().toUpperCase();
+  if (floor === null || !code) return limits;
+  if (!limits || limits.currency !== code) return { min: floor, max: null, currency: code };
+  return { ...limits, min: Math.max(limits.min ?? 0, floor) };
+}
+
+const USD_LIKE_ASSETS = new Set(["USD", "USDC", "USDT", "USC", "PYUSD", "DAI", "USDG", "USD1"]);
+
+/**
+ * The minimum deposit when the user types what they want to receive. Only
+ * dollar assets are checked here; the quote checks any other asset.
+ */
+export function receiveMinDeposit(minDepositUsd: unknown, assetCode: string): AmountLimits | null {
+  const min = toNumber(minDepositUsd);
+  const code = assetCode.trim().toUpperCase();
+  if (min === null || !USD_LIKE_ASSETS.has(code.split("_")[0])) return null;
+  return { min, max: null, currency: code };
+}
+
 export function formatLimitAmount(n: number, currency: string): string {
   return `${currency} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n)}`;
 }
