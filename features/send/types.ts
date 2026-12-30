@@ -142,6 +142,12 @@ export type SendFlowProps = {
   savedRecipients: SavedRecipient[];
   savedRecipientsLoading?: boolean;
   onSelectSavedRecipient: (recipient: SavedRecipient) => void;
+  /** Open on the amount with this saved method (Recipients → Send money). Read once, on mount. */
+  preselectRecipient?: SavedRecipient | null;
+  /** Called once the preselected recipient has been taken, so the parent can clear it. */
+  onPreselectHandled?: () => void;
+  /** The quote says nothing has been paid to this account before: warn on review. */
+  sendNewRecipientAccount?: boolean;
   onSaveRecipientDetails: () => void;
   saveRecipientBusy?: boolean;
   saveRecipientMessage?: string;

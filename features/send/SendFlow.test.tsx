@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { savedRecipientsFromApi } from "@/lib/clients/savedRecipientsApi";
 import { extraFieldError } from "@/lib/services/unifiedSends";
@@ -242,25 +242,30 @@ describe("SendFlow — saved recipients list", () => {
   const all = [jane, janeMobile, kito, ade];
   const open = () => {
     render(<SendFlow {...baseProps({ savedRecipients: all })} />);
-    click("All 4 recipients");
+    click("All 3 recipients");
   };
+  // One group per recipient, each with a list of its ways to pay.
   const names = () =>
     screen
-      .getAllByRole("listitem")
-      .map((li) => li.textContent || "")
-      .map((text) => (text.startsWith("JM") ? "Jane" : text.startsWith("KL") ? "Kito" : "Ade"));
+      .getAllByRole("list", { name: /^Ways to pay / })
+      .map((list) => (list.getAttribute("aria-label") || "").replace("Ways to pay ", "").split(" ")[0]);
 
-  it("lists every recipient, most recent first", () => {
+  it("lists every recipient once, most recent first, with their methods under them", () => {
     open();
     expect(heading("Saved recipients")).toBeInTheDocument();
-    expect(screen.getByText("4 recipients")).toBeInTheDocument();
-    expect(names()).toEqual(["Kito", "Jane", "Jane", "Ade"]);
+    expect(screen.getByText("3 recipients")).toBeInTheDocument();
+    expect(names()).toEqual(["Kito", "Jane", "Ade"]);
+    const janes = within(screen.getByRole("list", { name: "Ways to pay Jane Mukami" })).getAllByRole("button");
+    expect(janes.map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/M-Pesa.*5678.*Mobile money/),
+      expect.stringMatching(/KCB Bank.*7890.*Bank/),
+    ]);
   });
 
   it("filters by method and counts what is left", () => {
     open();
     click("Stablecoin");
-    expect(screen.getByText("1 of 4 recipients")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 recipients")).toBeInTheDocument();
     expect(names()).toEqual(["Kito"]);
     expect(screen.getByRole("button", { name: "Stablecoin" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -269,7 +274,7 @@ describe("SendFlow — saved recipients list", () => {
     open();
     click("Sorted by recent");
     expect(screen.getByRole("button", { name: "Sorted A to Z" })).toBeInTheDocument();
-    expect(names()).toEqual(["Ade", "Jane", "Jane", "Kito"]);
+    expect(names()).toEqual(["Ade", "Jane", "Kito"]);
   });
 
   it("searches by account number and explains an empty result", () => {
@@ -284,21 +289,54 @@ describe("SendFlow — saved recipients list", () => {
   it("carries the search typed on step 1 into the list", () => {
     render(<SendFlow {...baseProps({ savedRecipients: all })} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search recipients" }), { target: { value: "jane" } });
-    click("See all 2 matches");
+    click("See all 1 matches");
     expect(screen.getByRole("searchbox", { name: "Search saved recipients" })).toHaveValue("jane");
-    expect(screen.getByText("2 of 4 recipients")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 recipients")).toBeInTheDocument();
   });
 
   it("picks a recipient from the list and goes back with Back", () => {
     const apply = vi.fn();
     render(<SendFlow {...baseProps({ savedRecipients: all, onSelectSavedRecipient: apply })} />);
-    click("All 4 recipients");
+    click("All 3 recipients");
     click(/Back/);
     expect(heading("Send money")).toBeInTheDocument();
-    click("All 4 recipients");
+    click("All 3 recipients");
     click(/Ade Okafor/);
     expect(apply).toHaveBeenCalledWith(ade);
     expect(heading("How much?")).toBeInTheDocument();
+  });
+});
+
+describe("SendFlow — opened from Recipients", () => {
+  it("starts on the amount with the chosen method applied", () => {
+    const apply = vi.fn();
+    const handled = vi.fn();
+    render(
+      <SendFlow
+        {...baseProps({ savedRecipients: [], onSelectSavedRecipient: apply, preselectRecipient: jane, onPreselectHandled: handled })}
+      />,
+    );
+    expect(heading("How much?")).toBeInTheDocument();
+    expect(apply).toHaveBeenCalledWith(jane);
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the country catalog before applying a bank recipient", () => {
+    const apply = vi.fn();
+    const props = baseProps({ onSelectSavedRecipient: apply, preselectRecipient: jane, sendCatalogLoading: true });
+    const { rerender } = render(<SendFlow {...props} />);
+    expect(apply).not.toHaveBeenCalled();
+    rerender(<SendFlow {...props} sendCatalogLoading={false} />);
+    expect(apply).toHaveBeenCalledWith(jane);
+  });
+});
+
+describe("SendFlow — first payment to an account", () => {
+  it("warns on review when the quote says the account is new", () => {
+    const { rerender } = render(<SendFlow {...baseProps({ sendStepIs3: true, sendStepIs2: false, sendStepIs1: false })} />);
+    expect(screen.queryByText(/First payment to this account/)).toBeNull();
+    rerender(<SendFlow {...baseProps({ sendStepIs3: true, sendStepIs2: false, sendStepIs1: false, sendNewRecipientAccount: true })} />);
+    expect(screen.getByText("First payment to this account. Check the details with the recipient.")).toBeInTheDocument();
   });
 });
 
@@ -551,8 +589,8 @@ describe("SendFlow — amount", () => {
   it("offers the other saved ways to pay the same recipient", () => {
     const apply = vi.fn();
     render(<SendFlow {...baseProps({ savedRecipients: [jane, janeMobile, ade], onSelectSavedRecipient: apply })} />);
-    click("All 3 recipients");
-    click(/Bank · KCB Bank/);
+    click("All 2 recipients");
+    click(/Jane Mukami,\s*KCB Bank/);
     expect(apply).toHaveBeenLastCalledWith(jane);
     click(/^Pay to:/);
     expect(screen.getAllByRole("option")).toHaveLength(2);
