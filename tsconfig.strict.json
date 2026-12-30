@@ -31,6 +31,7 @@
     "features/**/*.ts",
     "features/**/*.tsx",
     "lib/api/**/*.ts",
+    "lib/services/recipients.ts",
     "lib/utils.ts",
     "lib/theme/**/*.ts"
   ]
