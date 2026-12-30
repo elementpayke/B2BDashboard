@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { Field } from "./Field";
-import { Input, Textarea } from "./Input";
+import { Input, Select, Textarea } from "./Input";
 import { Menu, MenuItem } from "./Menu";
 import { Amount, formatAmount } from "./Amount";
 import { Badge } from "./Badge";
@@ -169,6 +169,20 @@ describe("Textarea", () => {
       </Field>,
     );
     expect(screen.getByRole("textbox", { name: "Note" })).toHaveAccessibleDescription("Only your team sees it");
+  });
+});
+
+describe("Select", () => {
+  it("is a labelled native select", () => {
+    render(
+      <Field label="Reason">
+        <Select defaultValue="b">
+          <option value="a">Suspected fraud</option>
+          <option value="b">Other</option>
+        </Select>
+      </Field>,
+    );
+    expect(screen.getByRole("combobox", { name: "Reason" })).toHaveValue("b");
   });
 });
 
