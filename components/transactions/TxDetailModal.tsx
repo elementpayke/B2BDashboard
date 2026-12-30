@@ -34,6 +34,7 @@ import {
   receiptPaymentRefLabel,
 } from "@/lib/documents/transactionReceipt";
 import { isTerminalOrderStatus } from "@/lib/services/orderStatus";
+import { describeTransactionLegs } from "@/lib/services/transactionPresentation";
 import type { OrderFailure } from "@/lib/services/orders";
 
 export type TxDetailModalProps = {
@@ -545,6 +546,14 @@ export default function TxDetailModal({
   }
   const rows: { label: string; value: React.ReactNode; mono?: boolean }[] = [];
   if (created) rows.push({ label: "Date", value: created, mono: true });
+  // A payout funded from another currency: the hero shows what left the
+  // account, this row what the recipient was paid.
+  const receiveLabel =
+    typeof txDetail.receiveLabel === "string" ? txDetail.receiveLabel.trim() : "";
+  if (receiveLabel) {
+    rows.push({ label: "Recipient gets", value: receiveLabel, mono: true });
+  }
+  const legLines = describeTransactionLegs(Array.isArray(txDetail.legs) ? txDetail.legs : null);
   rows.push({ label: "Payment type", value: paymentMethod });
   if (accountName && accountName.toLowerCase() !== partyName.toLowerCase()) {
     rows.push({
@@ -905,7 +914,7 @@ export default function TxDetailModal({
       {partyName ? (
         <div className="ep-txn-detail__party-card">
           <AssetMark
-            code={txDetail.currency || ""}
+            code={(txDetail.receiveLabel && txDetail.destination_currency) || txDetail.currency || ""}
             flagUrl={txDetail.flagUrl}
             network={txDetail.crypto_network}
             className="ep-txn-detail__party-mark"
@@ -937,6 +946,26 @@ export default function TxDetailModal({
           </DetailRow>
         ))}
       </div>
+      {legLines.length > 1 ? (
+        <section className="ep-txn-detail__refs" aria-labelledby="ep-txn-legs-title">
+          <h3 id="ep-txn-legs-title" className="ep-txn-detail__refs-title">
+            How it moved
+          </h3>
+          <ol className="ep-txn-detail__refs-list">
+            {legLines.map((leg) => (
+              <li className="ep-txn-detail__ref" key={leg.key}>
+                <span className="ep-txn-detail__ref-text">
+                  <span className="ep-txn-detail__ref-value">{leg.label}</span>
+                  {leg.status ? (
+                    <span className="ep-txn-detail__ref-label">{leg.status}</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
       {references.length > 0 ? (
         <section className="ep-txn-detail__refs" aria-labelledby="ep-txn-refs-title">
           <h3 id="ep-txn-refs-title" className="ep-txn-detail__refs-title">

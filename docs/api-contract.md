@@ -374,6 +374,31 @@ or canceled row whose fee was only quoted reads `fee_status: "not_charged"`
 (shown as "6.00 USD not charged"); an inbound Stellar credit carries
 `fee_amount: "0"` (shown as "No fee", M-01).
 
+**One payment, one row** (Mboka `fix/activity-fold-send-legs`). Internal legs
+are folded into the payment's row and listed under `legs` instead of
+appearing as rows of their own:
+
+- An OffRamp payout funded from a custodial stablecoin account is the order
+  row only. The funding `StablecoinSend` (`snd_…`, "Payout to Polygon ·
+  USDT") and the partner ledger line mirroring it (`aln_…`, "Stablecoin send
+  154", ref `ep-send-off-…`) are not listed. On that row `amount_fiat` /
+  `currency` are what left the account (e.g. 3.19 USDT), `fee_*` is the
+  send fee, `destination_amount` / `destination_currency` what the
+  recipient was paid (411.88 KES), and `status` is the order's (e.g.
+  `refunded`). The list shows "Gets 411.88 KES"; the receipt shows
+  "Recipient gets" and a "How it moved" list built from `legs`.
+- A unified send (`snd_…`) is the row of its last leg, with `send_id`, the
+  quote's amounts/fee/recipient and the send's terminal status.
+- A standalone stablecoin send keeps its own row; only its ledger mirror is
+  dropped. Totals and filters count each payment once.
+
+Each `legs[]` item: `id`, `kind` (`stablecoin_send` | `order` |
+`conversion` | `payout` | `book_transfer` …), `status`, `amount`,
+`currency`, `fee_amount`, `fee_currency`, `network`, `tx_hash`,
+`reference`, `amount_out`, `currency_out`, `created_at`. Order polls that
+patch the caches (`patchTransactionCachesFromOrder`) keep a folded row's
+amounts and legs and only move its status.
+
 When the API rejects the new params (an older build), `listPage` falls back
 to `GET /v1/orders` (`status`, `limit`, `offset`), mapped back into the
 `Transaction` shape via `mapOrderToTransaction`.
