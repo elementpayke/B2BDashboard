@@ -36,6 +36,28 @@ export type TransactionMerchant = {
   category: string | null;
 };
 
+/**
+ * One internal hop of a payment (the USDT send that funded an OffRamp payout,
+ * a conversion leg, the payout itself). Mboka folds legs into the payment's
+ * row; they are shown on its receipt, never as rows of their own.
+ */
+export type TransactionLeg = {
+  id: string | null;
+  /** `stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` … */
+  kind: string | null;
+  status: string | null;
+  amount: string | null;
+  currency: string | null;
+  fee_amount: string | null;
+  fee_currency: string | null;
+  network: string | null;
+  tx_hash: string | null;
+  reference: string | null;
+  amount_out: string | null;
+  currency_out: string | null;
+  created_at: string | null;
+};
+
 export type Transaction = {
   /**
    * Merchant order id (number) or projected account-credit id (`acr_…` string)
@@ -96,6 +118,14 @@ export type Transaction = {
   stable_currency?: string | null;
   destination_amount?: string | null;
   destination_currency?: string | null;
+  /** Unified send (`snd_…`) this row stands for, when it is one. */
+  send_id?: string | null;
+  /**
+   * Internal hops folded into this row. When present, `amount_fiat` /
+   * `currency` are what left the account and `destination_*` what the
+   * recipient was paid.
+   */
+  legs?: TransactionLeg[] | null;
   created_at: string;
   updated_at: string;
 };
@@ -194,9 +224,35 @@ export function mergeTransactionPreferPayment(
   previous: Transaction | undefined,
   next: Transaction,
 ): Transaction {
-  if (!previous?.payment) return next;
-  if (next.payment?.party_name || next.payment?.account_name) return next;
-  return { ...next, payment: previous.payment };
+  const merged = keepFoldedPayment(previous, next);
+  if (!previous?.payment) return merged;
+  if (merged.payment?.party_name || merged.payment?.account_name) return merged;
+  return { ...merged, payment: previous.payment };
+}
+
+/**
+ * A row Mboka folded (an OffRamp payout plus the USDT send that funded it)
+ * shows what left the account. An order poll only knows the payout leg, so
+ * it may update the status but never replace the folded amounts or legs.
+ */
+function keepFoldedPayment(previous: Transaction | undefined, next: Transaction): Transaction {
+  if (!previous?.legs?.length) return next;
+  return {
+    ...next,
+    amount_fiat: previous.amount_fiat,
+    currency: previous.currency,
+    fee_amount: previous.fee_amount,
+    fee_currency: previous.fee_currency,
+    fee_status: previous.fee_status,
+    source_amount: previous.source_amount,
+    source_currency: previous.source_currency,
+    destination_amount: previous.destination_amount,
+    destination_currency: previous.destination_currency,
+    send_id: previous.send_id,
+    legs: previous.legs,
+    tx_hash: next.tx_hash || previous.tx_hash,
+    crypto_network: previous.crypto_network ?? next.crypto_network,
+  };
 }
 
 /** Push a polled order row into React Query caches so lists/detail update without waiting for a refetch. */
@@ -436,6 +492,35 @@ function normalizeMerchant(raw: unknown): TransactionMerchant | null {
   return merchant.name || merchant.logo_url ? merchant : null;
 }
 
+/** Legs of a folded payment; malformed entries are dropped (fail closed). */
+export function normalizeTransactionLegs(raw: unknown): TransactionLeg[] | null {
+  if (!Array.isArray(raw)) return null;
+  const legs = raw
+    .map((value): TransactionLeg | null => {
+      const leg = asRecord(value);
+      if (!leg) return null;
+      const kind = optionalString(leg.kind);
+      if (!kind) return null;
+      return {
+        id: optionalString(leg.id),
+        kind,
+        status: optionalString(leg.status),
+        amount: optionalString(leg.amount),
+        currency: optionalString(leg.currency)?.toUpperCase() ?? null,
+        fee_amount: optionalString(leg.fee_amount),
+        fee_currency: optionalString(leg.fee_currency)?.toUpperCase() ?? null,
+        network: optionalString(leg.network),
+        tx_hash: optionalString(leg.tx_hash),
+        reference: optionalString(leg.reference),
+        amount_out: optionalString(leg.amount_out),
+        currency_out: optionalString(leg.currency_out)?.toUpperCase() ?? null,
+        created_at: optionalString(leg.created_at),
+      };
+    })
+    .filter((leg): leg is TransactionLeg => leg !== null);
+  return legs.length ? legs : null;
+}
+
 export function normalizeTransactionWire(raw: unknown): Transaction | null {
   const row = asRecord(raw);
   if (!row) return null;
@@ -513,6 +598,8 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
     fee_amount: optionalString(row.fee_amount ?? row.feeAmount),
     fee_currency: optionalString(row.fee_currency ?? row.feeCurrency),
     fee_status: optionalString(row.fee_status ?? row.feeStatus),
+    send_id: optionalString(row.send_id ?? row.sendId),
+    legs: normalizeTransactionLegs(row.legs),
     created_at: createdAt,
     updated_at: updatedAt,
   };
