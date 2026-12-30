@@ -20,6 +20,8 @@
     "components/ui/EmptyState.tsx",
     "components/ui/Field.tsx",
     "components/ui/Input.tsx",
+    "components/ui/Menu.tsx",
+    "components/ui/Toast.tsx",
     "components/ui/CodeInput.tsx",
     "components/ui/CodeInput.test.tsx",
     "components/ui/Skeleton.tsx",

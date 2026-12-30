@@ -56,3 +56,17 @@ export const Destructive: Story = {
     </Dialog>
   ),
 };
+
+/** `placement="side"`: a detail drawer on the right from 900px, a bottom sheet below. */
+export const SideDrawer: Story = {
+  render: () => (
+    <Dialog defaultOpen>
+      <DialogTrigger asChild>
+        <Button variant="secondary">Open recipient</Button>
+      </DialogTrigger>
+      <DialogContent placement="side" title="Jane Wanjiku" description="Individual · Saved from Send">
+        <p className="text-body-lg text-muted-foreground">Contact details, payment methods and history go here.</p>
+      </DialogContent>
+    </Dialog>
+  ),
+};

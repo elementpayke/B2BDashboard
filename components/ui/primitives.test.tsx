@@ -1,10 +1,12 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { Field } from "./Field";
-import { Input } from "./Input";
+import { Input, Textarea } from "./Input";
+import { Menu, MenuItem } from "./Menu";
 import { Amount, formatAmount } from "./Amount";
 import { Badge } from "./Badge";
 import { Dialog, DialogContent } from "./Dialog";
@@ -140,6 +142,55 @@ describe("Dialog", () => {
     const dialog = screen.getByRole("dialog", { name: "Convert from" });
     expect(dialog).toHaveClass("z-110");
     expect(dialog).not.toHaveClass("z-50");
+  });
+});
+
+describe("Dialog — side placement", () => {
+  it("renders as a drawer from the desktop breakpoint", () => {
+    render(
+      <Dialog open>
+        <DialogContent title="Jane Wanjiku" placement="side">
+          body
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Jane Wanjiku" });
+    expect(dialog).toHaveAttribute("data-placement", "side");
+    expect(dialog).toHaveClass("desktop:right-0");
+    expect(dialog).not.toHaveClass("desktop:left-1/2");
+  });
+});
+
+describe("Textarea", () => {
+  it("is labelled through Field like an input", () => {
+    render(
+      <Field label="Note" hint="Only your team sees it">
+        <Textarea />
+      </Field>,
+    );
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveAccessibleDescription("Only your team sees it");
+  });
+});
+
+describe("Menu", () => {
+  it("opens from a labelled trigger and runs the chosen item", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    render(
+      <Menu label="More for Jane">
+        <MenuItem onSelect={onEdit}>Edit details</MenuItem>
+        <MenuItem tone="destructive" onSelect={onDelete}>
+          Delete
+        </MenuItem>
+      </Menu>,
+    );
+    await user.click(screen.getByRole("button", { name: "More for Jane" }));
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveClass("text-destructive-text");
+    await user.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });
 

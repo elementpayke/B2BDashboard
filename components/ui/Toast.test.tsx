@@ -46,4 +46,13 @@ describe("Toast", () => {
     render(<Toast title="Couldn't create card" tone="error" onDismiss={vi.fn()} />);
     expect(screen.getByRole("alert")).toHaveAttribute("data-tone", "error");
   });
+
+  it("offers one follow-up action, then dismisses", () => {
+    const onDismiss = vi.fn();
+    const undo = vi.fn();
+    render(<Toast title="Jane deleted" action={{ label: "Undo", onClick: undo }} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 });
