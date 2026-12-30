@@ -70,7 +70,7 @@ rejects string-literal keys.
 | Wallets — Bank payout | `GET …/payout-methods`, `POST …/payouts/preview|confirm` | Used by bulk payouts. Single sends from an account go through the global Send flow (`/v1/sends`). |
 | Payouts (send to many) | `POST /v1/payouts/batches/preview\|confirm`, `GET …/accounts/{account_id}/payout-batches[/{id}]`, `POST …/{id}/sync`, `GET …/{id}/export?format=pdf\|csv`, `GET …/{id}/items/{item_id}/receipt` | On by default (`features/payouts`); `NEXT_PUBLIC_SEND_TO_MANY=0` switches it off. See Payouts mapping notes below. |
 | Payment links | `GET/POST /v1/entities/{entity_id}/payment-links`, `GET/PATCH …/payment-links/{link_id}`; public (BFF only): `GET /api/public/v1/payment-links/{id}`, `POST …/{id}/estimate`, `POST …/{id}/quotes`, `POST …/{id}/payments`, `GET …/{id}/payments/{payment_id}[/checkout|/instructions]` | `features/payment-links` (Commerce → Payment links) and the public `/pay/{id}` page. See Payment links notes below. |
-| Saved recipients | `GET/POST/DELETE /api/saved-recipients` | Tenant-scoped; encrypts account numbers at rest; prefers Vercel KV when configured. |
+| Recipients | `GET/POST /v1/recipients`, `POST /v1/recipients/check`, `POST /v1/recipients/import`, `GET/PATCH/DELETE /v1/recipients/{id}`, `POST …/{id}/restore\|block\|unblock`, `POST …/{id}/methods`, `PATCH/DELETE …/{id}/methods/{method_id}`, `POST …/{id}/methods/{method_id}/replace`, `GET …/{id}/history`, `GET …/{id}/activity` | `features/recipients` (Money → Recipients, `/dashboard/recipients`), Send's Pay again picker and the invoice recipient picker. See Recipients notes below. |
 | Send money ("by country" tab) | `POST /v1/orders/quote`, `POST /v1/orders/{quote_id}/accept`, `GET /v1/supported/catalog` | OffRamp payout flow. See mapping notes below. |
 | Send money ("Stablecoin" tab) | `GET /v1/entities`, `GET /v1/entities/{id}/accounts`, `GET /v1/collect/cctp/supported-chains`, `POST /v1/accounts/{account_id}/sends/preview`, `POST /v1/accounts/{account_id}/sends` | Phase 4 account-native send. **USDC** sources from the Element Stellar home; dest chips are Collect-supported EVM chains + Stellar (`0x…` or `G…`). **USDT** remains same-chain Base/Polygon. Preview → confirm with **required** `Idempotency-Key`. No CCTP jargon in UI. See Account-send mapping notes below. |
 | Add money (`features/deposit/DepositFlow.tsx`) — mobile money / bank | `POST /v1/orders/quote` (`order_type: OnRamp`), `POST /v1/orders/{quote_id}/accept` | Fiat-in top-up to the business treasury wallet. Shows `payment_instructions` after accept (momo STK prompt or bank coordinates). Reuses `GET /v1/supported/catalog` for OnRamp provider `networkId`, `useOrderStatus` for post-accept polling, and `Idempotency-Key` on quote. See OnRamp mapping notes below. |
@@ -89,7 +89,6 @@ rejects string-literal keys.
 | Bulk-payout modal | When `STELLAR_BULK_PAYOUTS_ENABLED` is false we keep the local waitlist. When enabled, the modal submits real Stellar batch disbursements via `POST /v1/disbursements/stellar/preview` and `POST /v1/disbursements/stellar/confirm`, then shows the returned batch id + per-row statuses. **Send**, **Bulk**, and **Top up** entry points are KYB-gated like IBAN accounts until `kyb_status === "approved"`. |
 | Team screen (+ invite modal) | **Wired** via `lib/services/team.ts` → `GET/POST/PATCH/DELETE /api/businesses/{id}/members…` and invite revoke/accept. Admins manage; other roles can view. Accept deep-link: `/team/accept?token=…`. |
 | Cards — **Fund / Withdraw as prepaid load** | Partner docs: `amount` on issue is **not** a card wallet top-up. Cards spend the linked **USD** account balance. UI “Fund USD” opens the USD deposit fund flow instead of a fake card load. |
-| Send money — **saved recipients** | **No Mboka beneficiaries API.** Dashboard-owned BFF: `GET/POST /api/saved-recipients`, `DELETE /api/saved-recipients/{id}`, file-backed under `.data/` for now. Contract: `docs/saved-recipients.md`. Wired in Send (save + pick from saved details). |
 
 > Team is live against Mboka membership APIs (`lib/services/team.ts`).
 > Cards issuing is live against active fiat USD (`lib/services/cards.ts`).
@@ -250,7 +249,7 @@ Source: Mboka-Backend PR `feat/interac-send` (`app/services/send_routing/catalog
 - **Errors** with `field` go back to that input: `recipient.account` → email, `recipient.details.security_answer` → answer, `amount` → amount. Other errors show as a notice on the amount step.
 - Not yet: saving Interac recipients. A saved route would hold only the email, and Q&A re-entry is not built.
 
-Not wired yet: saved recipients still use the local store (`/v1/recipients` exists on the backend), the SSE stream (`/v1/sends/{id}/events`) is not proxied by the BFF, and `POST /v1/sends` returns 503 `sends_unavailable` wherever `UNIFIED_SENDS_EXECUTION_ENABLED` is off on the backend.
+Not wired yet: the SSE stream (`/v1/sends/{id}/events`) is not proxied by the BFF, and `POST /v1/sends` returns 503 `sends_unavailable` wherever `UNIFIED_SENDS_EXECUTION_ENABLED` is off on the backend.
 
 ## Payouts — send to many (`lib/services/sendToMany.ts`, `features/payouts/`) — on by default (`NEXT_PUBLIC_SEND_TO_MANY=0` is the kill switch)
 
@@ -294,6 +293,30 @@ Source: Mboka-Backend PR [#412](https://github.com/elementpayHQ/Mboka-Backend/pu
 - **Copy**: methods show as "Pay by bank", "Interac e-Transfer", "Bank transfer", "Mobile money", "M-Pesa", "Crypto checkout" and "Wallet transfer" (a transfer into a stablecoin account); the processor is never named.
 - **Invoices are unchanged**: the invoice UI still has no hosted payment links (`FORBIDDEN_INVOICE_UI_STRINGS`). A link payment doesn't reconcile an invoice, so link-from-invoice waits for invoice matching on Mboka.
 - **Not on dev**: Mboka `dev` has no client-IP signing, so payer rate limits there key on the proxy address.
+
+## Recipients (`lib/services/recipients.ts`, `features/recipients/`)
+
+Everyone the business pays, each with one or more payment methods (`routes` on the wire). Types are `MbokaSchema<"RecipientOut" | "RecipientDetailOut" | …>`; hooks in `features/recipients/useRecipients.ts`. Errors carry `data.error = {code, message, field, limit}`: `message` is shown as-is next to the input `field` names (`account`, `details.<key>`, `name` …), or above the form when there is no field.
+
+| UI | Endpoint | Notes |
+|---|---|---|
+| List, search, chips | `GET /v1/recipients?q=&status=&type=` (`QK.recipients`) | All/People/Businesses send `status=active` (+ `type`); Blocked sends `status=blocked`. Chip numbers come from `counts` and are left off when missing (never a made-up 0). Search is server-side, debounced 250 ms; previous rows stay while it loads. Error → `EmptyState` with Try again. |
+| Drawer | list row (masked accounts only) + `GET …/{id}/activity?limit=5` (`QK.recipientActivity`) + `GET …/{id}/history` (`QK.recipientHistory`) | `GET /v1/recipients/{id}` needs `money:write`, so the drawer never depends on it; it is only read (via `revealSavedRecipient`) when Send fills the full account. Provider names come from `/v1/sends/options` (`QK.sendOptions`, shared with Send). |
+| Name check | `name_check`, `holder_name` | Only `match` / `close` / `mismatch` with a `holder_name` get styling. `unchecked` / `unavailable` (everything today) read "Name can’t be checked for this account yet". Never a fake match. |
+| Add recipient | `POST /v1/recipients/check` on account blur, then `POST /v1/recipients` | Step 1: type, name, email, phone ("Save without a payment method" posts a contact-only recipient). Step 2: method → country tile → provider → the destination's `required_fields` (via `recipientExtraFields`, minus secret ID fields) from live `/v1/sends/options` destinations. Always `source: "manual"`, `on_duplicate: "error"`. `check.duplicate` / 409 `account_already_saved` (`limit {recipient_id, name, route_id}`) → "Already saved as …" with Open; `check.blocked` / 400 `recipient_blocked` → "This account is blocked"; Save stays disabled for both. |
+| Add a way to pay | `POST …/{id}/methods` (`make_default`, `on_duplicate: "error"`) | Same step 2 as above. |
+| Edit details | `PATCH …/{id}` | Only changed fields; an emptied optional field is sent as `null`. |
+| Make default / Rename | `PATCH …/{id}/methods/{method_id}` `{is_default: true}` / `{label}` | |
+| Replace account details | `POST …/{id}/methods/{method_id}/replace` `{account, details, mfa_code}` | Fraud warning first. The code is asked up front when `/auth/me` says 2FA is on, or after a 403 `mfa_required` / `mfa_invalid` (its message shown under the code). |
+| Remove method | `DELETE …/{id}/methods/{method_id}` | Confirms first. |
+| Block / Unblock | `POST …/{id}/block` `{reason, note}` / `POST …/{id}/unblock` `{mfa_code}` | Reasons: `suspected_fraud`, `paid_in_error`, `no_longer_working_together`, `compliance`, `other`. Unblock handles 2FA like Replace. |
+| Delete + Undo | `DELETE …/{id}`, then `POST …/{id}/restore` from the toast's Undo (8 s) | |
+| Import CSV | `POST /v1/recipients/import` `{csv, dry_run: true}` then `{dry_run: false}` | Paste or upload (FileReader, ≤ 1 MB); per-row results with `status`, `message`, `field`; "Import N recipients" uses the dry run's `ok`. The template is generated client-side as a CSV Blob. |
+| Permissions | `/auth/me` `role` | `recipientPermissions`: owners (`admin`) see every action; `finance` / `operator` can add recipients and methods and send; `viewer` / `developer` read only; a personal session (no business) owns its recipients. Hidden actions still fail closed: a bare 403 reads "Only an account owner can do this." |
+| Send money | Send flow, `onSelectSavedRecipient` | The drawer opens Send on the recipient's default method (`preselectRecipient`). Pay again groups methods under each recipient. Blocked recipients never appear (the list hides them). Review shows "First payment to this account. Check the details with the recipient." when the quote's `new_recipient_account` is true. |
+| Invoices | `DraftPayloadIn.recipient_id`, `save_client_as_recipient` | "Choose from recipients" fills client name, email and phone and sends `recipient_id`; a newly typed client can be saved with `save_client_as_recipient: true`. |
+
+Every mutation invalidates `QK.recipients`, `QK.recipient` / `QK.recipientHistory` for that id, and `QK.savedRecipients` (the Send picker). Send's own "save for next time" still posts `on_duplicate: "allow"` (legacy behaviour).
 
 ## Stellar inbound account-credit mapping notes (`lib/services/accountCredits.ts`, `lib/services/transactions.ts`)
 
@@ -472,9 +495,9 @@ list, that transaction's own detail query, and the dashboard summary.
 6. **Dead code**: a few now-unreachable rendervals/handlers remain from the
    original all-mock prototype (e.g. `modalTitle`'s `cardDetail`/`newCard`/
    `fundCard` entries) — harmless, safe to prune in a follow-up pass.
-7. **Saved recipients persistence**: dashboard BFF + Send UI exist
-   (`docs/saved-recipients.md`); swap `.data/saved-recipients.json` for
-   Postgres/KV before multi-instance production.
+7. **Recipient name check**: `/v1/recipients/check` always answers
+   `name_check: "unavailable"` until a payout provider returns account-holder
+   names. The UI shows a neutral line until then (see Recipients).
 8. **Nuvion-backed local bank accounts**: eligibility-driven currency list,
    new local-rail identifier fields + monthly fee on `DepositAccountOut`,
    an account activity audit trail endpoint, and a per-account refresh/sync
