@@ -4,11 +4,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import TxDetailModal, { txLiveStatusFor } from "./TxDetailModal";
 
-/** The simple view hides chain and account detail; open it for these checks. */
-function openMoreDetails() {
-  fireEvent.click(screen.getByRole("button", { name: "More details" }));
-}
-
 const STELLAR_HASH =
   "a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456";
 
@@ -46,7 +41,6 @@ function stellarDepositDetail(overrides: Record<string, unknown> = {}) {
 describe("TxDetailModal Stellar inbound rows", () => {
   it("shows Tx hash, explorer link, and network for a Stellar credit", () => {
     render(<TxDetailModal txDetail={stellarDepositDetail()} />);
-    openMoreDetails();
 
     expect(screen.getByText("Tx hash")).toBeInTheDocument();
     expect(screen.getAllByText(STELLAR_HASH).length).toBeGreaterThanOrEqual(1);
@@ -57,13 +51,12 @@ describe("TxDetailModal Stellar inbound rows", () => {
     );
     expect(screen.getByText("Network")).toBeInTheDocument();
     expect(screen.getByText("Stellar")).toBeInTheDocument();
-    expect(screen.queryByText("Memo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Narration")).not.toBeInTheDocument();
   });
 
   it("shows memo when the API returned one", () => {
     render(<TxDetailModal txDetail={stellarDepositDetail({ memo: "invoice-9" })} />);
-    openMoreDetails();
-    expect(screen.getByText("Memo")).toBeInTheDocument();
+    expect(screen.getByText("Narration")).toBeInTheDocument();
     expect(screen.getByText("invoice-9")).toBeInTheDocument();
   });
 
@@ -95,7 +88,6 @@ describe("TxDetailModal Stellar inbound rows", () => {
         })}
       />,
     );
-    openMoreDetails();
 
     expect(screen.getByText("From")).toBeInTheDocument();
     expect(
@@ -105,7 +97,7 @@ describe("TxDetailModal Stellar inbound rows", () => {
     expect(
       screen.getByText("GZYXWVUTSRQPONMLKJIHGFEDCBA765432ZYXWVUTSRQPONMLKJIHGFED"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Time")).toBeInTheDocument();
+    expect(screen.getByText("Date")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /view on chain/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /download pdf/i })).not.toBeInTheDocument();
   });
@@ -137,9 +129,9 @@ describe("TxDetailModal payout receiver", () => {
         })}
       />,
     );
-    expect(screen.getByText("Recipient")).toBeInTheDocument();
+    expect(screen.getByText(/^Recipient:/)).toBeInTheDocument();
     expect(screen.getByText("Chidi Okonkwo")).toBeInTheDocument();
-    expect(screen.getByText("Payment method")).toBeInTheDocument();
+    expect(screen.getByText("Payment type")).toBeInTheDocument();
     expect(screen.getByText("Access Bank")).toBeInTheDocument();
     expect(screen.queryByText("Bank")).not.toBeInTheDocument();
     expect(screen.getByText("Bank account")).toBeInTheDocument();
@@ -169,8 +161,7 @@ describe("TxDetailModal payout receiver", () => {
         })}
       />,
     );
-    openMoreDetails();
-    expect(screen.getByText("Recipient")).toBeInTheDocument();
+    expect(screen.getByText(/^Recipient:/)).toBeInTheDocument();
     expect(screen.getByText("Jane Wanjiku")).toBeInTheDocument();
     expect(screen.getByText("Account name")).toBeInTheDocument();
     expect(screen.getByText("JANE W KCB")).toBeInTheDocument();
@@ -200,7 +191,7 @@ describe("TxDetailModal Collect deposit", () => {
         })}
       />,
     );
-    openMoreDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Show steps" }));
 
     expect(screen.getByText("Received on Base")).toBeInTheDocument();
     expect(screen.getByText("Bridging")).toBeInTheDocument();
@@ -338,13 +329,15 @@ describe("TxDetailModal branded hero + documents", () => {
     expect(screen.getByRole("button", { name: "Share receipt" })).toBeInTheDocument();
   });
 
-  it("offers receipt download and share while pending, in the warning tone", () => {
+  it("offers sharing but not a receipt while pending, in the warning tone", () => {
     const { container } = render(
       <TxDetailModal txDetail={stellarDepositDetail({ status: "processing" })} />,
     );
     expect(container.querySelector(".ep-txn-detail__hero--warning")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Download receipt" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Share receipt" })).toBeInTheDocument();
+    // A receipt is proof the money arrived, so it waits for settlement.
+    expect(screen.queryByRole("button", { name: "Download receipt" })).toBeNull();
+    expect(screen.getByText("Receipt available once settled.")).toBeInTheDocument();
   });
 
   it("uses the danger tone when failed", () => {
@@ -386,7 +379,6 @@ describe("TxDetailModal on-chain link for fiat payouts", () => {
 
   it("links the payout's on-chain tx for a mobile money payout", () => {
     render(<TxDetailModal txDetail={mobilePayout()} />);
-    openMoreDetails();
     expect(screen.getByText("Tx hash")).toBeInTheDocument();
     expect(screen.getByText(EVM_HASH)).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /view on chain/i });
@@ -411,7 +403,6 @@ describe("TxDetailModal on-chain link for fiat payouts", () => {
         })}
       />,
     );
-    openMoreDetails();
     expect(screen.getByRole("link", { name: /view on chain/i })).toHaveAttribute(
       "href",
       BASESCAN,
@@ -432,7 +423,6 @@ describe("TxDetailModal on-chain link for fiat payouts", () => {
         })}
       />,
     );
-    openMoreDetails();
     expect(screen.getAllByText(stellarHash)).toHaveLength(1);
     expect(screen.queryByText(/mobile money reference/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /view on chain/i })).toHaveAttribute(
@@ -443,7 +433,6 @@ describe("TxDetailModal on-chain link for fiat payouts", () => {
 
   it("shows the hash without a link when no explorer URL is known", () => {
     render(<TxDetailModal txDetail={mobilePayout({ explorerUrl: null })} />);
-    openMoreDetails();
     expect(screen.getByText("Tx hash")).toBeInTheDocument();
     expect(screen.getByText(EVM_HASH)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /view on chain/i })).not.toBeInTheDocument();
@@ -577,21 +566,61 @@ describe("txLiveStatusFor", () => {
   });
 });
 
-describe("TxDetailModal simple view", () => {
-  it("shows the essentials by default and hides chain and provider detail", () => {
+describe("TxDetailModal plain-language outcome", () => {
+  it("leads with a sentence and keeps the steps one tap away", () => {
     render(<TxDetailModal txDetail={stellarDepositDetail()} />);
 
-    expect(screen.getByText("Reference")).toBeInTheDocument();
-    expect(screen.queryByText("Tx hash")).not.toBeInTheDocument();
-    expect(screen.queryByText("Network")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "More details" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("The money is in your account.")).toBeInTheDocument();
+    expect(screen.queryByText("Created")).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show steps" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Created")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide steps" }));
+    expect(screen.queryByText("Created")).not.toBeInTheDocument();
   });
 
-  it("toggles the full detail list", () => {
+  it("names the recipient on an outgoing payment", () => {
+    render(
+      <TxDetailModal
+        txDetail={stellarDepositDetail({ direction: "out", partyName: "Jane Mukami" })}
+      />,
+    );
+    expect(screen.getByText("The money has reached Jane Mukami.")).toBeInTheDocument();
+  });
+
+  it("shows a direction chip", () => {
     render(<TxDetailModal txDetail={stellarDepositDetail()} />);
-    openMoreDetails();
+    expect(screen.getByText("Inflow")).toBeInTheDocument();
+  });
+});
+
+describe("TxDetailModal references", () => {
+  it("groups the references and copies one on its own", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<TxDetailModal txDetail={stellarDepositDetail()} />);
+
+    expect(screen.getByRole("heading", { name: "References" })).toBeInTheDocument();
     expect(screen.getByText("Tx hash")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
-    expect(screen.queryByText("Tx hash")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Reference" }));
+    expect(writeText).toHaveBeenCalledWith(STELLAR_HASH);
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
+  });
+});
+
+describe("TxDetailModal counterparty", () => {
+  it("gives the counterparty its own row with the account mark", () => {
+    const { container } = render(
+      <TxDetailModal
+        txDetail={stellarDepositDetail({ partyName: "Jane Mukami", accountNumber: "0x12ab" })}
+      />,
+    );
+    const card = container.querySelector(".ep-txn-detail__party-card");
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain("Jane Mukami");
+    expect(card?.textContent).toContain("0x12ab");
   });
 });
