@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useId, useState } from "react";
+import React, { useId, useState } from "react";
 import {
   STABLECOIN_OPTIONS,
   NETWORK_OPTIONS,
@@ -106,7 +106,10 @@ function slotKey(currency: string, network: string): string {
 export default function CreateAccountModal(p: CreateAccountModalProps) {
   const isStablecoin = p.createAccountKind === "stablecoin";
   const feeCheckboxId = useId();
-  const [feeAcknowledged, setFeeAcknowledged] = useState(false);
+  // What the user agreed to when they ticked the box: currency, fee amount,
+  // fee currency and schedule version. Consent counts only while all four
+  // still match what is shown now (a refresh with identical values keeps it).
+  const [ackedTerms, setAckedTerms] = useState<string | null>(null);
   // The asset this account would be billed on: the stablecoin for an
   // on-chain account, the ISO currency for a bank one. Looked up either way —
   // whether a fee exists is the backend's call, not the account kind's.
@@ -120,24 +123,33 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
 
   const errorCode = p.createAccountError ? (p.createAccountErrorCode ?? null) : null;
   const feeInfoStatus = p.feeInfoStatus ?? "ready";
+  const feeKind = monthlyFee ? feeState(monthlyFee.amount) : "unknown";
   // Consent is only ever asked for a real figure: the box never shows for an
   // unknown fee, even when the server's 422 says one is needed.
-  const requiresFeeAck = Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged";
+  const requiresFeeAck = feeKind === "charged";
+  // A published 0.00 needs nothing, whatever the live read is doing.
+  const isFree = feeKind === "none";
   // The server counts an unknown fee as fee-bearing. Its 422 without a figure
   // here means: re-read eligibility (the shell does on that error) and block
   // until a figure arrives.
   const serverWantsAck = errorCode === ACCOUNT_FEE_ACK_REQUIRED;
+  // Charged or not yet known: wait for the live read (the bootstrap figure has
+  // no schedule version), and stop on a failed one.
+  const feeLoading = !isFree && feeInfoStatus === "loading";
+  const feeReadFailed = !isFree && feeInfoStatus === "error";
   const feeUnknown =
-    (serverWantsAck && !requiresFeeAck && feeInfoStatus !== "loading") ||
-    (requiresFeeAck && feeInfoStatus === "error");
-  // A box is shown: the figure and its schedule version must be the live ones.
-  const feeBlocked = (requiresFeeAck && feeInfoStatus !== "ready") || (serverWantsAck && !requiresFeeAck);
+    feeReadFailed || (serverWantsAck && !requiresFeeAck && feeInfoStatus === "ready");
+  const feeBlocked = feeLoading || feeUnknown;
 
-  // A fee notice acknowledged for one currency shouldn't silently carry over
-  // once the user picks a different one.
-  useEffect(() => {
-    setFeeAcknowledged(false);
-  }, [feeLookupCurrency]);
+  const currentFeeTerms = requiresFeeAck
+    ? JSON.stringify([
+        feeLookupCurrency.trim().toUpperCase(),
+        String(monthlyFee?.amount ?? "").trim(),
+        String(monthlyFee?.currency ?? "").trim().toUpperCase(),
+        p.feeScheduleVersion ?? null,
+      ])
+    : null;
+  const feeAcknowledged = currentFeeTerms !== null && ackedTerms === currentFeeTerms;
 
   const occupiedSlots = new Set(
     (p.occupiedSlots ?? []).map((s) => s.trim().toUpperCase()),
@@ -439,8 +451,9 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               id={feeCheckboxId}
               type="checkbox"
               checked={feeAcknowledged}
-              onChange={(e) => setFeeAcknowledged(e.target.checked)}
-              disabled={p.createAccountSaving}
+              onChange={(e) => setAckedTerms(e.target.checked ? currentFeeTerms : null)}
+              // Only the live figure (with its schedule version) can be agreed to.
+              disabled={p.createAccountSaving || feeInfoStatus !== "ready"}
             />
             <span className="ep-wallets-create__label" style={{ margin: 0 }}>
               I understand this account has a {monthlyFee?.amount} {monthlyFee?.currency}
@@ -473,10 +486,11 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               ) : null}
             </>
           ) : errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
-            requiresFeeAck ? (
-              ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
-            ) : feeInfoStatus === "loading" ? (
+            // Loading / failed read first: a cached figure isn't something to tick.
+            feeInfoStatus === "loading" ? (
               "Checking this account's fee…"
+            ) : feeInfoStatus === "ready" && requiresFeeAck ? (
+              ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
             ) : (
               <>
                 {ACCOUNT_FEE_UNKNOWN_MESSAGE}{" "}
