@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { ApiRequestError } from "@/lib/apiClient";
 import { AccountFeesView } from "./AccountFeesScreen";
-import { DRY_RUN_BILLING, EMPTY_BILLING, LIVE_BILLING, OFF_BILLING, PAST_DUE_BILLING } from "./fixtures";
+import { DRY_RUN_BILLING, EMPTY_BILLING, LIVE_BILLING, NOT_BILLED, OFF_BILLING, PAST_DUE_BILLING } from "./fixtures";
 
 const meta = {
   title: "Features/Account fees",
@@ -15,6 +15,7 @@ export const Live: Story = { args: { status: "ready", data: LIVE_BILLING } };
 export const PastDue: Story = { args: { status: "ready", data: PAST_DUE_BILLING } };
 export const DryRun: Story = { args: { status: "ready", data: DRY_RUN_BILLING } };
 export const BillingOff: Story = { args: { status: "ready", data: OFF_BILLING } };
+export const NotBilled: Story = { args: { status: "ready", data: NOT_BILLED } };
 export const Empty: Story = { args: { status: "ready", data: EMPTY_BILLING } };
 export const Loading: Story = { args: { status: "loading" } };
 export const Unavailable: Story = {

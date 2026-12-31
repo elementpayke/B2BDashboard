@@ -5,7 +5,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/lib/apiClient";
 import AccountFeesScreen from "./AccountFeesScreen";
-import { DRY_RUN_BILLING, EMPTY_BILLING, LIVE_BILLING, OFF_BILLING, PAST_DUE_BILLING } from "./fixtures";
+import { DRY_RUN_BILLING, EMPTY_BILLING, LIVE_BILLING, NOT_BILLED, OFF_BILLING, PAST_DUE_BILLING } from "./fixtures";
 
 const api = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/lib/services/accountFees", async (importOriginal) => {
@@ -105,12 +105,41 @@ describe("AccountFeesScreen", () => {
     expect(await screen.findByText("This month so far")).toBeInTheDocument();
   });
 
-  it("treats 404 as not set up yet and 403 as no access", async () => {
-    api.get.mockRejectedValueOnce(new ApiRequestError("Account fees aren't set up for this business yet.", 404));
+  it("says fees aren't charged for the business when billed is false, with no estimate", async () => {
+    api.get.mockResolvedValue(NOT_BILLED);
+    renderScreen();
+    expect(await screen.findByRole("status")).toHaveTextContent("Account fees aren’t being charged for your business yet.");
+    expect(screen.queryByText("This month so far")).toBeNull();
+    expect(screen.queryByText(/0\.00/)).toBeNull();
+    const august = screen.getByRole("button", { name: /^August 2026/ });
+    expect(within(august).getByText("Not collected")).toBeInTheDocument();
+    fireEvent.click(august);
+    const panel = document.getElementById(august.getAttribute("aria-controls")!)!;
+    expect(within(panel).getByText("Not collected")).toBeInTheDocument();
+  });
+
+  it("shows the backend's line label when it sends one", async () => {
+    api.get.mockResolvedValue({
+      ...LIVE_BILLING,
+      history: [{ ...LIVE_BILLING.history[0], lines: [{ ...LIVE_BILLING.history[0].lines[0], status: "pending", statusLabel: "Due" }] }],
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: /^November 2026/ }));
+    expect(screen.getByText("Due")).toBeInTheDocument();
+  });
+
+  it("treats any other 404 as an error, not 'not set up'", async () => {
+    api.get.mockRejectedValueOnce(new ApiRequestError("Not Found", 404, null));
+    renderScreen();
+    expect(await screen.findByText("Couldn't load account fees")).toBeInTheDocument();
+  });
+
+  it("treats 404 account_fees_not_set_up as not set up yet and 403 as no access", async () => {
+    api.get.mockRejectedValueOnce(new ApiRequestError("Account fees aren't set up for this business yet.", 404, { code: "account_fees_not_set_up" }));
     const { unmount } = renderScreen();
     expect(await screen.findByText("No account fees yet")).toBeInTheDocument();
     unmount();
-    api.get.mockRejectedValueOnce(new ApiRequestError("Forbidden", 403));
+    api.get.mockRejectedValueOnce(new ApiRequestError("Account fees are only available to business accounts.", 403, { code: "account_fees_forbidden" }));
     renderScreen();
     expect(await screen.findByText("You can't view account fees")).toBeInTheDocument();
   });

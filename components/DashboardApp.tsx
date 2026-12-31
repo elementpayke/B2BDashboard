@@ -165,6 +165,7 @@ import {
   visibleStablecoinAccounts,
 } from "@/lib/services/entities";
 import {
+  ACCOUNT_FEE_ACK_REQUIRED,
   accountFeeErrorCode,
   feeConsentFields,
   type AccountFeeConsent,
@@ -4447,6 +4448,13 @@ export default function DashboardApp(props: Props = {}) {
       setState({ apiKeyCreating: false, apiKeyError: err instanceof ApiRequestError ? err.message : "Couldn't create the key." });
     }
   };
+  // A fee error code, and a fresh eligibility read when the server wants a
+  // consent we had no figure (or a stale one) for.
+  const onCreateAccountFeeError = (err: unknown) => {
+    const code = accountFeeErrorCode(err);
+    if (code === ACCOUNT_FEE_ACK_REQUIRED) void depositEligibilityQuery.refetch();
+    return code;
+  };
   const submitCreateAccount = async (feeConsent: AccountFeeConsent | null = null) => {
     if (!depositEligible) {
       return setState({
@@ -4487,12 +4495,13 @@ export default function DashboardApp(props: Props = {}) {
         queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
         queryClient.invalidateQueries({ queryKey: [QK.stablecoinAccounts] });
         queryClient.invalidateQueries({ queryKey: [QK.sendableStablecoinAccounts] });
+        queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
         setState({ createAccountSaving: false, modal: null });
       } catch (err) {
         setState({
           createAccountSaving: false,
           createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
-          createAccountErrorCode: accountFeeErrorCode(err),
+          createAccountErrorCode: onCreateAccountFeeError(err),
         });
       }
       return;
@@ -4565,6 +4574,7 @@ export default function DashboardApp(props: Props = {}) {
       }
       queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
       queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
+      queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
       setState({
         createAccountSaving: false,
         modal: null,
@@ -4574,7 +4584,7 @@ export default function DashboardApp(props: Props = {}) {
       setState({
         createAccountSaving: false,
         createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
-        createAccountErrorCode: accountFeeErrorCode(err),
+        createAccountErrorCode: onCreateAccountFeeError(err),
       });
     }
   };
@@ -8938,8 +8948,18 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   maxAccountsPerCurrency={maxFiatAccountsPerCurrency}
   accountNamesByCurrency={fiatAccountNamesByCurrency(depositAccountsList)}
   supportedCurrencies={supportedFiatCurrencies}
-  supportedAccounts={supportedAccountDescriptors}
+  supportedAccounts={depositEligibilityQuery.data?.supported_accounts ?? supportedAccountDescriptors}
   feeScheduleVersion={depositEligibilityQuery.data?.fee_schedule_version ?? null}
+  feeInfoStatus={
+    depositEligibilityQuery.isFetching
+      ? "loading"
+      : depositEligibilityQuery.isSuccess
+        ? "ready"
+        : depositEligibilityQuery.isError
+          ? "error"
+          : "loading"
+  }
+  onRefreshFeeInfo={() => void depositEligibilityQuery.refetch()}
   createAccountErrorCode={s.createAccountErrorCode}
   onViewAccountFees={goAccountFees}
   closeModal={closeModal}

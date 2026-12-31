@@ -16,8 +16,11 @@ import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { feeState } from "@/components/money/FeeDisclosure";
 import { Button } from "@/components/ui/Button";
 import {
+  ACCOUNT_FEE_ACK_NOT_ALLOWED,
+  ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE,
   ACCOUNT_FEE_ACK_REQUIRED,
   ACCOUNT_FEE_ACK_REQUIRED_MESSAGE,
+  ACCOUNT_FEE_UNKNOWN_MESSAGE,
   ACCOUNT_FEES_PAST_DUE,
   ACCOUNT_FEES_PAST_DUE_MESSAGE,
   type AccountFeeConsent,
@@ -81,6 +84,14 @@ export type CreateAccountModalProps = {
    * `createAccountError` is empty.
    */
   createAccountErrorCode?: AccountFeeErrorCode | null;
+  /**
+   * State of the live eligibility read the fee figure and `feeScheduleVersion`
+   * come from. While a fee box is shown, submit waits for `ready`. Defaults
+   * to `ready` (figures passed in are final).
+   */
+  feeInfoStatus?: "loading" | "ready" | "error";
+  /** Re-read eligibility (Try again on an unknown fee). */
+  onRefreshFeeInfo?: () => void;
   /** Opens the Account fees screen (past-due error link). */
   onViewAccountFees?: () => void;
   closeModal: () => void;
@@ -108,11 +119,19 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
     )?.monthly_maintenance_fee ?? null;
 
   const errorCode = p.createAccountError ? (p.createAccountErrorCode ?? null) : null;
-  // The server can ask for the ack even when no fee figure was published to
-  // us (an unknown fee counts as fee-bearing there), so its 422 shows the box too.
+  const feeInfoStatus = p.feeInfoStatus ?? "ready";
+  // Consent is only ever asked for a real figure: the box never shows for an
+  // unknown fee, even when the server's 422 says one is needed.
+  const requiresFeeAck = Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged";
+  // The server counts an unknown fee as fee-bearing. Its 422 without a figure
+  // here means: re-read eligibility (the shell does on that error) and block
+  // until a figure arrives.
   const serverWantsAck = errorCode === ACCOUNT_FEE_ACK_REQUIRED;
-  const requiresFeeAck =
-    (Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged") || serverWantsAck;
+  const feeUnknown =
+    (serverWantsAck && !requiresFeeAck && feeInfoStatus !== "loading") ||
+    (requiresFeeAck && feeInfoStatus === "error");
+  // A box is shown: the figure and its schedule version must be the live ones.
+  const feeBlocked = (requiresFeeAck && feeInfoStatus !== "ready") || (serverWantsAck && !requiresFeeAck);
 
   // A fee notice acknowledged for one currency shouldn't silently carry over
   // once the user picks a different one.
@@ -182,6 +201,7 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
     !nameTaken &&
     // Only a real charge needs consent. Gating on a published 0.00 would make
     // the user tick a box to agree to nothing.
+    !feeBlocked &&
     (!requiresFeeAck || feeAcknowledged);
 
   // The panel says one thing: what this account costs. The rail explainer that
@@ -423,16 +443,21 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               disabled={p.createAccountSaving}
             />
             <span className="ep-wallets-create__label" style={{ margin: 0 }}>
-              {monthlyFee && feeState(monthlyFee.amount) === "charged" ? (
-                <>
-                  I understand this account has a {monthlyFee.amount} {monthlyFee.currency}
-                  /month fee.
-                </>
-              ) : (
-                <>I accept the monthly account fee for this {feeLookupCurrency || "currency"} account.</>
-              )}
+              I understand this account has a {monthlyFee?.amount} {monthlyFee?.currency}
+              /month fee.
             </span>
           </label>
+        </div>
+      ) : null}
+
+      {feeUnknown && !serverWantsAck ? (
+        <div className="ep-wallets-create__error" role="alert">
+          {ACCOUNT_FEE_UNKNOWN_MESSAGE}{" "}
+          {p.onRefreshFeeInfo ? (
+            <Button type="button" variant="link" onClick={p.onRefreshFeeInfo}>
+              Try again
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -448,7 +473,22 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               ) : null}
             </>
           ) : errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
-            ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
+            requiresFeeAck ? (
+              ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
+            ) : feeInfoStatus === "loading" ? (
+              "Checking this account's fee…"
+            ) : (
+              <>
+                {ACCOUNT_FEE_UNKNOWN_MESSAGE}{" "}
+                {p.onRefreshFeeInfo ? (
+                  <Button type="button" variant="link" onClick={p.onRefreshFeeInfo}>
+                    Try again
+                  </Button>
+                ) : null}
+              </>
+            )
+          ) : errorCode === ACCOUNT_FEE_ACK_NOT_ALLOWED ? (
+            ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE
           ) : (
             p.createAccountError
           )}

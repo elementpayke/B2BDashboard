@@ -4,6 +4,7 @@ import type { AccountFeeBilling } from "@/lib/services/accountFees";
 
 export const LIVE_BILLING: AccountFeeBilling = {
   billingMode: "live",
+  billed: true,
   current: {
     period: "2026-12",
     lines: [
@@ -24,7 +25,7 @@ export const LIVE_BILLING: AccountFeeBilling = {
       lines: [
         {
           accountId: "77", accountName: "Main EUR", currency: "EUR", monthlyFee: "2.00", amount: "2.00",
-          daysBillable: 30, daysInPeriod: 30, status: "charged", mode: "live", dueOn: "2026-12-05", chargedAt: "2026-12-05T08:00:00Z",
+          daysBillable: 30, daysInPeriod: 30, status: "charged", statusLabel: "Paid", mode: "live", dueOn: "2026-12-05", chargedAt: "2026-12-05T08:00:00Z",
         },
       ],
     },
@@ -36,11 +37,11 @@ export const LIVE_BILLING: AccountFeeBilling = {
       lines: [
         {
           accountId: "77", accountName: "Main EUR", currency: "EUR", monthlyFee: "2.00", amount: "2.00",
-          daysBillable: 31, daysInPeriod: 31, status: "charged", mode: "live", dueOn: "2026-11-05", chargedAt: "2026-11-05T08:00:00Z",
+          daysBillable: 31, daysInPeriod: 31, status: "charged", statusLabel: "Paid", mode: "live", dueOn: "2026-11-05", chargedAt: "2026-11-05T08:00:00Z",
         },
         {
           accountId: "81", accountName: "Payroll USD", currency: "USD", monthlyFee: "3.00", amount: "1.45",
-          daysBillable: 15, daysInPeriod: 31, status: "failed", mode: "live", dueOn: "2026-11-05", chargedAt: null,
+          daysBillable: 15, daysInPeriod: 31, status: "failed", statusLabel: "Couldn't take", mode: "live", dueOn: "2026-11-05", chargedAt: null,
         },
       ],
     },
@@ -63,15 +64,39 @@ export const DRY_RUN_BILLING: AccountFeeBilling = {
     {
       ...LIVE_BILLING.history[0],
       status: "dry_run",
-      lines: LIVE_BILLING.history[0].lines.map((l) => ({ ...l, status: "dry_run" as const, mode: "dry_run" as const, chargedAt: null })),
+      lines: LIVE_BILLING.history[0].lines.map((l) => ({ ...l, status: "dry_run" as const, statusLabel: "Preview", mode: "dry_run" as const, chargedAt: null })),
     },
   ],
 };
 
 export const OFF_BILLING: AccountFeeBilling = { ...LIVE_BILLING, billingMode: "off", history: [] };
 
+/** Fees aren't charged for this business: no estimate, an old not-collected month. */
+export const NOT_BILLED: AccountFeeBilling = {
+  billingMode: "live",
+  billed: false,
+  current: { period: "2026-12", lines: [], totals: [] },
+  history: [
+    {
+      period: "2026-08",
+      status: "not_collected",
+      totals: [],
+      dueOn: "2026-09-05",
+      lines: [
+        {
+          accountId: "81", accountName: "Payroll USD", currency: "USD", monthlyFee: "3.00", amount: "3.00",
+          daysBillable: 31, daysInPeriod: 31, status: "expired", statusLabel: "Not collected", mode: "live", dueOn: "2026-09-05", chargedAt: null,
+        },
+      ],
+    },
+  ],
+  pastDue: false,
+  dueOn: null,
+};
+
 export const EMPTY_BILLING: AccountFeeBilling = {
   billingMode: "live",
+  billed: true,
   current: { period: "2026-12", lines: [], totals: [] },
   history: [],
   pastDue: false,

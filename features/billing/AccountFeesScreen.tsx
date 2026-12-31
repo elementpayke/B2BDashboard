@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ApiRequestError } from "@/lib/apiClient";
 import {
+  billingErrorKind,
   dateLabel,
   feeDayOfMonth,
   lineStatusView,
@@ -75,8 +75,8 @@ function Loading() {
 }
 
 function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const status = error instanceof ApiRequestError ? error.status : null;
-  if (status === 404) {
+  const kind = billingErrorKind(error);
+  if (kind === "not_set_up") {
     return (
       <Card>
         <EmptyState
@@ -86,7 +86,7 @@ function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }
       </Card>
     );
   }
-  if (status === 403) {
+  if (kind === "forbidden") {
     return (
       <Card>
         <EmptyState
@@ -114,8 +114,17 @@ function Ready({ data }: { data: AccountFeeBilling }) {
   return (
     <>
       {data.pastDue ? <PastDueBanner dueOn={data.dueOn} /> : null}
-      <ModeNotice mode={data.billingMode} />
-      {empty ? (
+      {data.billed ? (
+        <ModeNotice mode={data.billingMode} />
+      ) : (
+        <div role="status" className="rounded-xl border border-border bg-info-tint px-4 py-3 text-body leading-body text-foreground">
+          Account fees aren&rsquo;t being charged for your business yet.
+        </div>
+      )}
+      {!data.billed ? (
+        // No estimate when nothing is billed: a zero bill would read as "free".
+        data.history.length > 0 ? <History history={data.history} /> : null
+      ) : empty ? (
         <Card>
           <EmptyState
             title="No account fees yet"
@@ -173,8 +182,8 @@ function days(line: AccountFeeLine): string {
     : `${line.daysBillable} of ${line.daysInPeriod} days`;
 }
 
-function LineRow({ line, status }: { line: AccountFeeLine; status?: AccountFeeHistoryLine["status"] }) {
-  const view = status ? lineStatusView(status) : null;
+function LineRow({ line, history }: { line: AccountFeeLine; history?: AccountFeeHistoryLine }) {
+  const view = history ? lineStatusView(history.status, history.statusLabel) : null;
   return (
     <li className="flex flex-col gap-2 py-3 desktop:flex-row desktop:items-center desktop:justify-between">
       <div className="min-w-0">
@@ -266,7 +275,7 @@ function History({ history }: { history: AccountFeePeriod[] }) {
                         <li className="py-3 text-body text-muted-foreground">No accounts were billed this month.</li>
                       ) : (
                         h.lines.map((line, i) => (
-                          <LineRow key={`${line.accountId ?? line.currency}-${i}`} line={line} status={line.status} />
+                          <LineRow key={`${line.accountId ?? line.currency}-${i}`} line={line} history={line} />
                         ))
                       )}
                     </ul>

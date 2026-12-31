@@ -3,6 +3,9 @@ import { ApiRequestError } from "@/lib/apiClient";
 import {
   accountFeeErrorCode,
   accountFeesApi,
+  billingErrorKind,
+  lineStatusView,
+  periodStatusView,
   dateLabel,
   feeConsentFields,
   feeDayOfMonth,
@@ -15,6 +18,7 @@ import { buildCreateBankAccountPayload } from "./depositAccounts";
 function wire(overrides: Record<string, unknown> = {}) {
   return {
     billing_mode: "live",
+    billed: true,
     current: {
       period: "2026-12",
       lines: [
@@ -31,7 +35,7 @@ function wire(overrides: Record<string, unknown> = {}) {
         lines: [
           {
             account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "2.00",
-            days_billable: 30, days_in_period: 30, status: "charged", mode: "live", due_on: "2026-12-05",
+            days_billable: 30, days_in_period: 30, status: "charged", status_label: "Paid", mode: "live", due_on: "2026-12-05",
             charged_at: "2026-12-05T08:00:00Z",
           },
         ],
@@ -54,7 +58,8 @@ describe("normalizeAccountFeeBilling", () => {
       totals: [{ currency: "EUR", amount: "1.16" }],
     });
     expect(b.history[0]).toMatchObject({ period: "2026-11", status: "all_charged", dueOn: "2026-12-05" });
-    expect(b.history[0].lines[0]).toMatchObject({ status: "charged", mode: "live", chargedAt: "2026-12-05T08:00:00Z" });
+    expect(b.billed).toBe(true);
+    expect(b.history[0].lines[0]).toMatchObject({ status: "charged", statusLabel: "Paid", mode: "live", chargedAt: "2026-12-05T08:00:00Z" });
   });
 
   it("falls back to '<CCY> account' when the account is unknown", () => {
@@ -63,6 +68,27 @@ describe("normalizeAccountFeeBilling", () => {
     const line = normalizeAccountFeeBilling(raw).current.lines[0];
     expect(line.accountId).toBeNull();
     expect(line.accountName).toBe("EUR account");
+  });
+
+  it("maps billed: false with no estimate", () => {
+    const b = normalizeAccountFeeBilling(wire({ billed: false, current: { period: "2026-12", lines: [], totals: {} }, history: [] }));
+    expect(b.billed).toBe(false);
+    expect(b.current.lines).toEqual([]);
+  });
+
+  it("maps not_collected months and expired lines", () => {
+    const raw = wire();
+    const h = raw.history[0] as Record<string, unknown>;
+    h.status = "not_collected";
+    h.totals = {};
+    (h.lines as Record<string, unknown>[])[0] = { ...(h.lines as Record<string, unknown>[])[0], status: "expired", status_label: "Not collected", charged_at: null };
+    const month = normalizeAccountFeeBilling(raw).history[0];
+    expect(month.status).toBe("not_collected");
+    expect(month.totals).toEqual([]);
+    expect(month.lines[0]).toMatchObject({ status: "expired", statusLabel: "Not collected" });
+    expect(periodStatusView("not_collected")).toEqual({ label: "Not collected", tone: "neutral" });
+    expect(lineStatusView("expired", null)).toEqual({ label: "Not collected", tone: "neutral" });
+    expect(lineStatusView("pending", "Due")).toEqual({ label: "Due", tone: "warning" });
   });
 
   it("keeps a new status as unknown rather than failing the page", () => {
@@ -77,6 +103,8 @@ describe("normalizeAccountFeeBilling", () => {
     ["an unknown billing mode", wire({ billing_mode: "maybe" })],
     ["a missing billing mode", wire({ billing_mode: undefined })],
     ["past_due not a boolean", wire({ past_due: "no" })],
+    ["a missing billed flag", wire({ billed: undefined })],
+    ["billed not a boolean", wire({ billed: "yes" })],
     ["no current block", wire({ current: null })],
     ["current lines not a list", wire({ current: { period: "2026-12", lines: {}, totals: {} } })],
     ["missing current totals", wire({ current: { period: "2026-12", lines: [] } })],
@@ -136,10 +164,26 @@ describe("accountFeesApi.get", () => {
   });
 });
 
+describe("billingErrorKind", () => {
+  it("maps the billing endpoint's codes", () => {
+    expect(billingErrorKind(new ApiRequestError("x", 404, { code: "account_fees_not_set_up" }))).toBe("not_set_up");
+    expect(billingErrorKind(new ApiRequestError("x", 403, { code: "account_fees_forbidden" }))).toBe("forbidden");
+    expect(billingErrorKind(new ApiRequestError("x", 403, null))).toBe("forbidden");
+    expect(billingErrorKind(new ApiRequestError("x", 502, { code: "account_fees_unavailable" }))).toBe("unavailable");
+  });
+
+  it("treats any other 404 and anything else as unavailable", () => {
+    expect(billingErrorKind(new ApiRequestError("Not Found", 404, null))).toBe("unavailable");
+    expect(billingErrorKind(new ApiRequestError("x", 404, { code: "something_else" }))).toBe("unavailable");
+    expect(billingErrorKind(new Error("boom"))).toBe("unavailable");
+  });
+});
+
 describe("accountFeeErrorCode", () => {
   it("reads the two account-opening codes", () => {
     expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "account_fees_past_due", message: "x" }))).toBe("account_fees_past_due");
     expect(accountFeeErrorCode(new ApiRequestError("x", 422, { code: "account_fee_ack_required", message: "x" }))).toBe("account_fee_ack_required");
+    expect(accountFeeErrorCode(new ApiRequestError("x", 403, { code: "account_fee_ack_not_allowed", message: "x" }))).toBe("account_fee_ack_not_allowed");
   });
 
   it("ignores anything else", () => {
@@ -155,6 +199,9 @@ describe("fee consent on account opening", () => {
     expect(feeConsentFields(null)).toEqual({});
     expect(feeConsentFields({ feeAcknowledged: true, feeScheduleVersion: "v3" })).toEqual({ fee_acknowledged: true, fee_schedule_version: "v3" });
     expect(feeConsentFields({ feeAcknowledged: true, feeScheduleVersion: null })).toEqual({ fee_acknowledged: true });
+    // Never truncated: a version over the backend's 64 limit is dropped.
+    expect(feeConsentFields({ feeAcknowledged: true, feeScheduleVersion: "v".repeat(64) })).toEqual({ fee_acknowledged: true, fee_schedule_version: "v".repeat(64) });
+    expect(feeConsentFields({ feeAcknowledged: true, feeScheduleVersion: "v".repeat(65) })).toEqual({ fee_acknowledged: true });
   });
 
   it("puts the consent in the bank account create body", () => {

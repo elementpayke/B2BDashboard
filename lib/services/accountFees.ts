@@ -13,8 +13,8 @@ export type AccountFeeBillingWire = MbokaSchema<"AccountFeeBillingOut">;
 /** `off` (default upstream), `dry_run` (preview, nothing taken) or `live`. */
 export type BillingMode = "off" | "dry_run" | "live";
 
-export type PeriodStatus = "all_charged" | "some_failed" | "past_due" | "dry_run" | "pending" | "unknown";
-export type LineStatus = "dry_run" | "pending" | "failed" | "past_due" | "charged" | "waived" | "unknown";
+export type PeriodStatus = "all_charged" | "some_failed" | "past_due" | "not_collected" | "dry_run" | "pending" | "unknown";
+export type LineStatus = "dry_run" | "pending" | "failed" | "past_due" | "charged" | "waived" | "expired" | "unknown";
 
 export type CurrencyTotal = { currency: string; amount: string };
 
@@ -31,6 +31,8 @@ export type AccountFeeLine = {
 
 export type AccountFeeHistoryLine = AccountFeeLine & {
   status: LineStatus;
+  /** Backend's plain label (Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected), if sent. */
+  statusLabel: string | null;
   mode: "dry_run" | "live" | null;
   dueOn: string | null;
   chargedAt: string | null;
@@ -47,6 +49,8 @@ export type AccountFeePeriod = {
 
 export type AccountFeeBilling = {
   billingMode: BillingMode;
+  /** False: fees aren't charged for this business yet; `current.lines` is empty. */
+  billed: boolean;
   current: { period: string | null; lines: AccountFeeLine[]; totals: CurrencyTotal[] };
   history: AccountFeePeriod[];
   /** A fee is overdue: new accounts and cards are paused until it is paid. */
@@ -65,8 +69,8 @@ const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 
 const MODES = new Set<BillingMode>(["off", "dry_run", "live"]);
-const PERIOD_STATUSES = new Set<PeriodStatus>(["all_charged", "some_failed", "past_due", "dry_run", "pending"]);
-const LINE_STATUSES = new Set<LineStatus>(["dry_run", "pending", "failed", "past_due", "charged", "waived"]);
+const PERIOD_STATUSES = new Set<PeriodStatus>(["all_charged", "some_failed", "past_due", "not_collected", "dry_run", "pending"]);
+const LINE_STATUSES = new Set<LineStatus>(["dry_run", "pending", "failed", "past_due", "charged", "waived", "expired"]);
 
 function malformed(what: string): never {
   throw new ApiRequestError(`Account fees came back incomplete (${what}). Try again.`, 502);
@@ -140,6 +144,7 @@ function historyLine(raw: unknown): AccountFeeHistoryLine {
   return {
     ...line(r),
     status: LINE_STATUSES.has(status) ? status : "unknown",
+    statusLabel: optionalText(r.status_label)?.slice(0, 40) ?? null,
     mode,
     dueOn: optionalDate(r.due_on),
     chargedAt: optionalText(r.charged_at),
@@ -171,11 +176,13 @@ export function normalizeAccountFeeBilling(raw: unknown): AccountFeeBilling {
   const mode = typeof r.billing_mode === "string" ? (r.billing_mode.trim().toLowerCase() as BillingMode) : null;
   if (!mode || !MODES.has(mode)) malformed("billing mode");
   if (typeof r.past_due !== "boolean") malformed("past due");
+  if (typeof r.billed !== "boolean") malformed("billed");
   const current = record(r.current, "this month");
   const currentPeriod = optionalText(current.period);
   if (currentPeriod !== null && !PERIOD_RE.test(currentPeriod)) malformed("this month");
   return {
     billingMode: mode,
+    billed: r.billed,
     current: {
       period: currentPeriod,
       lines: list(current.lines, "this month's lines").map(line),
@@ -204,24 +211,56 @@ export const accountFeesApi = {
 export const ACCOUNT_FEES_PAST_DUE = "account_fees_past_due";
 export const ACCOUNT_FEE_ACK_REQUIRED = "account_fee_ack_required";
 
-export type AccountFeeErrorCode = typeof ACCOUNT_FEES_PAST_DUE | typeof ACCOUNT_FEE_ACK_REQUIRED;
+export const ACCOUNT_FEE_ACK_NOT_ALLOWED = "account_fee_ack_not_allowed";
 
-/**
- * `409 account_fees_past_due` / `422 account_fee_ack_required` from opening an
- * account (`data.code`), else null.
- */
-export function accountFeeErrorCode(err: unknown): AccountFeeErrorCode | null {
-  if (!(err instanceof ApiRequestError)) return null;
+export type AccountFeeErrorCode =
+  | typeof ACCOUNT_FEES_PAST_DUE
+  | typeof ACCOUNT_FEE_ACK_REQUIRED
+  | typeof ACCOUNT_FEE_ACK_NOT_ALLOWED;
+
+function errorDataCode(err: ApiRequestError): string | null {
   const data = err.data;
   if (!data || typeof data !== "object") return null;
   const code = (data as { code?: unknown }).code;
+  return typeof code === "string" ? code : null;
+}
+
+/**
+ * `409 account_fees_past_due` / `422 account_fee_ack_required` /
+ * `403 account_fee_ack_not_allowed` from opening an account (`data.code`), else null.
+ */
+export function accountFeeErrorCode(err: unknown): AccountFeeErrorCode | null {
+  if (!(err instanceof ApiRequestError)) return null;
+  const code = errorDataCode(err);
   if (code === ACCOUNT_FEES_PAST_DUE && err.status === 409) return ACCOUNT_FEES_PAST_DUE;
   if (code === ACCOUNT_FEE_ACK_REQUIRED && err.status === 422) return ACCOUNT_FEE_ACK_REQUIRED;
+  if (code === ACCOUNT_FEE_ACK_NOT_ALLOWED && err.status === 403) return ACCOUNT_FEE_ACK_NOT_ALLOWED;
   return null;
+}
+
+/** How the Account fees screen treats a failed `GET /v1/billing/account-fees`. */
+export type BillingErrorKind = "not_set_up" | "forbidden" | "unavailable";
+
+/**
+ * `404 account_fees_not_set_up` → not set up yet; `403` (with
+ * `account_fees_forbidden`, or the plain `money:read` refusal) → no access;
+ * anything else (502 `account_fees_unavailable`, any other 404, malformed
+ * data, network) → unavailable.
+ */
+export function billingErrorKind(err: unknown): BillingErrorKind {
+  if (!(err instanceof ApiRequestError)) return "unavailable";
+  const code = errorDataCode(err);
+  if (err.status === 404 && code === "account_fees_not_set_up") return "not_set_up";
+  if (err.status === 403) return "forbidden";
+  return "unavailable";
 }
 
 export const ACCOUNT_FEES_PAST_DUE_MESSAGE = "You have an unpaid account fee. Pay it to open new accounts.";
 export const ACCOUNT_FEE_ACK_REQUIRED_MESSAGE = "This account has a monthly fee. Tick the box to accept it, then create the account.";
+/** Matches the backend rule: only roles with `money:write` can accept the fee. */
+export const ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE =
+  "Only a team member who can move money (admin, finance or operator) can accept this account's monthly fee. Ask one of them to open the account.";
+export const ACCOUNT_FEE_UNKNOWN_MESSAGE = "We can't show this account's fee right now. Try again shortly.";
 
 /** Consent sent with an account open once the user ticked the fee box. */
 export type AccountFeeConsent = { feeAcknowledged: true; feeScheduleVersion: string | null };
@@ -233,7 +272,11 @@ export function feeConsentFields(consent: AccountFeeConsent | null | undefined):
 } {
   if (!consent?.feeAcknowledged) return {};
   const version = consent.feeScheduleVersion?.trim();
-  return version ? { fee_acknowledged: true, fee_schedule_version: version.slice(0, 64) } : { fee_acknowledged: true };
+  // The backend caps it at 64; a cut-down version would name a schedule the
+  // user never saw, so an over-long one is dropped, not truncated.
+  return version && version.length <= 64
+    ? { fee_acknowledged: true, fee_schedule_version: version }
+    : { fee_acknowledged: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -248,6 +291,7 @@ const PERIOD_VIEW: Record<PeriodStatus, { label: string; tone: BadgeTone }> = {
   past_due: { label: "Past due", tone: "danger" },
   dry_run: { label: "Preview", tone: "neutral" },
   pending: { label: "Not taken yet", tone: "warning" },
+  not_collected: { label: "Not collected", tone: "neutral" },
   unknown: { label: "Status unknown", tone: "neutral" },
 };
 
@@ -258,11 +302,16 @@ const LINE_VIEW: Record<LineStatus, { label: string; tone: BadgeTone }> = {
   failed: { label: "Couldn't take", tone: "danger" },
   past_due: { label: "Past due", tone: "danger" },
   dry_run: { label: "Preview", tone: "neutral" },
+  expired: { label: "Not collected", tone: "neutral" },
   unknown: { label: "Status unknown", tone: "neutral" },
 };
 
 export const periodStatusView = (s: PeriodStatus) => PERIOD_VIEW[s];
-export const lineStatusView = (s: LineStatus) => LINE_VIEW[s];
+/** Tone from our map; label from the backend's `status_label` when it sent one. */
+export const lineStatusView = (s: LineStatus, backendLabel?: string | null) => ({
+  ...LINE_VIEW[s],
+  ...(backendLabel ? { label: backendLabel } : {}),
+});
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
