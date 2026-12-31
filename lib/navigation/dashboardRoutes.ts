@@ -23,6 +23,7 @@ export const DASHBOARD_ROUTES = {
   reports: "/dashboard/reports",
   verification: "/dashboard/verification",
   team: "/dashboard/team",
+  billing: "/dashboard/billing",
   developer: "/dashboard/developers",
 } as const satisfies Partial<Record<DashboardScreen, string>>;
 
