@@ -48,6 +48,9 @@ export type AccountOpenPayload = {
   currency: string;
   network?: string | null;
   display_name?: string | null;
+  /** Mboka-only: the user accepted the monthly fee shown (see `feeConsentFields`). */
+  fee_acknowledged?: true;
+  fee_schedule_version?: string;
 };
 
 export const entitiesApi = {

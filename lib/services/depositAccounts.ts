@@ -1,6 +1,7 @@
 import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
 import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { formatAccountBalance, pickAvailableBalance } from "@/lib/services/balances";
+import { feeConsentFields, type AccountFeeConsent } from "@/lib/services/accountFees";
 
 /**
  * Deposit ("currency") accounts — IBAN/bank coordinates issued by the provider.
@@ -567,6 +568,11 @@ export type DepositAccountEligibility = {
   supported_accounts?: SupportedAccountDescriptor[];
   /** Provider's limit on open accounts per currency — see `maxAccountsPerCurrency`. */
   max_accounts_per_currency?: number | null;
+  /** Fee schedule the `monthly_maintenance_fee` figures came from. Sent back
+   * as `fee_schedule_version` when the user accepts the fee. Not on bootstrap. */
+  fee_schedule_version?: string | null;
+  /** Upstream disclaimer copy for those figures. */
+  fee_disclaimer?: string | null;
 };
 
 /**
@@ -1125,6 +1131,8 @@ export type CreateBankAccountInput = {
    * Without it the backend returns the account already held. Needs a name.
    */
   additional?: boolean;
+  /** Set once the user ticked the monthly fee box (see `feeConsentFields`). */
+  feeConsent?: AccountFeeConsent | null;
 };
 
 /**
@@ -1149,8 +1157,11 @@ export function buildCreateBankAccountPayload(
     country_code?: string;
     account_name?: string;
     additional?: boolean;
+    fee_acknowledged?: true;
+    fee_schedule_version?: string;
   } = {
     currency,
+    ...feeConsentFields(input.feeConsent),
   };
   if (input.accountName?.trim()) body.account_name = input.accountName.trim();
   if (input.additional) {

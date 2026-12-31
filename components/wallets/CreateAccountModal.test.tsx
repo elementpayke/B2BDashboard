@@ -266,3 +266,90 @@ describe("CreateAccountModal — several accounts in one currency", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+describe("CreateAccountModal — monthly fee consent and fee errors", () => {
+  const GBP_FEE = [
+    {
+      currency: "GBP",
+      rail_type: "local_bank",
+      fields: ["account_number", "sort_code"],
+      monthly_maintenance_fee: { amount: "5.00", currency: "GBP" },
+    },
+  ];
+
+  it("sends the consent with the eligibility schedule version once the box is ticked", () => {
+    const submitCreateAccount = vi.fn();
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          createAccountName: "Ops",
+          createAccountCurrency: "GBP",
+          supportedCurrencies: ["USD", "EUR", "GBP"],
+          supportedAccounts: GBP_FEE,
+          feeScheduleVersion: "2026-12-v3",
+          submitCreateAccount,
+        })}
+      />,
+    );
+    const create = screen.getByRole("button", { name: "Create account" });
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(create);
+    expect(submitCreateAccount).toHaveBeenCalledWith({ feeAcknowledged: true, feeScheduleVersion: "2026-12-v3" });
+  });
+
+  it("sends no consent for a free account", () => {
+    const submitCreateAccount = vi.fn();
+    render(<CreateAccountModal {...baseProps({ createAccountName: "Ops", createAccountCurrency: "USD", submitCreateAccount })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(submitCreateAccount).toHaveBeenCalledWith(null);
+  });
+
+  it("explains a past-due fee and links to the Account fees screen", () => {
+    const onViewAccountFees = vi.fn();
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          createAccountCurrency: "USD",
+          createAccountError: "Your monthly account fee is overdue.",
+          createAccountErrorCode: "account_fees_past_due",
+          onViewAccountFees,
+        })}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("You have an unpaid account fee. Pay it to open new accounts.");
+    fireEvent.click(screen.getByRole("button", { name: "View account fees" }));
+    expect(onViewAccountFees).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the tick when the server requires it, even without a published fee", () => {
+    const submitCreateAccount = vi.fn();
+    render(
+      <CreateAccountModal
+        {...baseProps({
+          createAccountName: "Ops",
+          createAccountCurrency: "USD",
+          createAccountError: "This account has a monthly fee.",
+          createAccountErrorCode: "account_fee_ack_required",
+          feeScheduleVersion: null,
+          submitCreateAccount,
+        })}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/Tick the box to accept it/);
+    const create = screen.getByRole("button", { name: "Create account" });
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /accept the monthly account fee/i }));
+    fireEvent.click(create);
+    expect(submitCreateAccount).toHaveBeenCalledWith({ feeAcknowledged: true, feeScheduleVersion: null });
+  });
+
+  it("ignores a stale code once the error is cleared", () => {
+    render(
+      <CreateAccountModal
+        {...baseProps({ createAccountCurrency: "USD", createAccountError: "", createAccountErrorCode: "account_fees_past_due" })}
+      />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

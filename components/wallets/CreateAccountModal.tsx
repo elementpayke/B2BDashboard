@@ -14,6 +14,15 @@ import {
 } from "@/lib/services/depositAccounts";
 import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { feeState } from "@/components/money/FeeDisclosure";
+import { Button } from "@/components/ui/Button";
+import {
+  ACCOUNT_FEE_ACK_REQUIRED,
+  ACCOUNT_FEE_ACK_REQUIRED_MESSAGE,
+  ACCOUNT_FEES_PAST_DUE,
+  ACCOUNT_FEES_PAST_DUE_MESSAGE,
+  type AccountFeeConsent,
+  type AccountFeeErrorCode,
+} from "@/lib/services/accountFees";
 
 export type CreateAccountModalProps = {
   createAccountName: string;
@@ -61,8 +70,22 @@ export type CreateAccountModalProps = {
    * account to ever disclose a fee, whatever the backend published.
    */
   supportedAccounts?: readonly SupportedAccountDescriptor[];
+  /**
+   * `fee_schedule_version` from eligibility: the schedule the fee above was
+   * read from. Sent back with the consent when the user ticks the fee box.
+   */
+  feeScheduleVersion?: string | null;
+  /**
+   * Code of the last open failure (`account_fees_past_due` 409 /
+   * `account_fee_ack_required` 422), shown with its own copy. Ignored while
+   * `createAccountError` is empty.
+   */
+  createAccountErrorCode?: AccountFeeErrorCode | null;
+  /** Opens the Account fees screen (past-due error link). */
+  onViewAccountFees?: () => void;
   closeModal: () => void;
-  submitCreateAccount: () => void;
+  /** `consent` is set only when the user ticked the monthly fee box. */
+  submitCreateAccount: (consent: AccountFeeConsent | null) => void;
 };
 
 function slotKey(currency: string, network: string): string {
@@ -84,7 +107,12 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
       (d) => d.currency.trim().toUpperCase() === feeLookupCurrency.trim().toUpperCase(),
     )?.monthly_maintenance_fee ?? null;
 
-  const requiresFeeAck = Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged";
+  const errorCode = p.createAccountError ? (p.createAccountErrorCode ?? null) : null;
+  // The server can ask for the ack even when no fee figure was published to
+  // us (an unknown fee counts as fee-bearing there), so its 422 shows the box too.
+  const serverWantsAck = errorCode === ACCOUNT_FEE_ACK_REQUIRED;
+  const requiresFeeAck =
+    (Boolean(monthlyFee) && feeState(monthlyFee?.amount) === "charged") || serverWantsAck;
 
   // A fee notice acknowledged for one currency shouldn't silently carry over
   // once the user picks a different one.
@@ -381,7 +409,7 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
           the panel above; this is only the consent step, so it does not repeat
           it as a hint line. Shown solely for a real, non-zero charge — there is
           nothing to consent to when the account is free or the fee is unknown. */}
-      {monthlyFee && feeState(monthlyFee.amount) === "charged" ? (
+      {requiresFeeAck ? (
         <div className="ep-wallets-create__field" style={{ marginTop: 10 }}>
           <label
             htmlFor={feeCheckboxId}
@@ -395,8 +423,14 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               disabled={p.createAccountSaving}
             />
             <span className="ep-wallets-create__label" style={{ margin: 0 }}>
-              I understand this account has a {monthlyFee.amount} {monthlyFee.currency}
-              /month fee.
+              {monthlyFee && feeState(monthlyFee.amount) === "charged" ? (
+                <>
+                  I understand this account has a {monthlyFee.amount} {monthlyFee.currency}
+                  /month fee.
+                </>
+              ) : (
+                <>I accept the monthly account fee for this {feeLookupCurrency || "currency"} account.</>
+              )}
             </span>
           </label>
         </div>
@@ -404,7 +438,20 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
 
       {p.createAccountError ? (
         <div className="ep-wallets-create__error" role="alert">
-          {p.createAccountError}
+          {errorCode === ACCOUNT_FEES_PAST_DUE ? (
+            <>
+              {ACCOUNT_FEES_PAST_DUE_MESSAGE}{" "}
+              {p.onViewAccountFees ? (
+                <Button type="button" variant="link" onClick={p.onViewAccountFees}>
+                  View account fees
+                </Button>
+              ) : null}
+            </>
+          ) : errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
+            ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
+          ) : (
+            p.createAccountError
+          )}
         </div>
       ) : null}
 
@@ -419,7 +466,13 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
         </button>
         <button
           type="button"
-          onClick={p.submitCreateAccount}
+          onClick={() =>
+            p.submitCreateAccount(
+              requiresFeeAck && feeAcknowledged
+                ? { feeAcknowledged: true, feeScheduleVersion: p.feeScheduleVersion ?? null }
+                : null,
+            )
+          }
           disabled={!canSubmit}
           className="ep-wallets-create__btn ep-wallets-create__btn--primary"
         >
