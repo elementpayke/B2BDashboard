@@ -716,6 +716,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/billing/account-fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly account fees
+         * @description This month's running estimate and past months' account fees for the authenticated business, per account and per currency. Read from the aggregator on every call; a 502 means it could not be reached (never an empty bill).
+         */
+        get: operations["get_account_fees_api_v1_billing_account_fees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bootstrap": {
         parameters: {
             query?: never;
@@ -2574,7 +2594,7 @@ export interface paths {
         put?: never;
         /**
          * Create an order quote
-         * @description Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. Retry upstream 5xx/timeouts by creating a fresh quote.
+         * @description Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. An OnRamp below the minimum deposit (5 USD by default, in any currency) returns 422 with code `below_minimum_deposit` and `min_amount`. Retry upstream 5xx/timeouts by creating a fresh quote.
          */
         post: operations["quote_order_api_v1_orders_quote_post"];
         delete?: never;
@@ -3225,7 +3245,7 @@ export interface paths {
         };
         /**
          * Get supported aggregator catalog
-         * @description Returns the aggregator partner catalog response body unchanged. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.
+         * @description Returns the aggregator partner catalog response body. On-ramp `min_amount` values are raised to the minimum deposit, which is also given as `min_deposit_usd` and, per currency, `min_deposit`. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.
          */
         get: operations["get_supported_catalog_api_v1_supported_catalog_get"];
         put?: never;
@@ -3250,6 +3270,46 @@ export interface paths {
          * @description Ops endpoint to purge cached catalog entries after provider config changes. Requires the same `X-API-Key` used for aggregator order calls.
          */
         post: operations["invalidate_supported_catalog_api_v1_supported_catalog_invalidate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terms/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a document version
+         * @description Records that the signed-in person accepted `version` of `document` (`terms`, `fee_schedule`, `account_fee`) for their business (or themselves). Needs a user session; fee documents need a role that can move money.
+         */
+        post: operations["accept_terms_api_v1_terms_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terms/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was accepted
+         * @description Latest version of each document and what this business (or user) accepted.
+         */
+        get: operations["terms_status_api_v1_terms_status_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3539,6 +3599,131 @@ export interface components {
              */
             observed_at: string;
         };
+        /** AccountFeeBillingOut */
+        AccountFeeBillingOut: {
+            /**
+             * Billing Mode
+             * @description `off` | `dry_run` | `live`.
+             */
+            billing_mode: string;
+            current: components["schemas"]["AccountFeeCurrentOut"];
+            /** History */
+            history: components["schemas"]["AccountFeePeriodOut"][];
+            /**
+             * Past Due
+             * @description A fee is overdue: new accounts and cards are paused until it is paid.
+             */
+            past_due: boolean;
+            /**
+             * Due On
+             * @description Next date an unpaid fee will be taken.
+             */
+            due_on?: string | null;
+        };
+        /** AccountFeeCurrentOut */
+        AccountFeeCurrentOut: {
+            /**
+             * Period
+             * @description `YYYY-MM`.
+             */
+            period?: string | null;
+            /** Lines */
+            lines: components["schemas"]["AccountFeeLineOut"][];
+            /**
+             * Totals
+             * @description Running estimate per currency.
+             */
+            totals: {
+                [key: string]: string;
+            };
+        };
+        /** AccountFeeHistoryLineOut */
+        AccountFeeHistoryLineOut: {
+            /**
+             * Account Id
+             * @description The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account.
+             */
+            account_id?: string | null;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Monthly Fee
+             * @description Full monthly fee for this account, in its currency.
+             */
+            monthly_fee: string;
+            /**
+             * Amount
+             * @description Fee for the days the account was open this month.
+             */
+            amount: string;
+            /** Days Billable */
+            days_billable: number;
+            /** Days In Period */
+            days_in_period: number;
+            /**
+             * Status
+             * @description `dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived`.
+             */
+            status: string;
+            /**
+             * Mode
+             * @description `dry_run` (preview, nothing taken) or `live`.
+             */
+            mode?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Charged At */
+            charged_at?: string | null;
+        };
+        /** AccountFeeLineOut */
+        AccountFeeLineOut: {
+            /**
+             * Account Id
+             * @description The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account.
+             */
+            account_id?: string | null;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Monthly Fee
+             * @description Full monthly fee for this account, in its currency.
+             */
+            monthly_fee: string;
+            /**
+             * Amount
+             * @description Fee for the days the account was open this month.
+             */
+            amount: string;
+            /** Days Billable */
+            days_billable: number;
+            /** Days In Period */
+            days_in_period: number;
+        };
+        /** AccountFeePeriodOut */
+        AccountFeePeriodOut: {
+            /** Period */
+            period: string;
+            /**
+             * Status
+             * @description `all_charged` | `some_failed` | `past_due` | `dry_run` (preview) | `pending`.
+             */
+            status: string;
+            /**
+             * Totals
+             * @description Per currency; waived lines are left out.
+             */
+            totals: {
+                [key: string]: string;
+            };
+            /** Due On */
+            due_on?: string | null;
+            /** Lines */
+            lines: components["schemas"]["AccountFeeHistoryLineOut"][];
+        };
         /** AccountFieldOut */
         AccountFieldOut: {
             /** Type */
@@ -3564,6 +3749,10 @@ export interface components {
             network?: string | null;
             /** Display Name */
             display_name?: string | null;
+            /** Fee Acknowledged */
+            fee_acknowledged?: boolean | null;
+            /** Fee Schedule Version */
+            fee_schedule_version?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -3808,6 +3997,14 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["AccountCreditOut"] | null;
+        };
+        /** ApiResponse[AccountFeeBillingOut] */
+        ApiResponse_AccountFeeBillingOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["AccountFeeBillingOut"] | null;
         };
         /** ApiResponse[ApiKeyOut] */
         ApiResponse_ApiKeyOut_: {
@@ -4330,6 +4527,22 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["TeamListOut"] | null;
+        };
+        /** ApiResponse[TermsAcceptanceOut] */
+        ApiResponse_TermsAcceptanceOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["TermsAcceptanceOut"] | null;
+        };
+        /** ApiResponse[TermsStatusOut] */
+        ApiResponse_TermsStatusOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["TermsStatusOut"] | null;
         };
         /** ApiResponse[TransactionListOut] */
         ApiResponse_TransactionListOut_: {
@@ -5001,6 +5214,16 @@ export interface components {
              */
             country_code?: string | null;
             asset?: components["schemas"]["DepositAccountAssetIn"] | null;
+            /**
+             * Fee Acknowledged
+             * @description The customer saw and accepted this currency's monthly account fee. Recorded as an `account_fee` consent. Required for a fee-bearing currency when the server enforces fee acknowledgement (422 `account_fee_ack_required`).
+             */
+            fee_acknowledged?: boolean | null;
+            /**
+             * Fee Schedule Version
+             * @description `fee_schedule_version` from eligibility that the customer was shown.
+             */
+            fee_schedule_version?: string | null;
             /** Crypto Currency */
             crypto_currency?: string | null;
             /** Crypto Network */
@@ -7226,7 +7449,7 @@ export interface components {
             country: string;
             /**
              * Local Amount
-             * @description Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``).
+             * @description Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). An OnRamp must be worth at least the minimum deposit (5 USD by default). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``).
              */
             local_amount?: number | string | null;
             /**
@@ -8816,12 +9039,123 @@ export interface components {
             /** Invites */
             invites: components["schemas"]["InviteOut"][];
         };
+        /** TermsAcceptanceOut */
+        TermsAcceptanceOut: {
+            /** Id */
+            id: number;
+            /** Document */
+            document: string;
+            /** Version */
+            version: string;
+            /** Accepted At */
+            accepted_at?: string | null;
+            /** User Id */
+            user_id?: number | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** TermsAcceptIn */
+        TermsAcceptIn: {
+            /**
+             * Document
+             * @description `terms`, `fee_schedule` or `account_fee`.
+             * @enum {string}
+             */
+            document: "terms" | "fee_schedule" | "account_fee";
+            /**
+             * Version
+             * @description The version the user was shown (e.g. the fee `schedule_version`).
+             */
+            version: string;
+        };
+        /** TermsDocumentStatusOut */
+        TermsDocumentStatusOut: {
+            /** Document */
+            document: string;
+            /**
+             * Latest Version
+             * @description Current version, when known. Null when not published.
+             */
+            latest_version?: string | null;
+            /**
+             * Accepted Version
+             * @description Newest version accepted for this business (or user).
+             */
+            accepted_version?: string | null;
+            /** Accepted At */
+            accepted_at?: string | null;
+            /**
+             * Accepted By Me
+             * @description Whether the signed-in user accepted `latest_version`.
+             * @default false
+             */
+            accepted_by_me: boolean;
+            /**
+             * Is Current
+             * @description `accepted_version` equals `latest_version`.
+             * @default false
+             */
+            is_current: boolean;
+        };
+        /** TermsStatusOut */
+        TermsStatusOut: {
+            /** Documents */
+            documents: components["schemas"]["TermsDocumentStatusOut"][];
+            /**
+             * Acceptances
+             * @description Most recent acceptances, newest first (at most 50).
+             */
+            acceptances: components["schemas"]["TermsAcceptanceOut"][];
+        };
         /** TimelineStep */
         TimelineStep: {
             /** Step */
             step: string;
             /** At */
             at: string;
+        };
+        /**
+         * TransactionLegOut
+         * @description One internal hop of a payment (funding send, conversion, payout …).
+         *
+         *     Legs are shown on the payment's detail; they never appear as rows of
+         *     their own in the activity list.
+         */
+        TransactionLegOut: {
+            /**
+             * Id
+             * @description Child record id, when known.
+             */
+            id?: string | null;
+            /**
+             * Kind
+             * @description `stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` …
+             */
+            kind?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Fee Amount */
+            fee_amount?: string | null;
+            /** Fee Currency */
+            fee_currency?: string | null;
+            /** Network */
+            network?: string | null;
+            /** Tx Hash */
+            tx_hash?: string | null;
+            /** Reference */
+            reference?: string | null;
+            /** Amount Out */
+            amount_out?: string | null;
+            /** Currency Out */
+            currency_out?: string | null;
+            /** Created At */
+            created_at?: string | null;
         };
         /**
          * TransactionListOut
@@ -8951,6 +9285,16 @@ export interface components {
             merchant_order_id?: number | null;
             /** Amount Pending */
             amount_pending?: boolean | null;
+            /**
+             * Send Id
+             * @description Unified send (`snd_…`) this row stands for, when it is one.
+             */
+            send_id?: string | null;
+            /**
+             * Legs
+             * @description Internal hops folded into this row (e.g. the USDT send that funded an OffRamp payout). `amount_fiat`/`currency` are what left the account; `destination_*` is what the recipient was paid.
+             */
+            legs?: components["schemas"]["TransactionLegOut"][] | null;
             /** Created At */
             created_at: string | null;
             /** Updated At */
@@ -10590,6 +10934,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_SendOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_fees_api_v1_billing_account_fees_get: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AccountFeeBillingOut_"];
                 };
             };
             /** @description Validation Error */
@@ -16685,7 +17062,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Aggregator catalog returned unchanged. */
+            /** @description Aggregator catalog with the minimum deposit applied. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16740,6 +17117,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_terms_api_v1_terms_accept_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsAcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TermsAcceptanceOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    terms_status_api_v1_terms_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TermsStatusOut_"];
+                };
             };
             /** @description Validation Error */
             422: {
