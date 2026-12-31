@@ -15957,6 +15957,11 @@
             "title": "Billing Mode",
             "description": "`off` | `dry_run` | `live`."
           },
+          "billed": {
+            "type": "boolean",
+            "title": "Billed",
+            "description": "False: fees aren't charged for this business yet (no current estimate)."
+          },
           "current": {
             "$ref": "#/components/schemas/AccountFeeCurrentOut"
           },
@@ -15988,6 +15993,7 @@
         "type": "object",
         "required": [
           "billing_mode",
+          "billed",
           "current",
           "history",
           "past_due"
@@ -16074,7 +16080,12 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "`dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived`."
+            "description": "`dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`."
+          },
+          "status_label": {
+            "type": "string",
+            "title": "Status Label",
+            "description": "Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected."
           },
           "mode": {
             "anyOf": [
@@ -16119,7 +16130,8 @@
           "amount",
           "days_billable",
           "days_in_period",
-          "status"
+          "status",
+          "status_label"
         ],
         "title": "AccountFeeHistoryLineOut"
       },
@@ -16184,7 +16196,7 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "`all_charged` | `some_failed` | `past_due` | `dry_run` (preview) | `pending`."
+            "description": "`all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`."
           },
           "totals": {
             "additionalProperties": {
@@ -16192,7 +16204,7 @@
             },
             "type": "object",
             "title": "Totals",
-            "description": "Per currency; waived lines are left out."
+            "description": "Per currency; waived and not-collected lines are left out."
           },
           "due_on": {
             "anyOf": [

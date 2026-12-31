@@ -3606,6 +3606,11 @@ export interface components {
              * @description `off` | `dry_run` | `live`.
              */
             billing_mode: string;
+            /**
+             * Billed
+             * @description False: fees aren't charged for this business yet (no current estimate).
+             */
+            billed: boolean;
             current: components["schemas"]["AccountFeeCurrentOut"];
             /** History */
             history: components["schemas"]["AccountFeePeriodOut"][];
@@ -3664,9 +3669,14 @@ export interface components {
             days_in_period: number;
             /**
              * Status
-             * @description `dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived`.
+             * @description `dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`.
              */
             status: string;
+            /**
+             * Status Label
+             * @description Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected.
+             */
+            status_label: string;
             /**
              * Mode
              * @description `dry_run` (preview, nothing taken) or `live`.
@@ -3709,12 +3719,12 @@ export interface components {
             period: string;
             /**
              * Status
-             * @description `all_charged` | `some_failed` | `past_due` | `dry_run` (preview) | `pending`.
+             * @description `all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`.
              */
             status: string;
             /**
              * Totals
-             * @description Per currency; waived lines are left out.
+             * @description Per currency; waived and not-collected lines are left out.
              */
             totals: {
                 [key: string]: string;
