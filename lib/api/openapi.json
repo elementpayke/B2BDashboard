@@ -2864,6 +2864,73 @@
         }
       }
     },
+    "/v1/billing/account-fees": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Monthly account fees",
+        "description": "This month's running estimate and past months' account fees for the authenticated business, per account and per currency. Read from the aggregator on every call; a 502 means it could not be reached (never an empty bill).",
+        "operationId": "get_account_fees_api_v1_billing_account_fees_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 24,
+              "minimum": 1,
+              "default": 6,
+              "title": "Months"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AccountFeeBillingOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/bootstrap": {
       "get": {
         "tags": [
@@ -11257,7 +11324,7 @@
           "orders"
         ],
         "summary": "Create an order quote",
-        "description": "Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. Retry upstream 5xx/timeouts by creating a fresh quote.",
+        "description": "Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. An OnRamp below the minimum deposit (5 USD by default, in any currency) returns 422 with code `below_minimum_deposit` and `min_amount`. Retry upstream 5xx/timeouts by creating a fresh quote.",
         "operationId": "quote_order_api_v1_orders_quote_post",
         "security": [
           {
@@ -14858,7 +14925,7 @@
           "supported"
         ],
         "summary": "Get supported aggregator catalog",
-        "description": "Returns the aggregator partner catalog response body unchanged. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.",
+        "description": "Returns the aggregator partner catalog response body. On-ramp `min_amount` values are raised to the minimum deposit, which is also given as `min_deposit_usd` and, per currency, `min_deposit`. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.",
         "operationId": "get_supported_catalog_api_v1_supported_catalog_get",
         "parameters": [
           {
@@ -14938,7 +15005,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Aggregator catalog returned unchanged.",
+            "description": "Aggregator catalog with the minimum deposit applied.",
             "content": {
               "application/json": {
                 "schema": {}
@@ -14999,6 +15066,126 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/terms/accept": {
+      "post": {
+        "tags": [
+          "terms"
+        ],
+        "summary": "Accept a document version",
+        "description": "Records that the signed-in person accepted `version` of `document` (`terms`, `fee_schedule`, `account_fee`) for their business (or themselves). Needs a user session; fee documents need a role that can move money.",
+        "operationId": "accept_terms_api_v1_terms_accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsAcceptIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TermsAcceptanceOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/terms/status": {
+      "get": {
+        "tags": [
+          "terms"
+        ],
+        "summary": "What was accepted",
+        "description": "Latest version of each document and what this business (or user) accepted.",
+        "operationId": "terms_status_api_v1_terms_status_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TermsStatusOut_"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -15763,6 +15950,290 @@
         "title": "AccountCreditOut",
         "description": "One inbound Stellar USDC credit observed by the account-credit watcher."
       },
+      "AccountFeeBillingOut": {
+        "properties": {
+          "billing_mode": {
+            "type": "string",
+            "title": "Billing Mode",
+            "description": "`off` | `dry_run` | `live`."
+          },
+          "billed": {
+            "type": "boolean",
+            "title": "Billed",
+            "description": "False: fees aren't charged for this business yet (no current estimate)."
+          },
+          "current": {
+            "$ref": "#/components/schemas/AccountFeeCurrentOut"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeePeriodOut"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "past_due": {
+            "type": "boolean",
+            "title": "Past Due",
+            "description": "A fee is overdue: new accounts and cards are paused until it is paid."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On",
+            "description": "Next date an unpaid fee will be taken."
+          }
+        },
+        "type": "object",
+        "required": [
+          "billing_mode",
+          "billed",
+          "current",
+          "history",
+          "past_due"
+        ],
+        "title": "AccountFeeBillingOut"
+      },
+      "AccountFeeCurrentOut": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period",
+            "description": "`YYYY-MM`."
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeeLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Totals",
+            "description": "Running estimate per currency."
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines",
+          "totals"
+        ],
+        "title": "AccountFeeCurrentOut"
+      },
+      "AccountFeeHistoryLineOut": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id",
+            "description": "The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account."
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "monthly_fee": {
+            "type": "string",
+            "title": "Monthly Fee",
+            "description": "Full monthly fee for this account, in its currency."
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "description": "Fee for the days the account was open this month."
+          },
+          "days_billable": {
+            "type": "integer",
+            "title": "Days Billable"
+          },
+          "days_in_period": {
+            "type": "integer",
+            "title": "Days In Period"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`."
+          },
+          "status_label": {
+            "type": "string",
+            "title": "Status Label",
+            "description": "Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "`dry_run` (preview, nothing taken) or `live`."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "charged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_name",
+          "currency",
+          "monthly_fee",
+          "amount",
+          "days_billable",
+          "days_in_period",
+          "status",
+          "status_label"
+        ],
+        "title": "AccountFeeHistoryLineOut"
+      },
+      "AccountFeeLineOut": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id",
+            "description": "The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account."
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "monthly_fee": {
+            "type": "string",
+            "title": "Monthly Fee",
+            "description": "Full monthly fee for this account, in its currency."
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "description": "Fee for the days the account was open this month."
+          },
+          "days_billable": {
+            "type": "integer",
+            "title": "Days Billable"
+          },
+          "days_in_period": {
+            "type": "integer",
+            "title": "Days In Period"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_name",
+          "currency",
+          "monthly_fee",
+          "amount",
+          "days_billable",
+          "days_in_period"
+        ],
+        "title": "AccountFeeLineOut"
+      },
+      "AccountFeePeriodOut": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`."
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Totals",
+            "description": "Per currency; waived and not-collected lines are left out."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeeHistoryLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "status",
+          "totals",
+          "lines"
+        ],
+        "title": "AccountFeePeriodOut"
+      },
       "AccountFieldOut": {
         "properties": {
           "type": {
@@ -15830,6 +16301,29 @@
               }
             ],
             "title": "Display Name"
+          },
+          "fee_acknowledged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Acknowledged"
+          },
+          "fee_schedule_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Schedule Version"
           }
         },
         "additionalProperties": true,
@@ -16576,6 +17070,34 @@
           "message"
         ],
         "title": "ApiResponse[AccountCreditOut]"
+      },
+      "ApiResponse_AccountFeeBillingOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountFeeBillingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[AccountFeeBillingOut]"
       },
       "ApiResponse_ApiKeyOut_": {
         "properties": {
@@ -18395,6 +18917,62 @@
         ],
         "title": "ApiResponse[TeamListOut]"
       },
+      "ApiResponse_TermsAcceptanceOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermsAcceptanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[TermsAcceptanceOut]"
+      },
+      "ApiResponse_TermsStatusOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermsStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[TermsStatusOut]"
+      },
       "ApiResponse_TransactionListOut_": {
         "properties": {
           "status": {
@@ -20102,6 +20680,31 @@
                 "type": "null"
               }
             ]
+          },
+          "fee_acknowledged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Acknowledged",
+            "description": "The customer saw and accepted this currency's monthly account fee. Recorded as an `account_fee` consent. Required for a fee-bearing currency when the server enforces fee acknowledgement (422 `account_fee_ack_required`)."
+          },
+          "fee_schedule_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Schedule Version",
+            "description": "`fee_schedule_version` from eligibility that the customer was shown."
           },
           "crypto_currency": {
             "anyOf": [
@@ -25466,7 +26069,7 @@
               }
             ],
             "title": "Local Amount",
-            "description": "Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``)."
+            "description": "Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). An OnRamp must be worth at least the minimum deposit (5 USD by default). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``)."
           },
           "wallet_address": {
             "anyOf": [
@@ -30079,6 +30682,177 @@
         ],
         "title": "TeamListOut"
       },
+      "TermsAcceptanceOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "document",
+          "version"
+        ],
+        "title": "TermsAcceptanceOut"
+      },
+      "TermsAcceptIn": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "fee_schedule",
+              "account_fee"
+            ],
+            "title": "Document",
+            "description": "`terms`, `fee_schedule` or `account_fee`."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "description": "The version the user was shown (e.g. the fee `schedule_version`)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "version"
+        ],
+        "title": "TermsAcceptIn"
+      },
+      "TermsDocumentStatusOut": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version",
+            "description": "Current version, when known. Null when not published."
+          },
+          "accepted_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Version",
+            "description": "Newest version accepted for this business (or user)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_by_me": {
+            "type": "boolean",
+            "title": "Accepted By Me",
+            "description": "Whether the signed-in user accepted `latest_version`.",
+            "default": false
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current",
+            "description": "`accepted_version` equals `latest_version`.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "document"
+        ],
+        "title": "TermsDocumentStatusOut"
+      },
+      "TermsStatusOut": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/TermsDocumentStatusOut"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "acceptances": {
+            "items": {
+              "$ref": "#/components/schemas/TermsAcceptanceOut"
+            },
+            "type": "array",
+            "title": "Acceptances",
+            "description": "Most recent acceptances, newest first (at most 50)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "acceptances"
+        ],
+        "title": "TermsStatusOut"
+      },
       "TimelineStep": {
         "properties": {
           "step": {
@@ -30096,6 +30870,158 @@
           "at"
         ],
         "title": "TimelineStep"
+      },
+      "TransactionLegOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "Child record id, when known."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "`stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` …"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Currency"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
+          },
+          "tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tx Hash"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "amount_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Out"
+          },
+          "currency_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Out"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "title": "TransactionLegOut",
+        "description": "One internal hop of a payment (funding send, conversion, payout …).\n\nLegs are shown on the payment's detail; they never appear as rows of\ntheir own in the activity list."
       },
       "TransactionListOut": {
         "properties": {
@@ -30430,6 +31356,33 @@
               }
             ],
             "title": "Amount Pending"
+          },
+          "send_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Id",
+            "description": "Unified send (`snd_…`) this row stands for, when it is one."
+          },
+          "legs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TransactionLegOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legs",
+            "description": "Internal hops folded into this row (e.g. the USDT send that funded an OffRamp payout). `amount_fiat`/`currency` are what left the account; `destination_*` is what the recipient was paid."
           },
           "created_at": {
             "anyOf": [

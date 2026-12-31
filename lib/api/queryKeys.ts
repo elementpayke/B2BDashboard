@@ -5,6 +5,7 @@
 // ["bootstrap"] meant the dashboard-bootstrap query (balances) never refreshed
 // after a fund conversion settled.
 export const QK = {
+  accountFees: "account-fees",
   apiKey: "api-key",
   apiKeys: "api-keys",
   authMe: "auth-me",

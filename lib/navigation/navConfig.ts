@@ -13,6 +13,7 @@ export type DashboardScreen =
   | "cards"
   | "verification"
   | "team"
+  | "billing"
   | "developer";
 
 export type NavigationItem = {
@@ -43,6 +44,7 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
   { key: "reports", label: "Reports", icon: "↗", group: "Insights" },
   { key: "verification", label: "Verification", icon: "✓", group: "Workspace" },
   { key: "team", label: "Team", icon: "◉", group: "Workspace" },
+  { key: "billing", label: "Account fees", icon: "¤", group: "Workspace" },
   { key: "developer", label: "Developers", icon: "⌘", group: "Workspace" },
 ];
 

@@ -165,6 +165,13 @@ import {
   visibleStablecoinAccounts,
 } from "@/lib/services/entities";
 import {
+  ACCOUNT_FEE_ACK_REQUIRED,
+  accountFeeErrorCode,
+  feeConsentFields,
+  type AccountFeeConsent,
+  type AccountFeeErrorCode,
+} from "@/lib/services/accountFees";
+import {
   remittanceMethodForCurrency,
   remittanceMethodLabel,
 } from "@/lib/services/paymentRequests";
@@ -378,6 +385,7 @@ import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
 const PaymentLinksScreen = dynamic(() => import("@/features/payment-links/PaymentLinksScreen"), { ssr: false });
 const RecipientsScreen = dynamic(() => import("@/features/recipients/RecipientsScreen"), { ssr: false });
+const AccountFeesScreen = dynamic(() => import("@/features/billing/AccountFeesScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -591,6 +599,7 @@ export default function DashboardApp(props: Props = {}) {
     addAccountMenu: false, createAccountKind: "bank", createAccountName: "",
     createAccountCurrency: "", createAccountStablecoin: "", createAccountNetwork: "",
     createAccountSaving: false, createAccountError: "", createAccountNotice: "",
+    createAccountErrorCode: null as AccountFeeErrorCode | null,
     inviteOpen: false, inviteEmail: "", inviteRole: "operator" as MembershipRole,
     inviteBusy: false, inviteError: "", teamActionError: "",
     teamConfirm: null as null | { kind: "revoke" | "remove"; id: number; label: string },
@@ -1104,7 +1113,9 @@ export default function DashboardApp(props: Props = {}) {
     queryKey: [QK.depositAccountsEligibility],
     queryFn: depositAccountsApi.eligibility,
     retry: false,
-    enabled: bootstrapFailed,
+    // Bootstrap's eligibility block has no `fee_schedule_version`, so the
+    // Create account modal reads it from here to send back with the fee consent.
+    enabled: bootstrapFailed || state.modal === "createAccount",
   });
   const depositEligible = bootstrapReady
     ? Boolean(bootstrapQuery.data?.eligibility.eligible)
@@ -2810,6 +2821,7 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const goVerification = () => setState({ screen: "verification", sidebarOpen: false, moreOpen: false });
+  const goAccountFees = () => setState({ modal: null, screen: "billing", sidebarOpen: false, moreOpen: false });
   const openModalKyb = () => {
     if (meQuery.isLoading || meQuery.isPending) return;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
@@ -3840,6 +3852,7 @@ export default function DashboardApp(props: Props = {}) {
         createAccountNetwork:
           preferredOk ||
           (availableForPreferred.length === 1 ? availableForPreferred[0] : ""),
+        createAccountErrorCode: null,
         createAccountError: anyOpen
           ? ""
           : "You already have a stablecoin account on every available asset and network.",
@@ -3857,6 +3870,7 @@ export default function DashboardApp(props: Props = {}) {
       createAccountCurrency: availableFiat.length === 1 ? availableFiat[0] : "",
       createAccountStablecoin: "",
       createAccountNetwork: "",
+      createAccountErrorCode: null,
       createAccountError:
         availableFiat.length === 0
           ? "You already have the maximum number of accounts in every supported currency."
@@ -4434,18 +4448,26 @@ export default function DashboardApp(props: Props = {}) {
       setState({ apiKeyCreating: false, apiKeyError: err instanceof ApiRequestError ? err.message : "Couldn't create the key." });
     }
   };
-  const submitCreateAccount = async () => {
+  // A fee error code, and a fresh eligibility read when the server wants a
+  // consent we had no figure (or a stale one) for.
+  const onCreateAccountFeeError = (err: unknown) => {
+    const code = accountFeeErrorCode(err);
+    if (code === ACCOUNT_FEE_ACK_REQUIRED) void depositEligibilityQuery.refetch();
+    return code;
+  };
+  const submitCreateAccount = async (feeConsent: AccountFeeConsent | null = null) => {
     if (!depositEligible) {
       return setState({
+        createAccountErrorCode: null,
         createAccountError: "Complete business verification before issuing currency accounts.",
       });
     }
     if (!state.createAccountName.trim()) {
-      return setState({ createAccountError: "Give the account a name." });
+      return setState({ createAccountErrorCode: null, createAccountError: "Give the account a name." });
     }
     if (state.createAccountKind === "stablecoin") {
       if (!state.createAccountStablecoin || !state.createAccountNetwork) {
-        return setState({ createAccountError: "Choose a stablecoin and a network." });
+        return setState({ createAccountErrorCode: null, createAccountError: "Choose a stablecoin and a network." });
       }
       const currency = state.createAccountStablecoin.trim().toUpperCase();
       const occupied = occupiedStablecoinNetworkCodes(
@@ -4460,29 +4482,32 @@ export default function DashboardApp(props: Props = {}) {
             `You already have a ${currency} account on this network.`,
         });
       }
-      setState({ createAccountSaving: true, createAccountError: "" });
+      setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
       try {
         const payload = buildStablecoinOpenPayload({
           currency: state.createAccountStablecoin,
           network: state.createAccountNetwork,
           displayName: state.createAccountName.trim(),
         });
+        Object.assign(payload, feeConsentFields(feeConsent));
         const entityId = await resolvePrimaryEntityId();
         await entitiesApi.openAccount(entityId, payload);
         queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
         queryClient.invalidateQueries({ queryKey: [QK.stablecoinAccounts] });
         queryClient.invalidateQueries({ queryKey: [QK.sendableStablecoinAccounts] });
+        queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
         setState({ createAccountSaving: false, modal: null });
       } catch (err) {
         setState({
           createAccountSaving: false,
           createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
+          createAccountErrorCode: onCreateAccountFeeError(err),
         });
       }
       return;
     }
     if (!state.createAccountCurrency) {
-      return setState({ createAccountError: "Choose a currency." });
+      return setState({ createAccountErrorCode: null, createAccountError: "Choose a currency." });
     }
     const createCurrency = state.createAccountCurrency.trim().toUpperCase();
     const openFiat = listedDepositAccounts(
@@ -4493,6 +4518,7 @@ export default function DashboardApp(props: Props = {}) {
     const heldInCurrency = fiatAccountCounts(openFiat)[createCurrency] ?? 0;
     if (heldInCurrency >= maxFiatAccountsPerCurrency) {
       return setState({
+        createAccountErrorCode: null,
         createAccountError:
           maxFiatAccountsPerCurrency > 1
             ? `You already have the maximum of ${maxFiatAccountsPerCurrency} ${createCurrency} accounts.`
@@ -4507,10 +4533,11 @@ export default function DashboardApp(props: Props = {}) {
       )
     ) {
       return setState({
+        createAccountErrorCode: null,
         createAccountError: `You already have a ${createCurrency} account called "${state.createAccountName.trim()}". Choose a different name.`,
       });
     }
-    setState({ createAccountSaving: true, createAccountError: "" });
+    setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
     try {
       const created = await depositAccountsApi.create(
         {
@@ -4518,6 +4545,7 @@ export default function DashboardApp(props: Props = {}) {
           accountName: state.createAccountName.trim(),
           // Already held: ask for another account rather than the existing one.
           additional: heldInCurrency > 0,
+          feeConsent,
         },
         supportedFiatCurrencies,
       );
@@ -4546,6 +4574,7 @@ export default function DashboardApp(props: Props = {}) {
       }
       queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
       queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
+      queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
       setState({
         createAccountSaving: false,
         modal: null,
@@ -4555,6 +4584,7 @@ export default function DashboardApp(props: Props = {}) {
       setState({
         createAccountSaving: false,
         createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
+        createAccountErrorCode: onCreateAccountFeeError(err),
       });
     }
   };
@@ -4752,6 +4782,7 @@ export default function DashboardApp(props: Props = {}) {
       reports: ["Reports", "Download period statements for reconcile and books"],
       verification: ["Verification", "Submit once — then track compliance feedback"],
       team: ["Team", "Invite teammates and manage their access"],
+      billing: ["Account fees", "Monthly fees for your currency accounts"],
       developer: ["Developers", "API keys and webhooks"],
       payouts: ["Payouts", "Pay many people at once, each in their own currency"],
       paymentLinks: ["Payment links", "Share a link and get paid into your account"],
@@ -5196,6 +5227,7 @@ export default function DashboardApp(props: Props = {}) {
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
+  const isBilling = s.screen === "billing";
   const isDeveloper = s.screen === "developer";
   const balanceViewTabs = ["all","fiat","stablecoin"].map(v => ({ key: v, label: v === "all" ? "All" : v === "fiat" ? "Fiat" : "Stablecoin", select: setBalanceView(v), bg: s.balanceView === v ? "#fff" : "transparent", color: s.balanceView === v ? "var(--indigo)" : "#fff" }));
   const fiatLedgerItems = depositAccountsList.map((a) => ({
@@ -7459,6 +7491,12 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 ) : null}
 
+{(isBilling) ? (
+<div data-screen-label="Account fees">
+<AccountFeesScreen />
+</div>
+) : null}
+
 {(isRecipients) ? (
 <div data-screen-label="Recipients">
 <RecipientsScreen
@@ -8910,7 +8948,20 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   maxAccountsPerCurrency={maxFiatAccountsPerCurrency}
   accountNamesByCurrency={fiatAccountNamesByCurrency(depositAccountsList)}
   supportedCurrencies={supportedFiatCurrencies}
-  supportedAccounts={supportedAccountDescriptors}
+  supportedAccounts={depositEligibilityQuery.data?.supported_accounts ?? supportedAccountDescriptors}
+  feeScheduleVersion={depositEligibilityQuery.data?.fee_schedule_version ?? null}
+  feeInfoStatus={
+    depositEligibilityQuery.isFetching
+      ? "loading"
+      : depositEligibilityQuery.isSuccess
+        ? "ready"
+        : depositEligibilityQuery.isError
+          ? "error"
+          : "loading"
+  }
+  onRefreshFeeInfo={() => void depositEligibilityQuery.refetch()}
+  createAccountErrorCode={s.createAccountErrorCode}
+  onViewAccountFees={goAccountFees}
   closeModal={closeModal}
   submitCreateAccount={submitCreateAccount}
 />
