@@ -725,7 +725,7 @@ export interface paths {
         };
         /**
          * Monthly account fees
-         * @description This month's running estimate and past months' account fees for the authenticated business, per account and per currency. Read from the aggregator on every call; a 502 means it could not be reached (never an empty bill).
+         * @description This month's estimated account fees for the authenticated business, per account and per currency. The fee is charged directly to each account by our banking partner at its published price; ElementPay does not collect it. Read from the aggregator on every call; a 502 means it could not be reached (never an empty estimate).
          */
         get: operations["get_account_fees_api_v1_billing_account_fees_get"];
         put?: never;
@@ -3602,28 +3602,12 @@ export interface components {
         /** AccountFeeBillingOut */
         AccountFeeBillingOut: {
             /**
-             * Billing Mode
-             * @description `off` | `dry_run` | `live`.
+             * Charged By
+             * @description Who charges the fee: always `banking_partner`. Our banking partner charges it directly to each account; ElementPay does not collect it.
+             * @constant
              */
-            billing_mode: string;
-            /**
-             * Billed
-             * @description False: fees aren't charged for this business yet (no current estimate).
-             */
-            billed: boolean;
+            charged_by: "banking_partner";
             current: components["schemas"]["AccountFeeCurrentOut"];
-            /** History */
-            history: components["schemas"]["AccountFeePeriodOut"][];
-            /**
-             * Past Due
-             * @description A fee is overdue: new accounts and cards are paused until it is paid.
-             */
-            past_due: boolean;
-            /**
-             * Due On
-             * @description Next date an unpaid fee will be taken.
-             */
-            due_on?: string | null;
         };
         /** AccountFeeCurrentOut */
         AccountFeeCurrentOut: {
@@ -3636,56 +3620,11 @@ export interface components {
             lines: components["schemas"]["AccountFeeLineOut"][];
             /**
              * Totals
-             * @description Running estimate per currency.
+             * @description Estimate per currency.
              */
             totals: {
                 [key: string]: string;
             };
-        };
-        /** AccountFeeHistoryLineOut */
-        AccountFeeHistoryLineOut: {
-            /**
-             * Account Id
-             * @description The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account.
-             */
-            account_id?: string | null;
-            /** Account Name */
-            account_name: string;
-            /** Currency */
-            currency: string;
-            /**
-             * Monthly Fee
-             * @description Full monthly fee for this account, in its currency.
-             */
-            monthly_fee: string;
-            /**
-             * Amount
-             * @description Fee for the days the account was open this month.
-             */
-            amount: string;
-            /** Days Billable */
-            days_billable: number;
-            /** Days In Period */
-            days_in_period: number;
-            /**
-             * Status
-             * @description `dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`.
-             */
-            status: string;
-            /**
-             * Status Label
-             * @description Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected.
-             */
-            status_label: string;
-            /**
-             * Mode
-             * @description `dry_run` (preview, nothing taken) or `live`.
-             */
-            mode?: string | null;
-            /** Due On */
-            due_on?: string | null;
-            /** Charged At */
-            charged_at?: string | null;
         };
         /** AccountFeeLineOut */
         AccountFeeLineOut: {
@@ -3700,39 +3639,24 @@ export interface components {
             currency: string;
             /**
              * Monthly Fee
-             * @description Full monthly fee for this account, in its currency.
+             * @description The banking partner's monthly fee for this account, in its currency.
              */
             monthly_fee: string;
             /**
              * Amount
-             * @description Fee for the days the account was open this month.
+             * @description This month's estimated fee for this account.
              */
             amount: string;
-            /** Days Billable */
-            days_billable: number;
-            /** Days In Period */
-            days_in_period: number;
-        };
-        /** AccountFeePeriodOut */
-        AccountFeePeriodOut: {
-            /** Period */
-            period: string;
             /**
-             * Status
-             * @description `all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`.
+             * Days Billable
+             * @description Days counted this month, when the estimate is prorated. Usually null.
              */
-            status: string;
+            days_billable?: number | null;
             /**
-             * Totals
-             * @description Per currency; waived and not-collected lines are left out.
+             * Days In Period
+             * @description Days in the month, when the estimate is prorated. Usually null.
              */
-            totals: {
-                [key: string]: string;
-            };
-            /** Due On */
-            due_on?: string | null;
-            /** Lines */
-            lines: components["schemas"]["AccountFeeHistoryLineOut"][];
+            days_in_period?: number | null;
         };
         /** AccountFieldOut */
         AccountFieldOut: {
@@ -5226,7 +5150,7 @@ export interface components {
             asset?: components["schemas"]["DepositAccountAssetIn"] | null;
             /**
              * Fee Acknowledged
-             * @description The customer saw and accepted this currency's monthly account fee. Recorded as an `account_fee` consent. Required for a fee-bearing currency when the server enforces fee acknowledgement (422 `account_fee_ack_required`).
+             * @description Optional. The customer saw and accepted this currency's monthly account fee (charged to the account by our banking partner). Recorded as an `account_fee` consent when sent by a signed-in person who can move money; never required to open an account.
              */
             fee_acknowledged?: boolean | null;
             /**
@@ -10959,9 +10883,7 @@ export interface operations {
     };
     get_account_fees_api_v1_billing_account_fees_get: {
         parameters: {
-            query?: {
-                months?: number;
-            };
+            query?: never;
             header?: {
                 "X-API-Key"?: string | null;
             };
