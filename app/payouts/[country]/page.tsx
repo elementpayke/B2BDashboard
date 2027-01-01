@@ -7,6 +7,7 @@ import { BulletCard, LinkGrid, PageIntro, Section } from "@/features/marketing/P
 import { USE_CASES } from "@/features/marketing/content/useCases";
 import { loadPayoutCountries, loadPayoutCountriesOrEmpty } from "@/features/marketing/coverage";
 import { breadcrumbJsonLd, serviceJsonLd } from "@/features/marketing/jsonLd";
+import { languageAlternates } from "@/features/marketing/languageAlternates";
 import {
   payoutDescription,
   payoutFaq,
@@ -43,7 +44,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description,
-    alternates: { canonical: path },
+    alternates: { canonical: path, languages: languageAlternates(path) },
     openGraph: { title: `${title} · Mboka`, description, url: path, type: "website" },
   };
 }

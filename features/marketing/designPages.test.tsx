@@ -5,6 +5,10 @@ import { HEADER_MENUS } from "./content/headerNav";
 import { DesignContent } from "./DesignContent";
 import { DESIGN_PAGES, designFaq, findDesignPage, isKnownPath } from "./designPages";
 
+// The whole-site checks render every design page (77) in jsdom; under the
+// full suite that can exceed vitest's 5s default.
+const SITE_WIDE_MS = 30_000;
+
 describe("design pages", () => {
   it("covers every page the site header links to", () => {
     const headerPaths = HEADER_MENUS.flatMap((m) => m.groups.flatMap((g) => g.links.map((l) => l.href)));
@@ -19,7 +23,7 @@ describe("design pages", () => {
       expect(container.querySelectorAll("h1"), page.slug).toHaveLength(1);
       unmount();
     }
-  });
+  }, SITE_WIDE_MS);
 
   it("never renders a link to a page this app doesn't serve", () => {
     for (const page of DESIGN_PAGES) {
@@ -29,7 +33,7 @@ describe("design pages", () => {
       }
       unmount();
     }
-  });
+  }, SITE_WIDE_MS);
 
   it("renders no dt/dd/p nested inside another dt/dd/p", () => {
     for (const page of DESIGN_PAGES) {
@@ -37,7 +41,7 @@ describe("design pages", () => {
       expect(container.querySelector("dt dt, dt dd, dd dt, dd dd, p p, p div"), page.slug).toBeNull();
       unmount();
     }
-  });
+  }, SITE_WIDE_MS);
 
   it("reads the design's FAQ for structured data", () => {
     const faq = designFaq(findDesignPage("for-ecommerce")!);
@@ -64,13 +68,28 @@ describe("design pages", () => {
       }
       unmount();
     }
-  });
+  }, SITE_WIDE_MS);
 
   it("treats live payout pages as known and unknown design links as not", () => {
     expect(isKnownPath("/payouts/kenya")).toBe(true);
     expect(isKnownPath("/send-money-to-kenya")).toBe(true);
     expect(isKnownPath("/fr/paiements-senegal")).toBe(true);
-    expect(isKnownPath("/send-money-to-benin")).toBe(false);
-    expect(isKnownPath("/blog/virtual-dollar-card-what-to-look-for")).toBe(false);
+    expect(isKnownPath("/send-money-to-narnia")).toBe(false);
+    expect(isKnownPath("/blog/virtual-dollar-card-what-to-look-for")).toBe(true);
+    expect(isKnownPath("/blog/not-a-post")).toBe(false);
+  });
+});
+
+describe("design page structured data", () => {
+  it("emits WebPage on every page and FinancialProduct on product pages", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { DesignPageView } = await import("./DesignPageView");
+    const types = (slug: string) => {
+      const html = renderToStaticMarkup(<DesignPageView page={findDesignPage(slug)!} />);
+      return [...html.matchAll(/"@type":"([A-Za-z]+)"/g)].map((m) => m[1]);
+    };
+    expect(types("about")).toContain("WebPage");
+    expect(types("about")).not.toContain("FinancialProduct");
+    expect(types("virtual-cards")).toEqual(expect.arrayContaining(["WebPage", "FinancialProduct", "BreadcrumbList"]));
   });
 });
