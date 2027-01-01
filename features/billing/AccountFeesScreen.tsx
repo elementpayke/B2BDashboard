@@ -129,7 +129,8 @@ function LineRow({ line }: { line: AccountFeeLine }) {
         <p className="text-caption text-muted-foreground">Monthly maintenance fee</p>
       </div>
       <div className="flex items-center gap-3 desktop:justify-end">
-        <Amount value={line.amount} currency={line.currency} size="sm" />
+        {/* The row is labelled as the monthly fee, so it shows that figure, never a prorated `amount`. */}
+        <Amount value={line.monthlyFee} currency={line.currency} size="sm" />
       </div>
     </li>
   );

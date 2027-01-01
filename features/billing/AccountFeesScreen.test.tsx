@@ -45,6 +45,17 @@ describe("AccountFeesScreen", () => {
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 
+  it("shows each account's monthly fee, not a prorated amount", async () => {
+    api.get.mockResolvedValue({
+      ...BILLING,
+      current: { ...BILLING.current, lines: [{ ...BILLING.current.lines[0], monthlyFee: "2.00", amount: "1.16" }] },
+    });
+    renderScreen();
+    const current = (await screen.findByText("This month")).closest("section")!;
+    expect(within(current).getByRole("listitem")).toHaveTextContent("2.00EUR");
+    expect(within(current).getByRole("listitem")).not.toHaveTextContent("1.16");
+  });
+
   it("says the banking partner charges the fee, never that we take it or when", async () => {
     api.get.mockResolvedValue(BILLING);
     renderScreen();
