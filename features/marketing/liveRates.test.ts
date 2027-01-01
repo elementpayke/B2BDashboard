@@ -30,6 +30,9 @@ describe("live exchange rates", () => {
     });
     expect(parseLiveRates(null, "x")).toBeNull();
     expect(
+      parseLiveRates({ data: { base: "EUR", rates: { KES: 140 } } }, "x"),
+    ).toBeNull();
+    expect(
       parseLiveRates({ data: { base: "USD", rates: {} } }, "x"),
     ).toBeNull();
   });

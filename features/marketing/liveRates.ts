@@ -38,6 +38,8 @@ export function parseLiveRates(json: unknown, asOf: string): LiveRates | null {
   if (
     !data ||
     typeof data.base !== "string" ||
+    // The page labels every row "1 USD ≈ …": any other base fails closed.
+    data.base.toUpperCase() !== "USD" ||
     !data.rates ||
     typeof data.rates !== "object"
   )
