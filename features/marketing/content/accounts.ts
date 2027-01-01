@@ -178,7 +178,7 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
       {
         question: "What does a KES account cost?",
         answer:
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },
@@ -215,7 +215,7 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
       {
         question: "What does a NGN account cost?",
         answer:
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },
@@ -252,7 +252,7 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
       {
         question: "What does a GHS account cost?",
         answer:
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },
@@ -289,7 +289,7 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
       {
         question: "What does a AED account cost?",
         answer:
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },
@@ -326,7 +326,7 @@ export const ACCOUNT_CURRENCIES: AccountCurrency[] = [
       {
         question: "What does a MXN account cost?",
         answer:
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner, receiving a local transfer is free, and a 0.50% FX margin applies when you convert. Every fee is shown on the quote before you confirm.",
       },
     ],
   },
