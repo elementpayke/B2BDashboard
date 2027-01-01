@@ -12,7 +12,7 @@ export function Pricing() {
 <tr><th className={styles.pricing_265} scope="col">Item</th><th className={styles.pricing_265} scope="col">Fee</th></tr></thead>
 <tbody>
 <tr><th className={styles.pricing_266} scope="row">Account opening</th><td className={styles.pricing_267}>Free</td></tr>
-<tr><th className={styles.pricing_266} scope="row">Monthly fee</th><td className={styles.pricing_267}>From $3–5, depending on usage</td></tr>
+<tr><th className={styles.pricing_266} scope="row">Monthly fee</th><td className={styles.pricing_267}>Per currency account, e.g. $2 a month for USD, charged by our banking partner</td></tr>
 <tr><th className={styles.pricing_266} scope="row">Local collections</th><td className={styles.pricing_267}>Free by local transfer and mobile money</td></tr>
 <tr><th className={styles.pricing_266} scope="row">Payouts</th><td className={styles.pricing_267}>From 0.20% per payout</td></tr>
 <tr><th className={styles.pricing_266} scope="row">Card issuing</th><td className={styles.pricing_267}>Free for virtual cards</td></tr>
