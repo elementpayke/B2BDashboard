@@ -12,7 +12,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     // Claude Code worktrees live under .claude/ — never collect their tests.
-    exclude: ["**/node_modules/**", "**/.next/**", ".claude/**", "storybook-static/**"],
+    exclude: ["**/node_modules/**", "e2e/**", "e2e-live/**", "**/.next/**", ".claude/**", "storybook-static/**"],
   },
   resolve: {
     alias: {

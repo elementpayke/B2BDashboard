@@ -1,0 +1,86 @@
+# After every Vercel deployment. On production a failure rolls back at once, then tells the owner.
+name: Live check
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check-${{ github.event.deployment.environment }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: vars.LIVE_CHECK == 'on' && github.event.deployment_status.state == 'success' && (startsWith(github.event.deployment.environment, 'Production') || vars.CHECK_PREVIEWS == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PRODUCTION: ${{ startsWith(github.event.deployment.environment, 'Production') }}
+      LIVE_URL: ${{ startsWith(github.event.deployment.environment, 'Production') && vars.PRODUCTION_URL || github.event.deployment_status.environment_url }}
+      SHA: ${{ github.event.deployment.sha }}
+      VERCEL_VERSION: ${{ vars.VERCEL_CLI_VERSION }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
+      - id: live
+        continue-on-error: true
+        env:
+          VERCEL_BYPASS: ${{ secrets.VERCEL_BYPASS }}
+        run: |
+          set -o pipefail
+          npx playwright test -c playwright.live.config.ts 2>&1 | tee live.txt
+      - if: steps.live.outcome == 'success' && env.PRODUCTION == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FORGE_BOT_TOKEN_KE }}
+          URL: ${{ github.event.deployment_status.environment_url }}
+        run: |
+          gh variable set LAST_GOOD_DEPLOYMENT --repo "$GITHUB_REPOSITORY" --body "$URL"
+          gh variable set LAST_GOOD_SHA --repo "$GITHUB_REPOSITORY" --body "$SHA"
+      - id: back
+        if: steps.live.outcome == 'failure' && env.PRODUCTION == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          GOOD: ${{ vars.LAST_GOOD_DEPLOYMENT }}
+        # The Hobby plan can only return to the deployment right before this one.
+        run: |
+          if [[ "$GOOD" =~ ^https://[a-z0-9.-]+\.vercel\.app$ ]] && npx --yes "vercel@$VERCEL_VERSION" rollback "$GOOD" --yes --timeout 3m --token "$VERCEL_TOKEN" > back.txt 2>&1 && npx playwright test -c playwright.live.config.ts >> live.txt 2>&1; then
+            echo "did=Rolled back. Working again." >> "$GITHUB_OUTPUT"
+          else echo "did=STILL BROKEN after a rollback attempt. Someone must look now." >> "$GITHUB_OUTPUT"; fi
+      - if: steps.live.outcome == 'failure' && env.PRODUCTION == 'true' && always()
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {repository: elementpayHQ/elementforge, ssh-key: "${{ secrets.FORGE_DEPLOY_KEY }}", persist-credentials: false, path: forge}
+      - if: steps.live.outcome == 'failure' && env.PRODUCTION == 'true' && always()
+        env:
+          DID: ${{ steps.back.outputs.did || 'The rollback step did not run. Someone must look now.' }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_PHONE_TO: ${{ secrets.ALERT_PHONE_TO }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          WASILIANA_API_KEY: ${{ secrets.WASILIANA_API_KEY }}
+          WASILIANA_SENDER_ID: ${{ secrets.WASILIANA_SENDER_ID }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_ACCESS_TOKEN: ${{ secrets.WHATSAPP_ACCESS_TOKEN }}
+          WHATSAPP_ALERT_TEMPLATE: ${{ secrets.WHATSAPP_ALERT_TEMPLATE }}
+          EP_ALERT_STATE: /tmp/ep-alert
+        run: |
+          { echo "Commit $SHA"; echo "$DID"; echo "After a rollback, Vercel stops putting new pushes live. Promote the fixed deployment to turn that on again."; echo; tail -n 80 live.txt; } |
+            python3 forge/notify/ep_alert.py --key "dashboard-$SHA" --title "The dashboard failed its live check" --short "$DID" --body-file -
+      - name: Ask elementforge for one draft fix
+        if: steps.live.outcome == 'failure' && env.PRODUCTION == 'true' && always()
+        env:
+          GH_TOKEN: ${{ secrets.FORGE_BOT_TOKEN }}
+          GOOD: ${{ vars.LAST_GOOD_SHA }}
+        run: |
+          jq -n --arg b "$SHA" --arg g "$GOOD" --rawfile r live.txt '{event_type:"recover",client_payload:{service:"b2bdashboard",bad:$b,good:$g,environment:"production",report:($r|.[-20000:])}}' |
+            gh api --method POST repos/elementpayHQ/elementforge/dispatches --input -
+      - if: steps.live.outcome == 'failure' && always()
+        run: exit 1

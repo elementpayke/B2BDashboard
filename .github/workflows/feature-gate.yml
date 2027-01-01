@@ -1,0 +1,29 @@
+# Needs FORGE_DEPLOY_KEY, a read-only deploy key of elementforge. Until it exists this job only warns.
+name: Feature gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  feature-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: ready
+        env:
+          KEY: ${{ secrets.FORGE_DEPLOY_KEY }}
+        run: if [ -n "$KEY" ]; then echo yes=1 >> "$GITHUB_OUTPUT"; else echo "::warning::FORGE_DEPLOY_KEY is not set, feature-gate did not run"; fi
+      - if: steps.ready.outputs.yes
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {path: "${{ github.event.repository.name }}", fetch-depth: 0, persist-credentials: false}
+      - if: steps.ready.outputs.yes
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {repository: elementpayHQ/elementforge, ssh-key: "${{ secrets.FORGE_DEPLOY_KEY }}", persist-credentials: false, path: forge}
+      - if: steps.ready.outputs.yes
+        env:
+          REPO: ${{ github.event.repository.name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 forge/scripts/feature_gate.py "$REPO" "$BASE"

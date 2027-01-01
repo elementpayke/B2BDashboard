@@ -52,3 +52,7 @@ debug-storybook.log
 .claude/worktrees/
 .claude/settings.local.json
 CLAUDE.local.md
+
+# Playwright
+/test-results/
+/playwright-report/
