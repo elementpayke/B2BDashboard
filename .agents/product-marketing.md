@@ -33,7 +33,7 @@ with evidence. Do not turn them into published claims with numbers until confirm
 - **Speed:** verification (KYB) is usually reviewed in 2 to 3 business days; account
   details are ready within minutes of approval (founder-confirmed 2026-12-14). Never
   write "open in minutes" without "once verified".
-- **Pricing:** opening is free; monthly fee $3 to $5 depending on usage; payouts 0.20%
+- **Pricing:** opening is free; monthly fee set per currency (e.g. $2 a month for USD) and charged by our banking partner; payouts 0.20%
   (min $0.50) plus 0.50% FX margin when currencies change. Source: site pricing/help copy.
 
 ## Target Audience

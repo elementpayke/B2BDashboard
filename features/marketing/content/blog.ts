@@ -58,7 +58,7 @@ export const BLOG_POSTS: BlogPost[] = [
         heading: "How long it takes and what it costs",
         paragraphs: [
           "A complete application is usually reviewed within 2 to 3 business days. Once you are approved, account details are ready within minutes.",
-          "Opening an account is free. The monthly account fee is $3 to $5 depending on usage. Receiving a local transfer is free, payouts cost 0.20% with a $0.50 minimum, and a 0.50% FX margin applies when a payment changes currency. Each fee is shown on the quote before you confirm.",
+          "Opening an account is free. The monthly account fee is set per currency (e.g. $2 a month for USD) and charged by our banking partner. Receiving a local transfer is free, payouts cost 0.20% with a $0.50 minimum, and a 0.50% FX margin applies when a payment changes currency. Each fee is shown on the quote before you confirm.",
         ],
       },
       {
