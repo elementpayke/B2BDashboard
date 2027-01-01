@@ -165,11 +165,8 @@ import {
   visibleStablecoinAccounts,
 } from "@/lib/services/entities";
 import {
-  ACCOUNT_FEE_ACK_REQUIRED,
-  accountFeeErrorCode,
   feeConsentFields,
   type AccountFeeConsent,
-  type AccountFeeErrorCode,
 } from "@/lib/services/accountFees";
 import {
   remittanceMethodForCurrency,
@@ -599,7 +596,6 @@ export default function DashboardApp(props: Props = {}) {
     addAccountMenu: false, createAccountKind: "bank", createAccountName: "",
     createAccountCurrency: "", createAccountStablecoin: "", createAccountNetwork: "",
     createAccountSaving: false, createAccountError: "", createAccountNotice: "",
-    createAccountErrorCode: null as AccountFeeErrorCode | null,
     inviteOpen: false, inviteEmail: "", inviteRole: "operator" as MembershipRole,
     inviteBusy: false, inviteError: "", teamActionError: "",
     teamConfirm: null as null | { kind: "revoke" | "remove"; id: number; label: string },
@@ -3851,7 +3847,6 @@ export default function DashboardApp(props: Props = {}) {
         createAccountNetwork:
           preferredOk ||
           (availableForPreferred.length === 1 ? availableForPreferred[0] : ""),
-        createAccountErrorCode: null,
         createAccountError: anyOpen
           ? ""
           : "You already have a stablecoin account on every available asset and network.",
@@ -3869,7 +3864,6 @@ export default function DashboardApp(props: Props = {}) {
       createAccountCurrency: availableFiat.length === 1 ? availableFiat[0] : "",
       createAccountStablecoin: "",
       createAccountNetwork: "",
-      createAccountErrorCode: null,
       createAccountError:
         availableFiat.length === 0
           ? "You already have the maximum number of accounts in every supported currency."
@@ -4449,24 +4443,18 @@ export default function DashboardApp(props: Props = {}) {
   };
   // A fee error code, and a fresh eligibility read when the server wants a
   // consent we had no figure (or a stale one) for.
-  const onCreateAccountFeeError = (err: unknown) => {
-    const code = accountFeeErrorCode(err);
-    if (code === ACCOUNT_FEE_ACK_REQUIRED) void depositEligibilityQuery.refetch();
-    return code;
-  };
   const submitCreateAccount = async (feeConsent: AccountFeeConsent | null = null) => {
     if (!depositEligible) {
       return setState({
-        createAccountErrorCode: null,
         createAccountError: "Complete business verification before issuing currency accounts.",
       });
     }
     if (!state.createAccountName.trim()) {
-      return setState({ createAccountErrorCode: null, createAccountError: "Give the account a name." });
+      return setState({ createAccountError: "Give the account a name." });
     }
     if (state.createAccountKind === "stablecoin") {
       if (!state.createAccountStablecoin || !state.createAccountNetwork) {
-        return setState({ createAccountErrorCode: null, createAccountError: "Choose a stablecoin and a network." });
+        return setState({ createAccountError: "Choose a stablecoin and a network." });
       }
       const currency = state.createAccountStablecoin.trim().toUpperCase();
       const occupied = occupiedStablecoinNetworkCodes(
@@ -4481,7 +4469,7 @@ export default function DashboardApp(props: Props = {}) {
             `You already have a ${currency} account on this network.`,
         });
       }
-      setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
+      setState({ createAccountSaving: true, createAccountError: "" });
       try {
         const payload = buildStablecoinOpenPayload({
           currency: state.createAccountStablecoin,
@@ -4500,13 +4488,12 @@ export default function DashboardApp(props: Props = {}) {
         setState({
           createAccountSaving: false,
           createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
-          createAccountErrorCode: onCreateAccountFeeError(err),
         });
       }
       return;
     }
     if (!state.createAccountCurrency) {
-      return setState({ createAccountErrorCode: null, createAccountError: "Choose a currency." });
+      return setState({ createAccountError: "Choose a currency." });
     }
     const createCurrency = state.createAccountCurrency.trim().toUpperCase();
     const openFiat = listedDepositAccounts(
@@ -4517,7 +4504,6 @@ export default function DashboardApp(props: Props = {}) {
     const heldInCurrency = fiatAccountCounts(openFiat)[createCurrency] ?? 0;
     if (heldInCurrency >= maxFiatAccountsPerCurrency) {
       return setState({
-        createAccountErrorCode: null,
         createAccountError:
           maxFiatAccountsPerCurrency > 1
             ? `You already have the maximum of ${maxFiatAccountsPerCurrency} ${createCurrency} accounts.`
@@ -4532,11 +4518,10 @@ export default function DashboardApp(props: Props = {}) {
       )
     ) {
       return setState({
-        createAccountErrorCode: null,
         createAccountError: `You already have a ${createCurrency} account called "${state.createAccountName.trim()}". Choose a different name.`,
       });
     }
-    setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
+    setState({ createAccountSaving: true, createAccountError: "" });
     try {
       const created = await depositAccountsApi.create(
         {
@@ -4583,7 +4568,6 @@ export default function DashboardApp(props: Props = {}) {
       setState({
         createAccountSaving: false,
         createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
-        createAccountErrorCode: onCreateAccountFeeError(err),
       });
     }
   };
@@ -8959,7 +8943,6 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
           : "loading"
   }
   onRefreshFeeInfo={() => void depositEligibilityQuery.refetch()}
-  createAccountErrorCode={s.createAccountErrorCode}
   closeModal={closeModal}
   submitCreateAccount={submitCreateAccount}
 />

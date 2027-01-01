@@ -306,62 +306,14 @@ describe("CreateAccountModal — monthly fee consent and fee errors", () => {
     expect(submitCreateAccount).toHaveBeenCalledWith(null);
   });
 
-  it("shows the backend's own message for a code it no longer explains (past due)", () => {
+  it("shows the backend's message for a failed open as it is", () => {
     render(
       <CreateAccountModal
-        {...baseProps({
-          createAccountCurrency: "USD",
-          createAccountError: "Couldn't create the account.",
-          createAccountErrorCode: "account_fees_past_due" as never,
-        })}
+        {...baseProps({ createAccountCurrency: "USD", createAccountError: "Couldn't create the account." })}
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't create the account.");
     expect(screen.queryByRole("button", { name: "View account fees" })).toBeNull();
-  });
-
-  it("never offers the box without a figure: a 422 with no published fee blocks submit", () => {
-    const onRefreshFeeInfo = vi.fn();
-    render(
-      <CreateAccountModal
-        {...baseProps({
-          createAccountName: "Ops",
-          createAccountCurrency: "USD",
-          createAccountError: "This account has a monthly fee.",
-          createAccountErrorCode: "account_fee_ack_required",
-          feeInfoStatus: "ready",
-          onRefreshFeeInfo,
-        })}
-      />,
-    );
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("We can't show this account's fee right now. Try again shortly.");
-    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRefreshFeeInfo).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits for the eligibility re-read after a 422, then asks for the tick once a figure arrives", () => {
-    const submitCreateAccount = vi.fn();
-    const props = baseProps({
-      createAccountName: "Ops",
-      createAccountCurrency: "GBP",
-      supportedCurrencies: ["USD", "EUR", "GBP"],
-      createAccountError: "This account has a monthly fee.",
-      createAccountErrorCode: "account_fee_ack_required",
-      feeInfoStatus: "loading",
-      submitCreateAccount,
-    });
-    const { rerender } = render(<CreateAccountModal {...props} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Checking this account's fee");
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
-
-    rerender(<CreateAccountModal {...props} feeInfoStatus="ready" supportedAccounts={GBP_FEE} feeScheduleVersion="v9" />);
-    expect(screen.getByRole("alert")).toHaveTextContent(/Tick the box to accept it/);
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(submitCreateAccount).toHaveBeenCalledWith({ feeAcknowledged: true, feeScheduleVersion: "v9" });
   });
 
   it("keeps the box and submit disabled until the live fee figure has loaded", () => {
@@ -460,31 +412,6 @@ describe("CreateAccountModal — monthly fee consent and fee errors", () => {
     expect(onRefreshFeeInfo).toHaveBeenCalledTimes(1);
   });
 
-  it("puts a failed read before 'tick the box' after a 422, even with a cached figure", () => {
-    const onRefreshFeeInfo = vi.fn();
-    render(
-      <CreateAccountModal
-        {...baseProps({
-          createAccountName: "Ops",
-          createAccountCurrency: "GBP",
-          supportedCurrencies: ["USD", "EUR", "GBP"],
-          supportedAccounts: GBP_FEE,
-          createAccountError: "This account has a monthly fee.",
-          createAccountErrorCode: "account_fee_ack_required",
-          feeInfoStatus: "error",
-          onRefreshFeeInfo,
-        })}
-      />,
-    );
-    const alerts = screen.getAllByRole("alert");
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent("We can't show this account's fee right now.");
-    expect(alerts[0]).not.toHaveTextContent(/Tick the box/);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRefreshFeeInfo).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
-  });
-
   it("a published 0.00 fee doesn't wait for the fee read", () => {
     const zero = [{ currency: "USD", rail_type: "local_bank", fields: [], monthly_maintenance_fee: { amount: "0.00", currency: "USD" } }];
     render(
@@ -513,27 +440,4 @@ describe("CreateAccountModal — monthly fee consent and fee errors", () => {
     expect(onRefreshFeeInfo).toHaveBeenCalledTimes(1);
   });
 
-  it("says who can accept the fee on a 403 account_fee_ack_not_allowed", () => {
-    render(
-      <CreateAccountModal
-        {...baseProps({
-          createAccountCurrency: "USD",
-          createAccountError: "This account has a monthly fee, and only …",
-          createAccountErrorCode: "account_fee_ack_not_allowed",
-        })}
-      />,
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Only a team member who can move money (admin, finance or operator) can accept this account's monthly fee.",
-    );
-  });
-
-  it("ignores a stale code once the error is cleared", () => {
-    render(
-      <CreateAccountModal
-        {...baseProps({ createAccountCurrency: "USD", createAccountError: "", createAccountErrorCode: "account_fee_ack_required" })}
-      />,
-    );
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
 });

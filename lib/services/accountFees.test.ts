@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/lib/apiClient";
 import {
-  accountFeeErrorCode,
   accountFeesApi,
   billingErrorKind,
   feeConsentFields,
@@ -13,16 +12,15 @@ import { buildCreateBankAccountPayload } from "./depositAccounts";
 /** Shape from Mboka-Backend `AccountFeeBillingOut`: the fee always applies, charged by the banking partner. */
 function wire(overrides: Record<string, unknown> = {}) {
   return {
-    billed: true,
+    charged_by: "banking_partner",
     current: {
       period: "2026-12",
       lines: [
-        { account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "2.00" },
-        { account_id: "81", account_name: "Payroll USD", currency: "USD", monthly_fee: "2.00", amount: "2.00" },
+        { account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "2.00", days_billable: null, days_in_period: null },
+        { account_id: "81", account_name: "Payroll USD", currency: "USD", monthly_fee: "2.00", amount: "2.00", days_billable: null, days_in_period: null },
       ],
       totals: { USD: "2.00", EUR: "2.00" },
     },
-    charges: [],
     ...overrides,
   };
 }
@@ -119,7 +117,7 @@ describe("accountFeesApi.get", () => {
   });
 
   it("throws when a success envelope carries malformed data", async () => {
-    stubFetch(200, { status: "success", message: "ok", data: { billed: true } });
+    stubFetch(200, { status: "success", message: "ok", data: { charged_by: "banking_partner" } });
     await expect(accountFeesApi.get()).rejects.toBeInstanceOf(ApiRequestError);
   });
 });
@@ -136,22 +134,6 @@ describe("billingErrorKind", () => {
     expect(billingErrorKind(new ApiRequestError("Not Found", 404, null))).toBe("unavailable");
     expect(billingErrorKind(new ApiRequestError("x", 404, { code: "something_else" }))).toBe("unavailable");
     expect(billingErrorKind(new Error("boom"))).toBe("unavailable");
-  });
-});
-
-describe("accountFeeErrorCode", () => {
-  it("reads the account-opening codes", () => {
-    expect(accountFeeErrorCode(new ApiRequestError("x", 422, { code: "account_fee_ack_required", message: "x" }))).toBe("account_fee_ack_required");
-    expect(accountFeeErrorCode(new ApiRequestError("x", 403, { code: "account_fee_ack_not_allowed", message: "x" }))).toBe("account_fee_ack_not_allowed");
-  });
-
-  it("ignores anything else", () => {
-    expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "other" }))).toBeNull();
-    // Fees are charged by the banking partner: a past-due code is no longer ours to explain.
-    expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "account_fees_past_due" }))).toBeNull();
-    expect(accountFeeErrorCode(new ApiRequestError("x", 500, { code: "account_fee_ack_required" }))).toBeNull();
-    expect(accountFeeErrorCode(new ApiRequestError("x", 422, null))).toBeNull();
-    expect(accountFeeErrorCode(new Error("x"))).toBeNull();
   });
 });
 

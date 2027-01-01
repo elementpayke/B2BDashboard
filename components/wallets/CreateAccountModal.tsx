@@ -16,13 +16,8 @@ import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { feeState } from "@/components/money/FeeDisclosure";
 import { Button } from "@/components/ui/Button";
 import {
-  ACCOUNT_FEE_ACK_NOT_ALLOWED,
-  ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE,
-  ACCOUNT_FEE_ACK_REQUIRED,
-  ACCOUNT_FEE_ACK_REQUIRED_MESSAGE,
   ACCOUNT_FEE_UNKNOWN_MESSAGE,
   type AccountFeeConsent,
-  type AccountFeeErrorCode,
 } from "@/lib/services/accountFees";
 
 export type CreateAccountModalProps = {
@@ -77,12 +72,6 @@ export type CreateAccountModalProps = {
    */
   feeScheduleVersion?: string | null;
   /**
-   * Code of the last open failure (`account_fee_ack_required` 422 /
-   * `account_fee_ack_not_allowed` 403), shown with its own copy. Ignored while
-   * `createAccountError` is empty.
-   */
-  createAccountErrorCode?: AccountFeeErrorCode | null;
-  /**
    * State of the live eligibility read the fee figure and `feeScheduleVersion`
    * come from. While a fee box is shown, submit waits for `ready`. Defaults
    * to `ready` (figures passed in are final).
@@ -117,24 +106,18 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
       (d) => d.currency.trim().toUpperCase() === feeLookupCurrency.trim().toUpperCase(),
     )?.monthly_maintenance_fee ?? null;
 
-  const errorCode = p.createAccountError ? (p.createAccountErrorCode ?? null) : null;
   const feeInfoStatus = p.feeInfoStatus ?? "ready";
   const feeKind = monthlyFee ? feeState(monthlyFee.amount) : "unknown";
   // Consent is only ever asked for a real figure: the box never shows for an
-  // unknown fee, even when the server's 422 says one is needed.
+  // unknown fee.
   const requiresFeeAck = feeKind === "charged";
   // A published 0.00 needs nothing, whatever the live read is doing.
   const isFree = feeKind === "none";
-  // The server counts an unknown fee as fee-bearing. Its 422 without a figure
-  // here means: re-read eligibility (the shell does on that error) and block
-  // until a figure arrives.
-  const serverWantsAck = errorCode === ACCOUNT_FEE_ACK_REQUIRED;
   // Charged or not yet known: wait for the live read (the bootstrap figure has
   // no schedule version), and stop on a failed one.
   const feeLoading = !isFree && feeInfoStatus === "loading";
   const feeReadFailed = !isFree && feeInfoStatus === "error";
-  const feeUnknown =
-    feeReadFailed || (serverWantsAck && !requiresFeeAck && feeInfoStatus === "ready");
+  const feeUnknown = feeReadFailed;
   const feeBlocked = feeLoading || feeUnknown;
 
   const currentFeeTerms = requiresFeeAck
@@ -459,7 +442,7 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
         </div>
       ) : null}
 
-      {feeUnknown && !serverWantsAck ? (
+      {feeUnknown ? (
         <div className="ep-wallets-create__error" role="alert">
           {ACCOUNT_FEE_UNKNOWN_MESSAGE}{" "}
           {p.onRefreshFeeInfo ? (
@@ -472,27 +455,7 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
 
       {p.createAccountError ? (
         <div className="ep-wallets-create__error" role="alert">
-          {errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
-            // Loading / failed read first: a cached figure isn't something to tick.
-            feeInfoStatus === "loading" ? (
-              "Checking this account's fee…"
-            ) : feeInfoStatus === "ready" && requiresFeeAck ? (
-              ACCOUNT_FEE_ACK_REQUIRED_MESSAGE
-            ) : (
-              <>
-                {ACCOUNT_FEE_UNKNOWN_MESSAGE}{" "}
-                {p.onRefreshFeeInfo ? (
-                  <Button type="button" variant="link" onClick={p.onRefreshFeeInfo}>
-                    Try again
-                  </Button>
-                ) : null}
-              </>
-            )
-          ) : errorCode === ACCOUNT_FEE_ACK_NOT_ALLOWED ? (
-            ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE
-          ) : (
-            p.createAccountError
-          )}
+          {p.createAccountError}
         </div>
       ) : null}
 

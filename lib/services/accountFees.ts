@@ -93,9 +93,8 @@ function line(raw: unknown): AccountFeeLine {
  * Validate `GET /v1/billing/account-fees` data. Throws `ApiRequestError` on
  * anything we can't show truthfully (no current block, a missing total, a
  * non-numeric amount), so the screen shows an error, never a made-up 0.
- * Other fields the backend may still send (`billed`, `billing_mode`,
- * `history`, `charges`, `past_due`, day counts) are ignored: the fee is
- * charged by the banking partner and always applies.
+ * The response is `{charged_by: "banking_partner", current}`; `charged_by`
+ * and the nullable `days_billable` / `days_in_period` are not used.
  */
 export function normalizeAccountFeeBilling(raw: unknown): AccountFeeBilling {
   const r = record(raw, "response");
@@ -117,34 +116,14 @@ export const accountFeesApi = {
 };
 
 // ---------------------------------------------------------------------------
-// Errors from opening accounts / cards
+// Errors
 // ---------------------------------------------------------------------------
-
-export const ACCOUNT_FEE_ACK_REQUIRED = "account_fee_ack_required";
-
-export const ACCOUNT_FEE_ACK_NOT_ALLOWED = "account_fee_ack_not_allowed";
-
-export type AccountFeeErrorCode =
-  | typeof ACCOUNT_FEE_ACK_REQUIRED
-  | typeof ACCOUNT_FEE_ACK_NOT_ALLOWED;
 
 function errorDataCode(err: ApiRequestError): string | null {
   const data = err.data;
   if (!data || typeof data !== "object") return null;
   const code = (data as { code?: unknown }).code;
   return typeof code === "string" ? code : null;
-}
-
-/**
- * `422 account_fee_ack_required` / `403 account_fee_ack_not_allowed` from
- * opening an account (`data.code`), else null.
- */
-export function accountFeeErrorCode(err: unknown): AccountFeeErrorCode | null {
-  if (!(err instanceof ApiRequestError)) return null;
-  const code = errorDataCode(err);
-  if (code === ACCOUNT_FEE_ACK_REQUIRED && err.status === 422) return ACCOUNT_FEE_ACK_REQUIRED;
-  if (code === ACCOUNT_FEE_ACK_NOT_ALLOWED && err.status === 403) return ACCOUNT_FEE_ACK_NOT_ALLOWED;
-  return null;
 }
 
 /** How the Account fees screen treats a failed `GET /v1/billing/account-fees`. */
@@ -164,13 +143,9 @@ export function billingErrorKind(err: unknown): BillingErrorKind {
   return "unavailable";
 }
 
-export const ACCOUNT_FEE_ACK_REQUIRED_MESSAGE = "This account has a monthly maintenance fee, charged by our banking partner. Tick the box to accept it, then create the account.";
-/** Matches the backend rule: only roles with `money:write` can accept the fee. */
-export const ACCOUNT_FEE_ACK_NOT_ALLOWED_MESSAGE =
-  "Only a team member who can move money (admin, finance or operator) can accept this account's monthly fee. Ask one of them to open the account.";
 export const ACCOUNT_FEE_UNKNOWN_MESSAGE = "We can't show this account's fee right now. Try again shortly.";
 
-/** Consent sent with an account open once the user ticked the fee box. */
+/** Consent sent with an account open once the user ticked the fee box (optional upstream; recorded when sent). */
 export type AccountFeeConsent = { feeAcknowledged: true; feeScheduleVersion: string | null };
 
 /** `fee_acknowledged` / `fee_schedule_version` body fields, or nothing. */
