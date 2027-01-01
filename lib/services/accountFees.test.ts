@@ -4,62 +4,44 @@ import {
   accountFeeErrorCode,
   accountFeesApi,
   billingErrorKind,
-  lineStatusView,
-  periodStatusView,
-  dateLabel,
   feeConsentFields,
-  feeDayOfMonth,
   normalizeAccountFeeBilling,
   periodLabel,
 } from "./accountFees";
 import { buildCreateBankAccountPayload } from "./depositAccounts";
 
-/** Shape from Mboka-Backend docs/api/ACCOUNT_FEES.md (`AccountFeeBillingOut`). */
+/** Shape from Mboka-Backend `AccountFeeBillingOut`: the fee always applies, charged by the banking partner. */
 function wire(overrides: Record<string, unknown> = {}) {
   return {
-    billing_mode: "live",
     billed: true,
     current: {
       period: "2026-12",
       lines: [
-        { account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "1.16", days_billable: 18, days_in_period: 31 },
+        { account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "2.00" },
+        { account_id: "81", account_name: "Payroll USD", currency: "USD", monthly_fee: "2.00", amount: "2.00" },
       ],
-      totals: { EUR: "1.16" },
+      totals: { USD: "2.00", EUR: "2.00" },
     },
-    history: [
-      {
-        period: "2026-11",
-        status: "all_charged",
-        totals: { EUR: "2.00" },
-        due_on: "2026-12-05",
-        lines: [
-          {
-            account_id: "77", account_name: "Main EUR", currency: "EUR", monthly_fee: "2.00", amount: "2.00",
-            days_billable: 30, days_in_period: 30, status: "charged", status_label: "Paid", mode: "live", due_on: "2026-12-05",
-            charged_at: "2026-12-05T08:00:00Z",
-          },
-        ],
-      },
-    ],
-    past_due: false,
-    due_on: null,
+    charges: [],
     ...overrides,
   };
 }
 
 describe("normalizeAccountFeeBilling", () => {
-  it("maps the documented response", () => {
-    const b = normalizeAccountFeeBilling(wire());
-    expect(b.billingMode).toBe("live");
-    expect(b.pastDue).toBe(false);
-    expect(b.current).toEqual({
-      period: "2026-12",
-      lines: [{ accountId: "77", accountName: "Main EUR", currency: "EUR", monthlyFee: "2.00", amount: "1.16", daysBillable: 18, daysInPeriod: 31 }],
-      totals: [{ currency: "EUR", amount: "1.16" }],
+  it("maps this month's per-account fees and totals", () => {
+    expect(normalizeAccountFeeBilling(wire())).toEqual({
+      current: {
+        period: "2026-12",
+        lines: [
+          { accountId: "77", accountName: "Main EUR", currency: "EUR", monthlyFee: "2.00", amount: "2.00" },
+          { accountId: "81", accountName: "Payroll USD", currency: "USD", monthlyFee: "2.00", amount: "2.00" },
+        ],
+        totals: [
+          { currency: "EUR", amount: "2.00" },
+          { currency: "USD", amount: "2.00" },
+        ],
+      },
     });
-    expect(b.history[0]).toMatchObject({ period: "2026-11", status: "all_charged", dueOn: "2026-12-05" });
-    expect(b.billed).toBe(true);
-    expect(b.history[0].lines[0]).toMatchObject({ status: "charged", statusLabel: "Paid", mode: "live", chargedAt: "2026-12-05T08:00:00Z" });
   });
 
   it("falls back to '<CCY> account' when the account is unknown", () => {
@@ -70,64 +52,39 @@ describe("normalizeAccountFeeBilling", () => {
     expect(line.accountName).toBe("EUR account");
   });
 
-  it("maps billed: false with no estimate", () => {
-    const b = normalizeAccountFeeBilling(wire({ billed: false, current: { period: "2026-12", lines: [], totals: {} }, history: [] }));
-    expect(b.billed).toBe(false);
-    expect(b.current.lines).toEqual([]);
-  });
-
-  it("maps not_collected months and expired lines", () => {
-    const raw = wire();
-    const h = raw.history[0] as Record<string, unknown>;
-    h.status = "not_collected";
-    h.totals = {};
-    (h.lines as Record<string, unknown>[])[0] = { ...(h.lines as Record<string, unknown>[])[0], status: "expired", status_label: "Not collected", charged_at: null };
-    const month = normalizeAccountFeeBilling(raw).history[0];
-    expect(month.status).toBe("not_collected");
-    expect(month.totals).toEqual([]);
-    expect(month.lines[0]).toMatchObject({ status: "expired", statusLabel: "Not collected" });
-    expect(periodStatusView("not_collected")).toEqual({ label: "Not collected", tone: "neutral" });
-    expect(lineStatusView("expired", null)).toEqual({ label: "Not collected", tone: "neutral" });
-    expect(lineStatusView("pending", "Due")).toEqual({ label: "Due", tone: "warning" });
-  });
-
-  it("keeps a new status as unknown rather than failing the page", () => {
-    const raw = wire();
-    (raw.history[0] as Record<string, unknown>).status = "refunded";
-    expect(normalizeAccountFeeBilling(raw).history[0].status).toBe("unknown");
+  it("ignores day counts and legacy billing fields instead of failing", () => {
+    const raw = wire({ billing_mode: "live", past_due: false, due_on: null, history: [] });
+    raw.current.lines[0] = { ...raw.current.lines[0], days_billable: 18, days_in_period: 31 } as never;
+    const b = normalizeAccountFeeBilling(raw);
+    expect(Object.keys(b)).toEqual(["current"]);
+    expect(Object.keys(b.current.lines[0]).sort()).toEqual(["accountId", "accountName", "amount", "currency", "monthlyFee"]);
   });
 
   it.each([
     ["not an object", null],
     ["an array", []],
-    ["an unknown billing mode", wire({ billing_mode: "maybe" })],
-    ["a missing billing mode", wire({ billing_mode: undefined })],
-    ["past_due not a boolean", wire({ past_due: "no" })],
-    ["a missing billed flag", wire({ billed: undefined })],
-    ["billed not a boolean", wire({ billed: "yes" })],
     ["no current block", wire({ current: null })],
+    ["a bad month", wire({ current: { period: "Dec", lines: [], totals: {} } })],
     ["current lines not a list", wire({ current: { period: "2026-12", lines: {}, totals: {} } })],
     ["missing current totals", wire({ current: { period: "2026-12", lines: [] } })],
     ["a non-numeric total", wire({ current: { period: "2026-12", lines: [], totals: { EUR: "abc" } } })],
     ["an empty total", wire({ current: { period: "2026-12", lines: [], totals: { EUR: "" } } })],
-    ["history not a list", wire({ history: null })],
-    ["a bad history month", wire({ history: [{ period: "Nov", status: "pending", totals: {}, lines: [] }] })],
     [
       "a line amount that isn't money",
       wire({
         current: {
           period: "2026-12",
-          lines: [{ account_id: "1", account_name: "A", currency: "EUR", monthly_fee: "2.00", amount: null, days_billable: 1, days_in_period: 31 }],
-          totals: { EUR: "0.06" },
+          lines: [{ account_id: "1", account_name: "A", currency: "EUR", monthly_fee: "2.00", amount: null }],
+          totals: { EUR: "2.00" },
         },
       }),
     ],
     [
-      "more days billed than in the month",
+      "a bad line currency",
       wire({
         current: {
           period: "2026-12",
-          lines: [{ account_id: "1", account_name: "A", currency: "EUR", monthly_fee: "2.00", amount: "2.00", days_billable: 40, days_in_period: 31 }],
+          lines: [{ account_id: "1", account_name: "A", currency: "e u r", monthly_fee: "2.00", amount: "2.00" }],
           totals: { EUR: "2.00" },
         },
       }),
@@ -146,11 +103,14 @@ describe("accountFeesApi.get", () => {
     return fetchMock;
   }
 
-  it("calls the billing route through the proxy with months", async () => {
+  it("calls the billing route through the proxy", async () => {
     const fetchMock = stubFetch(200, { status: "success", message: "ok", data: wire() });
-    const b = await accountFeesApi.get(6);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/mboka/v1/billing/account-fees?months=6");
-    expect(b.current.totals).toEqual([{ currency: "EUR", amount: "1.16" }]);
+    const b = await accountFeesApi.get();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/mboka/v1/billing/account-fees");
+    expect(b.current.totals).toEqual([
+      { currency: "EUR", amount: "2.00" },
+      { currency: "USD", amount: "2.00" },
+    ]);
   });
 
   it("throws on a 502 instead of returning an empty bill", async () => {
@@ -159,7 +119,7 @@ describe("accountFeesApi.get", () => {
   });
 
   it("throws when a success envelope carries malformed data", async () => {
-    stubFetch(200, { status: "success", message: "ok", data: { billing_mode: "live" } });
+    stubFetch(200, { status: "success", message: "ok", data: { billed: true } });
     await expect(accountFeesApi.get()).rejects.toBeInstanceOf(ApiRequestError);
   });
 });
@@ -180,15 +140,16 @@ describe("billingErrorKind", () => {
 });
 
 describe("accountFeeErrorCode", () => {
-  it("reads the two account-opening codes", () => {
-    expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "account_fees_past_due", message: "x" }))).toBe("account_fees_past_due");
+  it("reads the account-opening codes", () => {
     expect(accountFeeErrorCode(new ApiRequestError("x", 422, { code: "account_fee_ack_required", message: "x" }))).toBe("account_fee_ack_required");
     expect(accountFeeErrorCode(new ApiRequestError("x", 403, { code: "account_fee_ack_not_allowed", message: "x" }))).toBe("account_fee_ack_not_allowed");
   });
 
   it("ignores anything else", () => {
     expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "other" }))).toBeNull();
-    expect(accountFeeErrorCode(new ApiRequestError("x", 500, { code: "account_fees_past_due" }))).toBeNull();
+    // Fees are charged by the banking partner: a past-due code is no longer ours to explain.
+    expect(accountFeeErrorCode(new ApiRequestError("x", 409, { code: "account_fees_past_due" }))).toBeNull();
+    expect(accountFeeErrorCode(new ApiRequestError("x", 500, { code: "account_fee_ack_required" }))).toBeNull();
     expect(accountFeeErrorCode(new ApiRequestError("x", 422, null))).toBeNull();
     expect(accountFeeErrorCode(new Error("x"))).toBeNull();
   });
@@ -216,17 +177,8 @@ describe("fee consent on account opening", () => {
 });
 
 describe("presentation", () => {
-  it("labels months and dates without time zone drift", () => {
+  it("labels months", () => {
     expect(periodLabel("2026-11")).toBe("November 2026");
     expect(periodLabel(null)).toBe("This month");
-    expect(dateLabel("2026-12-05")).toBe("5 December 2026");
-    expect(dateLabel("soon")).toBeNull();
-  });
-
-  it("derives the fee day from the API's dates", () => {
-    const b = normalizeAccountFeeBilling(wire());
-    expect(feeDayOfMonth(b)).toBe("5th");
-    expect(feeDayOfMonth({ ...b, dueOn: "2027-01-02" })).toBe("2nd");
-    expect(feeDayOfMonth({ dueOn: null, history: [] })).toBeNull();
   });
 });

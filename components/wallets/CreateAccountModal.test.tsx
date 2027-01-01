@@ -86,9 +86,7 @@ describe("CreateAccountModal — monthly maintenance fee disclosure", () => {
     );
     // An omitted figure is "we were not told", not "it is free" — the copy must
     // not let the reader infer the latter, and there is nothing to consent to.
-    expect(feeNoticeText()).toMatch(
-      /confirm any applicable monthly account fees before they take effect/i,
-    );
+    expect(feeNoticeText()).toMatch(/our banking partner may charge a monthly fee on this account/i);
     expect(feeNoticeText()).toMatch(/no published USD monthly fee/i);
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
@@ -137,7 +135,10 @@ describe("CreateAccountModal — monthly maintenance fee disclosure", () => {
         })}
       />,
     );
-    expect(feeNoticeText()).toMatch(/monthly maintenance fee of USD 2\.00 will apply/i);
+    expect(feeNoticeText()).toBe(
+      "Our banking partner charges this account a monthly maintenance fee of USD 2.00. No subscription.",
+    );
+    expect(screen.getByRole("checkbox", { name: /our banking partner charges this account a 2\.00 USD\/month maintenance fee/i })).toBeInTheDocument();
     const submit = screen.getByRole("button", { name: "Create account" });
     expect(submit).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
@@ -305,21 +306,18 @@ describe("CreateAccountModal — monthly fee consent and fee errors", () => {
     expect(submitCreateAccount).toHaveBeenCalledWith(null);
   });
 
-  it("explains a past-due fee and links to the Account fees screen", () => {
-    const onViewAccountFees = vi.fn();
+  it("shows the backend's own message for a code it no longer explains (past due)", () => {
     render(
       <CreateAccountModal
         {...baseProps({
           createAccountCurrency: "USD",
-          createAccountError: "Your monthly account fee is overdue.",
-          createAccountErrorCode: "account_fees_past_due",
-          onViewAccountFees,
+          createAccountError: "Couldn't create the account.",
+          createAccountErrorCode: "account_fees_past_due" as never,
         })}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("You have an unpaid account fee. Pay it to open new accounts.");
-    fireEvent.click(screen.getByRole("button", { name: "View account fees" }));
-    expect(onViewAccountFees).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't create the account.");
+    expect(screen.queryByRole("button", { name: "View account fees" })).toBeNull();
   });
 
   it("never offers the box without a figure: a 422 with no published fee blocks submit", () => {
@@ -533,7 +531,7 @@ describe("CreateAccountModal — monthly fee consent and fee errors", () => {
   it("ignores a stale code once the error is cleared", () => {
     render(
       <CreateAccountModal
-        {...baseProps({ createAccountCurrency: "USD", createAccountError: "", createAccountErrorCode: "account_fees_past_due" })}
+        {...baseProps({ createAccountCurrency: "USD", createAccountError: "", createAccountErrorCode: "account_fee_ack_required" })}
       />,
     );
     expect(screen.queryByRole("alert")).toBeNull();

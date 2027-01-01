@@ -21,8 +21,6 @@ import {
   ACCOUNT_FEE_ACK_REQUIRED,
   ACCOUNT_FEE_ACK_REQUIRED_MESSAGE,
   ACCOUNT_FEE_UNKNOWN_MESSAGE,
-  ACCOUNT_FEES_PAST_DUE,
-  ACCOUNT_FEES_PAST_DUE_MESSAGE,
   type AccountFeeConsent,
   type AccountFeeErrorCode,
 } from "@/lib/services/accountFees";
@@ -79,8 +77,8 @@ export type CreateAccountModalProps = {
    */
   feeScheduleVersion?: string | null;
   /**
-   * Code of the last open failure (`account_fees_past_due` 409 /
-   * `account_fee_ack_required` 422), shown with its own copy. Ignored while
+   * Code of the last open failure (`account_fee_ack_required` 422 /
+   * `account_fee_ack_not_allowed` 403), shown with its own copy. Ignored while
    * `createAccountError` is empty.
    */
   createAccountErrorCode?: AccountFeeErrorCode | null;
@@ -92,8 +90,6 @@ export type CreateAccountModalProps = {
   feeInfoStatus?: "loading" | "ready" | "error";
   /** Re-read eligibility (Try again on an unknown fee). */
   onRefreshFeeInfo?: () => void;
-  /** Opens the Account fees screen (past-due error link). */
-  onViewAccountFees?: () => void;
   closeModal: () => void;
   /** `consent` is set only when the user ticked the monthly fee box. */
   submitCreateAccount: (consent: AccountFeeConsent | null) => void;
@@ -231,11 +227,11 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
   const feeHeadline = !feeLookupCurrency ? null : monthlyFee &&
     feeState(monthlyFee.amount) === "charged" ? (
     <>
-      A monthly maintenance fee of{" "}
+      Our banking partner charges this account a monthly maintenance fee of{" "}
       <strong className="ep-wallets-create__kind-amount">
         {monthlyFee.currency} {monthlyFee.amount}
-      </strong>{" "}
-      will apply once you create this account.
+      </strong>
+      . No subscription.
     </>
   ) : monthlyFee ? (
     <>
@@ -246,8 +242,8 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
     </>
   ) : (
     <>
-      We&rsquo;ll confirm any applicable monthly account fees before they take effect. No
-      published {feeLookupCurrency} monthly fee is currently available.
+      Our banking partner may charge a monthly fee on this account. No published{" "}
+      {feeLookupCurrency} monthly fee is currently available.
     </>
   );
 
@@ -456,8 +452,8 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
               disabled={p.createAccountSaving || feeInfoStatus !== "ready"}
             />
             <span className="ep-wallets-create__label" style={{ margin: 0 }}>
-              I understand this account has a {monthlyFee?.amount} {monthlyFee?.currency}
-              /month fee.
+              I understand our banking partner charges this account a {monthlyFee?.amount}{" "}
+              {monthlyFee?.currency}/month maintenance fee.
             </span>
           </label>
         </div>
@@ -476,16 +472,7 @@ export default function CreateAccountModal(p: CreateAccountModalProps) {
 
       {p.createAccountError ? (
         <div className="ep-wallets-create__error" role="alert">
-          {errorCode === ACCOUNT_FEES_PAST_DUE ? (
-            <>
-              {ACCOUNT_FEES_PAST_DUE_MESSAGE}{" "}
-              {p.onViewAccountFees ? (
-                <Button type="button" variant="link" onClick={p.onViewAccountFees}>
-                  View account fees
-                </Button>
-              ) : null}
-            </>
-          ) : errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
+          {errorCode === ACCOUNT_FEE_ACK_REQUIRED ? (
             // Loading / failed read first: a cached figure isn't something to tick.
             feeInfoStatus === "loading" ? (
               "Checking this account's fee…"

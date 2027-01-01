@@ -2821,7 +2821,6 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const goVerification = () => setState({ screen: "verification", sidebarOpen: false, moreOpen: false });
-  const goAccountFees = () => setState({ modal: null, screen: "billing", sidebarOpen: false, moreOpen: false });
   const openModalKyb = () => {
     if (meQuery.isLoading || meQuery.isPending) return;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
@@ -8961,7 +8960,6 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   }
   onRefreshFeeInfo={() => void depositEligibilityQuery.refetch()}
   createAccountErrorCode={s.createAccountErrorCode}
-  onViewAccountFees={goAccountFees}
   closeModal={closeModal}
   submitCreateAccount={submitCreateAccount}
 />
