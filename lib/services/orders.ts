@@ -46,11 +46,38 @@ export type OnRampQuoteIn = {
   local_amount?: string;
   /** You-receive lock (crypto landed). XOR with ``local_amount``. */
   crypto_amount?: string;
-  wallet_address: string;
+  /** Omit with ``destination_account_id``: the server picks the wallet. */
+  wallet_address?: string;
   source: AccountBlock;
   asset?: RampAsset;
   token?: string;
   external_order_id?: string;
+  /**
+   * EUR/USD/GBP account to credit. The OnRamp settles in a server-chosen
+   * stable account first and the backend converts it into this account.
+   */
+  destination_account_id?: string;
+};
+
+/** Echoed on a quote that funds a fiat account. */
+export type FiatDestination = {
+  destination_account_id: string;
+  destination_currency: string;
+  intermediate_account_id: string;
+  stable_currency: string;
+  stable_network: string;
+  /** `bridged` = Stellar USDC via CCTP, takes a few minutes. */
+  route: "direct" | "bridged";
+};
+
+/** Fund created at accept for a fiat-account OnRamp (`GET /v1/funds/{id}`). */
+export type AcceptedFund = {
+  id: string;
+  status: string;
+  stage?: string;
+  route?: string | null;
+  fiat_currency?: string;
+  failure_reason?: string | null;
 };
 
 export type OrderQuoteIn = OnRampQuoteIn | OffRampQuoteIn;
@@ -74,6 +101,7 @@ export type OrderQuote = {
   amounts: QuoteAmounts;
   instructions: { available_after_accept: boolean; note: string };
   form_schema: Record<string, unknown> | null;
+  fiat_destination?: FiatDestination | null;
 };
 
 export type AcceptedOrder = {
@@ -117,6 +145,8 @@ export type OrderAccept = {
   status: "processing";
   order: AcceptedOrder;
   payment_instructions: PaymentInstructions;
+  /** Set when the server owns the convert into a fiat account. */
+  fund?: AcceptedFund | null;
 };
 
 // Mboka's six canonical order statuses (app/services/orders/status.py
@@ -146,6 +176,17 @@ export type Order = {
   client_metadata: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** Present when failed / refunded / canceled (Mboka `OrderOut.failure`). */
+  failure?: OrderFailure | null;
+};
+
+/** Why an order failed and what the UI should offer next. */
+export type OrderFailure = {
+  code: string;
+  /** User-facing; safe to show as-is. */
+  message: string;
+  retryable: boolean;
+  fix: "edit_recipient" | "retry" | "contact_support" | string;
 };
 
 // GET /v1/orders — paginated list response. Unlike `GET /v1/transactions`
@@ -261,6 +302,18 @@ export function formatQuoteFees(fees: Record<string, unknown> | null): string {
  * Returns the input unchanged when no dial code is known, so an unmapped
  * country surfaces the provider's error rather than a number we invented.
  */
+/**
+ * Calling codes whose mobile numbers keep their leading 0 after the country
+ * code (Côte d'Ivoire, Congo, Benin). Everywhere else a local leading 0 is
+ * only a trunk prefix and is dropped.
+ */
+const KEEPS_LEADING_ZERO = new Set(["225", "242", "229"]);
+
+/** The digits that follow the country code, from digits typed without one. */
+export function localDigits(digits: string, dialCode: string): string {
+  return KEEPS_LEADING_ZERO.has(dialCode) ? digits : digits.replace(/^0+/, "");
+}
+
 export function toE164(raw: string, dialCode?: string): string {
   const trimmed = raw.trim();
   if (!dialCode) return trimmed;
@@ -272,8 +325,9 @@ export function toE164(raw: string, dialCode?: string): string {
 
   if (digits.startsWith("00" + dialCode)) return `+${digits.slice(2)}`;
   if (digits.startsWith(dialCode)) return `+${digits}`;
-  // National format: a single trunk "0" is dropped before the country code.
-  return `+${dialCode}${digits.replace(/^0+/, "")}`;
+  // National format: a trunk "0" is dropped before the country code, except
+  // where the 0 is part of the number.
+  return `+${dialCode}${localDigits(digits, dialCode)}`;
 }
 
 export function buildSendQuotePayload(params: {
@@ -351,8 +405,13 @@ export function buildDepositQuotePayload(params: {
   /** Account holder name on `payerAccountNumber` — the business's own name. */
   payerName: string;
   amount: string;
-  /** EVM address the crypto lands in — the business's treasury wallet. */
-  walletAddress: string;
+  /**
+   * Wallet the crypto lands in. May be empty when `destinationAccountId` is
+   * set — the server then picks the stable account itself.
+   */
+  walletAddress?: string | null;
+  /** EUR/USD/GBP account this deposit funds (server converts into it). */
+  destinationAccountId?: string | null;
   /** Country calling code, digits only (e.g. "254"). Mobile rails only. */
   dialCode?: string;
   /** Aggregator provider/institution id, see `buildSendQuotePayload`. */
@@ -376,6 +435,11 @@ export function buildDepositQuotePayload(params: {
       : params.payerAccountNumber;
   const networkName = params.networkName?.trim() || undefined;
   const lock = params.amountLock === "crypto" ? "crypto" : "local";
+  const walletAddress = params.walletAddress?.trim() || undefined;
+  const destinationAccountId = params.destinationAccountId?.trim() || undefined;
+  if (!walletAddress && !destinationAccountId) {
+    throw new Error("A deposit needs a wallet or a destination account.");
+  }
   return {
     order_type: "OnRamp",
     currency: params.currency.toUpperCase(),
@@ -383,8 +447,9 @@ export function buildDepositQuotePayload(params: {
     ...(lock === "crypto"
       ? { crypto_amount: params.amount }
       : { local_amount: params.amount }),
-    wallet_address: params.walletAddress,
-    ...(params.asset ? { asset: params.asset } : {}),
+    ...(walletAddress ? { wallet_address: walletAddress } : {}),
+    ...(walletAddress && params.asset ? { asset: params.asset } : {}),
+    ...(destinationAccountId ? { destination_account_id: destinationAccountId } : {}),
     source: {
       accountType,
       accountNumber,

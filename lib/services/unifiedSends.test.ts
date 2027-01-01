@@ -83,12 +83,8 @@ function send(overrides: Partial<UnifiedSend>): UnifiedSend {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("unifiedSendsEnabled", () => {
-  it("is off unless the flag is exactly true", () => {
+  it("is on without any env flag", () => {
     vi.stubEnv("NEXT_PUBLIC_UNIFIED_SENDS", "");
-    expect(unifiedSendsEnabled()).toBe(false);
-    vi.stubEnv("NEXT_PUBLIC_UNIFIED_SENDS", "1");
-    expect(unifiedSendsEnabled()).toBe(false);
-    vi.stubEnv("NEXT_PUBLIC_UNIFIED_SENDS", "true");
     expect(unifiedSendsEnabled()).toBe(true);
   });
 });

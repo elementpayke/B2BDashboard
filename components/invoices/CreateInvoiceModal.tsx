@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { InvoiceCustomer } from "@/lib/services/invoiceCustomers";
+import { listParams, recipientsApi, type Recipient } from "@/lib/services/recipients";
 import { invoiceBrandingApi } from "@/lib/services/invoiceBranding";
 import InvoicePreviewCard from "./InvoicePreviewCard";
 import {
@@ -71,6 +72,11 @@ export default function CreateInvoiceModal({
   const [success, setSuccess] = useState<Invoice | null>(null);
 
   const [customerId, setCustomerId] = useState("");
+  // Bill a saved recipient instead of an invoice customer.
+  const [pickingRecipient, setPickingRecipient] = useState(false);
+  const [billedRecipient, setBilledRecipient] = useState<Recipient | null>(null);
+  const [saveNewAsRecipient, setSaveNewAsRecipient] = useState(false);
+  const [saveAsRecipientFor, setSaveAsRecipientFor] = useState<string | null>(null);
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -100,12 +106,25 @@ export default function CreateInvoiceModal({
     retry: false,
   });
 
+  const recipientParams = listParams("all", "");
+  const recipientsQuery = useQuery({
+    queryKey: [QK.recipients, recipientParams],
+    queryFn: () => recipientsApi.list(recipientParams),
+    enabled: pickingRecipient,
+    retry: false,
+  });
+
   const selectedCustomer = customers.find((c) => c.id === customerId);
+  const client = billedRecipient
+    ? { name: billedRecipient.name, email: billedRecipient.email ?? "", phone: billedRecipient.phone ?? "" }
+    : selectedCustomer
+      ? { name: selectedCustomer.name, email: selectedCustomer.email, phone: "" }
+      : null;
   const total = useMemo(() => {
     return items.reduce((s, i) => s + i.qty * Number(i.unit_price || 0), 0);
   }, [items]);
 
-  const step1Valid = Boolean(selectedCustomer && items.length > 0);
+  const step1Valid = Boolean(client && items.length > 0);
 
   async function saveNewCustomer() {
     const created = await onSaveCustomer({
@@ -115,6 +134,8 @@ export default function CreateInvoiceModal({
     });
     onRefreshCustomers();
     setCustomerId(created.id);
+    setBilledRecipient(null);
+    setSaveAsRecipientFor(saveNewAsRecipient ? created.id : null);
     setShowNewCustomer(false);
     setNewName("");
     setNewEmail("");
@@ -122,13 +143,16 @@ export default function CreateInvoiceModal({
   }
 
   async function submit() {
-    if (!selectedCustomer) return;
+    if (!client) return;
     setBusy(true);
     setError(null);
     try {
       const payload = buildCreatePayloadFromWizard({
-        clientName: selectedCustomer.name,
-        clientEmail: selectedCustomer.email,
+        clientName: client.name,
+        clientEmail: client.email,
+        clientPhone: client.phone || null,
+        recipientId: billedRecipient?.id ?? null,
+        saveClientAsRecipient: !billedRecipient && saveAsRecipientFor === customerId,
         currency,
         description,
         dueDate,
@@ -168,7 +192,7 @@ export default function CreateInvoiceModal({
               {formatInvoiceAmount(success.payload.amount || total, currency)}
             </p>
             <p>
-              {selectedCustomer?.name} can pay in USDC on Stellar. We emailed them the invoice PDF with payment
+              {client?.name} can pay in USDC on Stellar. We emailed them the invoice PDF with payment
               details.
             </p>
             <button type="button" className="ep-invoices-btn ep-invoices-btn--primary" onClick={onClose}>
@@ -204,7 +228,13 @@ export default function CreateInvoiceModal({
               <h4 className="ep-invoices-compose__title">Customer</h4>
               <label>
                 <span className="ep-invoices-field-label">Bill to</span>
-                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                <select
+                  value={customerId}
+                  onChange={(e) => {
+                    setCustomerId(e.target.value);
+                    if (e.target.value) setBilledRecipient(null);
+                  }}
+                >
                   <option value="">Select customer</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -213,6 +243,57 @@ export default function CreateInvoiceModal({
                   ))}
                 </select>
               </label>
+              {billedRecipient ? (
+                <div className="ep-invoices-rail-banner" role="status">
+                  <strong>Billing {billedRecipient.name}</strong>
+                  <span className="ep-invoices-muted">
+                    From Recipients
+                    {billedRecipient.email ? ` · ${billedRecipient.email}` : ""}
+                    {billedRecipient.phone ? ` · ${billedRecipient.phone}` : ""}
+                  </span>
+                  <button type="button" className="ep-invoices-btn ep-invoices-btn--ghost" onClick={() => setBilledRecipient(null)}>
+                    Change
+                  </button>
+                </div>
+              ) : pickingRecipient ? (
+                <label>
+                  <span className="ep-invoices-field-label">Choose from recipients</span>
+                  {recipientsQuery.isPending ? (
+                    <span className="ep-invoices-muted" role="status">
+                      Loading recipients…
+                    </span>
+                  ) : recipientsQuery.isError ? (
+                    <span className="ep-invoices-error" role="alert">
+                      Couldn’t load recipients. Try again in a moment.
+                    </span>
+                  ) : recipientsQuery.data.recipients.length === 0 ? (
+                    <span className="ep-invoices-muted">No saved recipients yet.</span>
+                  ) : (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const picked = recipientsQuery.data.recipients.find((r) => r.id === e.target.value);
+                        if (!picked) return;
+                        setBilledRecipient(picked);
+                        setCustomerId("");
+                        setPickingRecipient(false);
+                      }}
+                    >
+                      <option value="">Select recipient</option>
+                      {recipientsQuery.data.recipients.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                          {r.email ? ` · ${r.email}` : r.phone ? ` · ${r.phone}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              ) : (
+                <button type="button" className="ep-invoices-btn ep-invoices-btn--ghost" onClick={() => setPickingRecipient(true)}>
+                  Choose from recipients
+                </button>
+              )}
               {!showNewCustomer ? (
                 <button type="button" className="ep-invoices-btn ep-invoices-btn--ghost" onClick={() => setShowNewCustomer(true)}>
                   + Add customer
@@ -224,6 +305,10 @@ export default function CreateInvoiceModal({
                     <input placeholder="Email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
                   </div>
                   <input placeholder="Country (optional)" value={newCountry} onChange={(e) => setNewCountry(e.target.value)} />
+                  <label className="ep-invoices-check">
+                    <input type="checkbox" checked={saveNewAsRecipient} onChange={(e) => setSaveNewAsRecipient(e.target.checked)} />
+                    Save this client to Recipients
+                  </label>
                   <div className="ep-invoices-inline-actions">
                     <button
                       type="button"
@@ -376,13 +461,13 @@ export default function CreateInvoiceModal({
 
         {step === 3 ? (
           <div className="ep-invoices-form">
-            <p>This is what {selectedCustomer?.name} will see on the invoice.</p>
+            <p>This is what {client?.name} will see on the invoice.</p>
             <InvoicePreviewCard
               branding={brandingQuery.data}
               invoiceNumber={invoiceNumberHint}
               amount={total}
               currency={currency}
-              customerName={selectedCustomer?.name}
+              customerName={client?.name}
               description={description}
               dueDate={dueDate}
             />

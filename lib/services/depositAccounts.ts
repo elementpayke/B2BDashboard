@@ -1,6 +1,7 @@
 import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
 import { isAllowlistedStellarStable } from "@/lib/config/stellarFeatures";
 import { formatAccountBalance, pickAvailableBalance } from "@/lib/services/balances";
+import { feeConsentFields, type AccountFeeConsent } from "@/lib/services/accountFees";
 
 /**
  * Deposit ("currency") accounts — IBAN/bank coordinates issued by the provider.
@@ -103,8 +104,131 @@ export function supportedCurrenciesFromEligibility(
 }
 
 /**
+ * How many open accounts a business may hold in one currency.
+ *
+ * The banking provider decides this, not the dashboard: the backend forwards it
+ * as `max_accounts_per_currency`. A backend that doesn't send it yet means one
+ * per currency, which every provider supports.
+ */
+export function maxAccountsPerCurrency(
+  eligibility: { max_accounts_per_currency?: number | null } | null | undefined,
+): number {
+  const raw = Number(eligibility?.max_accounts_per_currency);
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+}
+
+/**
+ * Open accounts per ISO currency. Counts distinct account ids, so the same
+ * account listed twice (it can arrive under two entity ids) counts once.
+ */
+export function fiatAccountCounts(
+  accounts: Array<{ id?: string | null; currency?: string | null }>,
+): Record<string, number> {
+  const seen = new Set<string>();
+  const counts: Record<string, number> = {};
+  for (const account of accounts) {
+    const code = (account.currency || "").trim().toUpperCase();
+    if (!code) continue;
+    const id = String(account.id ?? "").trim();
+    if (id) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    counts[code] = (counts[code] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** ISO currencies that already hold as many accounts as the provider allows. */
+export function fullFiatCurrencyCodes(
+  accounts: Array<{ id?: string | null; currency?: string | null }>,
+  max: number,
+): Set<string> {
+  const limit = Number.isInteger(max) && max >= 1 ? max : 1;
+  const full = new Set<string>();
+  for (const [code, count] of Object.entries(fiatAccountCounts(accounts))) {
+    if (count >= limit) full.add(code);
+  }
+  return full;
+}
+
+function sameAccountName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = (a || "").trim().replace(/\s+/g, " ").toLowerCase();
+  const right = (b || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return Boolean(left) && left === right;
+}
+
+/** Names already used by open accounts, per ISO currency. */
+export function fiatAccountNamesByCurrency(
+  accounts: Array<{ currency?: string | null; display_name?: string | null }>,
+): Record<string, string[]> {
+  const names: Record<string, string[]> = {};
+  for (const account of accounts) {
+    const code = (account.currency || "").trim().toUpperCase();
+    const name = (account.display_name || "").trim();
+    if (!code || !name) continue;
+    (names[code] ??= []).push(name);
+  }
+  return names;
+}
+
+/** True when an open account in this currency already carries this name. */
+export function isFiatAccountNameTaken(
+  namesByCurrency: Record<string, readonly string[]> | null | undefined,
+  currencyCode: string,
+  name: string,
+): boolean {
+  const code = currencyCode.trim().toUpperCase();
+  return (namesByCurrency?.[code] ?? []).some((taken) => sameAccountName(taken, name));
+}
+
+/**
+ * What to call a fiat account in a picker: the name the customer gave it with
+ * its currency ("Payroll · USD"), else "USD account". The currency stays in
+ * the label because names only have to differ within one currency.
+ */
+export function fiatAccountLabel(account: {
+  currency?: string | null;
+  display_name?: string | null;
+}): string {
+  const name = (account.display_name || "").trim();
+  const code = (account.currency || "").trim().toUpperCase();
+  if (name) return code ? `${name} · ${code}` : name;
+  return code ? `${code} account` : "Account";
+}
+
+/**
+ * Selection key for a fiat account. By account id, because a currency can hold
+ * several accounts; `fiat:USD` is still understood by `findFiatAccountByKey`.
+ */
+export function fiatAccountKey(account: {
+  id?: string | null;
+  currency?: string | null;
+}): string {
+  const id = String(account.id ?? "").trim();
+  return `fiat:${id || (account.currency || "").trim().toUpperCase()}`;
+}
+
+/**
+ * Resolve a `fiat:<account id>` key, or a legacy `fiat:<CURRENCY>` key, which
+ * means the first account in that currency.
+ */
+export function findFiatAccountByKey<T extends { id?: string | null; currency?: string | null }>(
+  accounts: readonly T[],
+  key: string | null | undefined,
+): T | null {
+  if (!key || !key.startsWith("fiat:")) return null;
+  const ref = key.slice("fiat:".length).trim();
+  if (!ref) return null;
+  return (
+    accounts.find((a) => String(a.id ?? "").trim() === ref) ??
+    accounts.find((a) => (a.currency || "").trim().toUpperCase() === ref.toUpperCase()) ??
+    null
+  );
+}
+
+/**
  * ISO currencies that already have a listed fiat deposit account.
- * Create is create-or-refresh upstream — UI should not look like a second issue.
  */
 export function occupiedFiatCurrencyCodes(
   accounts: Array<{ currency?: string | null }>,
@@ -126,6 +250,19 @@ export function isFiatCurrencyOccupied(
   return occupiedFiatCurrencyCodes(accounts).has(code);
 }
 
+/**
+ * Rail chip for a fiat account card ("ACH · Wire · SWIFT"). US accounts carry
+ * a routing and account number, not an IBAN (M-05).
+ */
+export function fiatRailLabel(code: string): string {
+  const c = code.trim().toUpperCase();
+  if (c === "EUR") return "IBAN · SEPA";
+  if (c === "GBP") return "IBAN · Faster Pay";
+  if (c === "USD") return "ACH · Wire · SWIFT";
+  if (c === "KES") return "Mobile money";
+  return "Bank transfer";
+}
+
 /** Flag-image ISO for a currency code, for the same chip/card UI used elsewhere. */
 export function currencyIso(code: string | null | undefined): string | null {
   if (!code) return null;
@@ -133,16 +270,31 @@ export function currencyIso(code: string | null | undefined): string | null {
   return CURRENCY_OPTIONS.find((c) => c.code === norm)?.iso ?? null;
 }
 
-/** Human label for a currency code, falling back to the raw code. */
+/**
+ * English name of an ISO 4217 code ("Ugandan Shilling" for UGX), or null when
+ * the runtime doesn't know it. Used for currencies the backend offers before
+ * `CURRENCY_OPTIONS` has an entry for them (L-10).
+ */
+export function isoCurrencyName(code: string): string | null {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code);
+    if (!name || name.toUpperCase() === code) return null;
+    return name.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  } catch {
+    return null;
+  }
+}
+
+/** Human label for a currency code, falling back to the ISO name, then the raw code. */
 export function currencyLabel(code: string | null | undefined): string {
   if (!code) return "—";
   const norm = code.trim().toUpperCase();
-  return CURRENCY_OPTIONS.find((c) => c.code === norm)?.label ?? norm;
+  return CURRENCY_OPTIONS.find((c) => c.code === norm)?.label ?? isoCurrencyName(norm) ?? norm;
 }
 
 /**
- * `CURRENCY_OPTIONS` plus a synthetic entry (raw code as its own label, no
- * flag) for any backend-declared currency this dashboard has no display
+ * `CURRENCY_OPTIONS` plus a synthetic entry (its ISO name, or the raw code
+ * when the runtime has none; no flag) for any backend-declared currency this dashboard has no display
  * metadata for yet — so a brand-new Nuvion-backed currency still renders in
  * the picker instead of being silently dropped.
  */
@@ -153,7 +305,7 @@ export function currencyOptionsFor(supportedCurrencies: readonly string[]): Curr
     const code = raw.trim().toUpperCase();
     if (!code || known.has(code)) continue;
     known.add(code);
-    extras.push({ code, label: code, iso: null });
+    extras.push({ code, label: isoCurrencyName(code) ?? code, iso: null });
   }
   return extras.length ? [...CURRENCY_OPTIONS, ...extras] : CURRENCY_OPTIONS;
 }
@@ -261,8 +413,15 @@ export type DepositAccount = {
   /** Mexico. */
   clabe?: string | null;
   bank_name?: string | null;
+  display_name?: string | null;
   bank_address?: Record<string, unknown> | null;
   reference?: string | null;
+  /**
+   * The account's number inside the banking partner, shown as the Mboka
+   * number. It exists before any bank details: on a `pending` account it
+   * means transfers between own accounts and card funding already work.
+   */
+  internal_account_number?: string | null;
   destination_wallet?: string | null;
   destination_asset?: string | null;
   destination_network?: string | null;
@@ -407,11 +566,41 @@ export type DepositAccountEligibility = {
   verification_status: string;
   /** Live currency/rail list — see `SupportedAccountDescriptor`. */
   supported_accounts?: SupportedAccountDescriptor[];
+  /** Provider's limit on open accounts per currency — see `maxAccountsPerCurrency`. */
+  max_accounts_per_currency?: number | null;
+  /** Fee schedule the `monthly_maintenance_fee` figures came from. Sent back
+   * as `fee_schedule_version` when the user accepts the fee. Not on bootstrap. */
+  fee_schedule_version?: string | null;
+  /** Upstream disclaimer copy for those figures. */
+  fee_disclaimer?: string | null;
 };
+
+/**
+ * A pending account that already exists at the banking partner. It can move
+ * money between the business's own accounts and fund cards; only receiving
+ * from outside waits for the bank details.
+ */
+export function isPendingButUsable(
+  account: { status?: string | null; internal_account_number?: string | null } | null | undefined,
+): boolean {
+  if (!account) return false;
+  return (
+    (account.status || "").trim().toLowerCase() === "pending" &&
+    Boolean((account.internal_account_number || "").trim())
+  );
+}
+
+/** Status wording for an account, aware of the pending-but-usable case. */
+export function describeDepositAccount(
+  account: Pick<DepositAccount, "status" | "internal_account_number">,
+): string {
+  if (isPendingButUsable(account)) return "Open — no bank details yet";
+  return describeDepositAccountStatus(account.status);
+}
 
 const STATUS_LABELS: Record<DepositAccountStatus, string> = {
   active: "Active",
-  pending: "Pending",
+  pending: "Pending — details being issued",
   unavailable: "Unavailable",
   deposit_unavailable: "Unavailable",
   closed: "Closed",
@@ -474,22 +663,28 @@ export function formatDepositAccountBalance(
 /**
  * Pure mapper from a raw `DepositAccountOut` to display-ready card fields.
  */
+function publicBankName(value: string | null | undefined): string | null {
+  const name = (value || "").trim();
+  if (!name || /^nuv$/i.test(name)) return null;
+  return name;
+}
+
 export function mapDepositAccountToCardView(account: DepositAccount): DepositAccountCardView {
   const primaryDetail = account.iban
     ? maskAccountIdentifier(account.iban)
     : account.status === "deposit_unavailable" || account.status === "unavailable"
       ? "Deposit rail unavailable"
-      : account.bank_name || account.instructions || "Coordinates pending";
+      : publicBankName(account.bank_name) || account.instructions || "Details being issued";
   const secondaryDetail = [account.bic, account.account_holder_name]
     .filter((v): v is string => Boolean(v))
     .join(" · ");
   const balance = formatDepositAccountBalance(account);
   return {
     currency: account.currency,
-    name: currencyLabel(account.currency),
+    name: account.display_name?.trim() || currencyLabel(account.currency),
     iso: currencyIso(account.currency),
     status: account.status,
-    statusLabel: describeDepositAccountStatus(account.status),
+    statusLabel: describeDepositAccount(account),
     primaryDetail,
     secondaryDetail,
     balance,
@@ -555,7 +750,9 @@ export function buildDepositAccountDetailRows(account: DepositAccount): DepositA
   }
   const bankName = nonEmpty(account.bank_name);
   const holder = nonEmpty(account.account_holder_name);
-  const reference = nonEmpty(account.reference);
+  // The top-up reference and the internal account number are the same
+  // number; the latter is all a pending account has.
+  const reference = nonEmpty(account.reference) || nonEmpty(account.internal_account_number);
   const wallet = nonEmpty(account.destination_wallet);
   const bankAddress = formatBankAddress(account.bank_address);
   if (bankName) rows.push({ label: "Bank", value: bankName, copyValue: bankName });
@@ -922,22 +1119,24 @@ export function listedDepositAccounts(accounts: readonly DepositAccount[]): Depo
 export type CreateBankAccountInput = {
   currency: string;
   /**
-   * Label the user typed. The API has no name field yet, so this is not sent —
-   * see `buildCreateBankAccountPayload`.
+   * Label the user typed. Sent as `account_name` and stored on the account.
    */
   accountName?: string;
   walletAddress?: string;
   /** Only sent when the chosen currency's descriptor declares a country —
    * most currencies map to exactly one country and don't need this. */
   countryCode?: string;
+  /**
+   * The business already holds this currency and wants another account.
+   * Without it the backend returns the account already held. Needs a name.
+   */
+  additional?: boolean;
+  /** Set once the user ticked the monthly fee box (see `feeConsentFields`). */
+  feeConsent?: AccountFeeConsent | null;
 };
 
 /**
  * Build the create-account request body.
- *
- * Deliberately omits the account name: `DepositAccountCreateIn` has no such
- * field and Pydantic drops unknown keys, so sending it would look like it
- * saved while silently discarding it.
  *
  * `supportedCurrencies` defaults to the static USD/EUR constant; callers
  * with live eligibility data should pass the resolved list from
@@ -952,15 +1151,50 @@ export function buildCreateBankAccountPayload(
   if (!isCurrencySupported(currency, supportedCurrencies)) {
     throw new Error(`${currency} accounts aren't available yet.`);
   }
-  const body: { currency: string; wallet_address?: string; country_code?: string } = {
+  const body: {
+    currency: string;
+    wallet_address?: string;
+    country_code?: string;
+    account_name?: string;
+    additional?: boolean;
+    fee_acknowledged?: true;
+    fee_schedule_version?: string;
+  } = {
     currency,
+    ...feeConsentFields(input.feeConsent),
   };
+  if (input.accountName?.trim()) body.account_name = input.accountName.trim();
+  if (input.additional) {
+    if (!body.account_name) throw new Error("Give the account a name.");
+    body.additional = true;
+  }
   if (input.walletAddress) body.wallet_address = input.walletAddress;
   if (input.countryCode) body.country_code = input.countryCode;
   return body;
 }
 
+/** Who a Mboka number belongs to, for confirming a transfer before it is sent. */
+export type TransferRecipient = {
+  /** Use as `destination_account_id` on the book-transfer preview. */
+  account_id: string;
+  currency: string;
+  holder_name: string;
+  /** True when the number is one of the caller's own accounts. */
+  is_own: boolean;
+};
+
 export const depositAccountsApi = {
+  /**
+   * Find the Mboka account a number belongs to, in one currency. A wrong,
+   * closed or other-currency number all come back as the same 404.
+   */
+  findRecipient: (mbokaNumber: string, currency: string) =>
+    apiEnvelope<TransferRecipient>(
+      "GET",
+      `/v1/iban/accounts/recipient?mboka_number=${encodeURIComponent(
+        mbokaNumber.replace(/\s+/g, ""),
+      )}&currency=${encodeURIComponent(currency.trim().toUpperCase())}`,
+    ),
   eligibility: () =>
     apiEnvelope<DepositAccountEligibility>(
       "GET",
@@ -975,6 +1209,16 @@ export const depositAccountsApi = {
         "/v1/iban/accounts",
         buildCreateBankAccountPayload(input, supportedCurrencies),
       ),
+    ),
+  /**
+   * Generate the bank details of a pending account. The banking provider
+   * charges for this, so call it only from an explicit user action. Returns
+   * the account: `active` once the details exist, else still `pending`.
+   */
+  requestBankDetails: (accountId: string) =>
+    apiEnvelope<DepositAccount>(
+      "POST",
+      `/v1/iban/accounts/${encodeURIComponent(accountId)}/bank-details`,
     ),
   /**
    * On-demand sync: queries Nuvion live and reconciles Mboka's/the

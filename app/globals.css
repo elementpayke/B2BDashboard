@@ -521,6 +521,36 @@ select option {
   white-space: nowrap;
 }
 
+/* Sortable table head — inherits the head's uppercase micro type */
+.ep-activity__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.ep-activity__sort:hover,
+.ep-activity__sort--active {
+  color: var(--ink);
+}
+
+.ep-activity__sort-icon {
+  font-size: 10px;
+  opacity: 0.45;
+}
+
+.ep-activity__sort--active .ep-activity__sort-icon {
+  opacity: 1;
+}
+
 @media (min-width: 640px) {
   .ep-activity__header {
     padding: 16px 20px;
@@ -845,21 +875,21 @@ select option {
 
 .ep-txn-detail__hero {
   text-align: center;
-  padding: 8px 0 2px;
+  padding: 4px 0 0;
 }
 
 .ep-txn-detail__amount {
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 .ep-txn-detail__party {
   margin-top: 6px;
-  font-size: 12.5px;
-  color: var(--muted);
+  font-size: 14px;
+  color: var(--ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -870,6 +900,9 @@ select option {
 .ep-txn-detail__status {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   margin-top: 10px;
 }
 
@@ -893,6 +926,36 @@ select option {
   background: currentColor;
   flex-shrink: 0;
   opacity: 0.55;
+}
+
+.ep-txn-detail__failure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--red-tint);
+  color: var(--red-text);
+}
+
+.ep-txn-detail__failure-title {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ep-txn-detail__failure-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.ep-txn-detail__failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .ep-txn-detail__live--fetching .ep-txn-detail__live-dot {
@@ -1058,9 +1121,159 @@ select option {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
+  font-size: 13px;
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.ep-txn-detail__direction {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* One plain sentence; the step list stays one tap away. */
+.ep-txn-detail__outcome {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface2);
+}
+
+.ep-txn-detail__outcome-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.ep-txn-detail__steps-toggle {
+  margin: 8px -6px -6px;
+  padding: 6px;
+  min-height: 32px;
+  border: none;
+  background: none;
+  color: var(--indigo-text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ep-txn-detail__steps-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* Who was paid, or who paid, with the account's own mark. */
+.ep-txn-detail__party-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface2);
+}
+
+.ep-txn-detail__party-mark {
+  flex-shrink: 0;
+  display: block;
+}
+
+.ep-txn-detail__party-text {
+  min-width: 0;
+}
+
+.ep-txn-detail__party-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ep-txn-detail__party-sub {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ep-txn-detail__refs-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ep-txn-detail__refs-list {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.ep-txn-detail__ref {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ep-txn-detail__ref:last-child {
+  border-bottom: none;
+}
+
+.ep-txn-detail__ref-text {
+  min-width: 0;
+  flex-grow: 1;
+}
+
+.ep-txn-detail__ref-label {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted2);
+}
+
+.ep-txn-detail__ref-value {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ep-txn-detail__copy {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
   font-size: 12.5px;
-  padding: 11px 0;
-  border-bottom: 1px dashed var(--border);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ep-txn-detail__copy:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ep-txn-detail__receipt-hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted2);
 }
 
 .ep-txn-detail__row--last {
@@ -1070,6 +1283,7 @@ select option {
 
 .ep-txn-detail__label {
   color: var(--muted);
+  font-size: 12.5px;
   flex-shrink: 0;
 }
 
@@ -8083,6 +8297,10 @@ button.ep-home__stat:focus-visible {
   line-height: 1.35;
 }
 
+.ep-acct-detail__hero-extra {
+  margin-top: 16px;
+}
+
 .ep-acct-detail__ranges {
   display: flex;
   gap: 4px;
@@ -11622,6 +11840,47 @@ button.ep-card-face:focus-visible {
   display: block;
 }
 
+.ep-card-create__type {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ep-card-create__type-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-card-create__type-option[aria-checked="true"] {
+  border-color: var(--indigo);
+  background: var(--indigo-tint);
+  box-shadow: 0 0 0 1px var(--indigo);
+}
+
+.ep-card-create__type-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ep-card-create__type-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ep-card-create__type-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
 .ep-card-create__holder {
   margin: 0;
   padding: 0;
@@ -14680,7 +14939,10 @@ button.ep-card-face:focus-visible {
 
 /* ── CCTP Modal & Transaction Detail ───────────────────────────────── */
 
-.ep-modal {
+/* Backdrop behind the CCTP detail modal. Its own class on purpose: this rule
+   used to target `.ep-modal`, which centred every dialog's column and clipped
+   the top of any form taller than the screen (issue H-01). */
+.ep-cctp-scrim {
   position: fixed;
   top: 0;
   left: 0;
@@ -16031,3 +16293,315 @@ button.ep-card-face:focus-visible {
   font-size: 12px;
 }
 
+
+/* Failed (never-issued) card: confirm-then-remove actions. */
+.ep-cards__pill--danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.ep-cards__remove-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ep-cards__remove-note[role="alert"] {
+  color: var(--red);
+}
+
+/* Create-card modal: small helper line under a field or section. */
+.ep-card-create__hint {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* ChoicePicker rows with a balance / reason (e.g. the card "Funded from" picker). */
+.ep-choice-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ep-choice-option__desc {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.ep-choice-option__trailing {
+  margin-left: auto;
+  padding-left: 12px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.ep-choice__value:has(.ep-choice-option__trailing) {
+  flex: 1;
+}
+
+.ep-choice-option[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ep-choice-option[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+/* Create card fits one screen: smaller preview, tighter rhythm. Shrinks the
+   preview further on short viewports so the submit button never needs a scroll. */
+.ep-card-create {
+  gap: 12px;
+}
+
+.ep-card-create .ep-card-preview {
+  max-width: min(300px, 100%);
+}
+
+@media (max-height: 820px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(240px, 100%);
+  }
+}
+
+@media (max-height: 700px) {
+  .ep-card-create .ep-card-preview {
+    max-width: min(190px, 100%);
+  }
+  .ep-card-create {
+    gap: 10px;
+  }
+}
+
+.ep-card-create__type-option {
+  padding: 8px 12px;
+}
+
+/* Card detail: named actions (icon + label), Delete in the danger tone. */
+.ep-card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.ep-card-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface2);
+  color: var(--ink);
+  font-family: "Space Grotesk", sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ep-card-action:hover:not(:disabled) {
+  background: var(--surface3);
+}
+
+.ep-card-action:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
+.ep-card-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ep-card-action[data-active="true"] {
+  border-color: var(--indigo);
+  color: var(--indigo-text);
+  background: var(--indigo-tint);
+}
+
+.ep-card-action__icon {
+  display: flex;
+}
+
+.ep-card-action__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ep-card-action--danger {
+  color: var(--red);
+}
+
+.ep-card-action--danger:hover:not(:disabled) {
+  background: var(--red-tint);
+}
+
+/* components/ui/Toast entrance (kept here: no arbitrary animations in TSX). */
+@keyframes ep-toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="toast"] {
+    animation: ep-toast-in 220ms ease-out;
+  }
+}
+
+/* Card spend rows: logo · name/time · card · category · status · amount
+   (desktop). Mobile keeps logo · name/time · amount. */
+.ep-card-spend__category {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  /* Fixed tracks so every row lines up, whatever the card name, category
+     or status length. */
+  .ep-card-spend__row {
+    grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) 92px 104px;
+  }
+
+  .ep-card-spend__last4 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ep-card-spend__card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .ep-card-spend__card-name {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ep-card-spend__card-digits {
+    font-size: 11.5px;
+  }
+
+  .ep-card-spend__last4 .ep-card-brand {
+    height: 14px;
+    width: auto;
+  }
+
+  .ep-card-spend__category {
+    display: block;
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: start;
+    max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ep-card-spend__category[data-empty="true"] {
+    border-color: transparent;
+    padding: 0;
+  }
+
+  .ep-card-spend__row .ep-activity__badge {
+    grid-column: 5;
+  }
+
+  .ep-card-spend__amount {
+    grid-column: 6;
+  }
+}
+
+/* Tablet: the card's name matters more than the category chip. */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .ep-card-spend__row {
+    grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr) 0 92px 96px;
+  }
+
+  .ep-card-spend__category {
+    visibility: hidden;
+  }
+}
+
+/* L-08, L-10: title for modals that have no header of their own. */
+.ep-modal__shell-title {
+  font-size: 20px;
+  padding: 4px 48px 12px 24px;
+}
+
+/* ── Public pay page backdrop ───────────────────────────────────
+   A soft indigo wash on bone so the page reads as Mboka before the payer
+   reads a word. Phones get one glow at the top; from the desktop breakpoint
+   the form sits in a panel on a wider wash with two faint Chamfer marks.
+   Brand tokens only, so it follows light and dark. */
+[data-slot="pay-page"] {
+  /* clip, not hidden: hidden would make this the scroll container and unstick the pay button. */
+  overflow: clip;
+  background:
+    radial-gradient(130% 46% at 50% -12%, color-mix(in srgb, var(--indigo) 13%, transparent), transparent 72%),
+    var(--bg);
+}
+
+@media (min-width: 900px) {
+  [data-slot="pay-page"] {
+    background:
+      radial-gradient(46% 62% at 0% 0%, color-mix(in srgb, var(--indigo) 20%, transparent), transparent 70%),
+      radial-gradient(42% 58% at 100% 100%, color-mix(in srgb, var(--indigo) 16%, transparent), transparent 70%),
+      var(--bg);
+  }
+
+  [data-slot="pay-page"]::before,
+  [data-slot="pay-page"]::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    background: var(--indigo);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M24 18H35V35H18V24Z' fill-opacity='.45'/%3E%3Cpath d='M9 9H26V20L20 26H9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M24 18H35V35H18V24Z' fill-opacity='.45'/%3E%3Cpath d='M9 9H26V20L20 26H9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  [data-slot="pay-page"]::before {
+    width: 560px;
+    height: 560px;
+    right: -150px;
+    bottom: -170px;
+    opacity: 0.07;
+  }
+
+  [data-slot="pay-page"]::after {
+    width: 300px;
+    height: 300px;
+    left: -90px;
+    top: -90px;
+    opacity: 0.05;
+  }
+}

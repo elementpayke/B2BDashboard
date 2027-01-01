@@ -3,6 +3,8 @@ import MbokaLogo from "@/components/brand/MbokaLogo";
 import MbokaMark from "@/components/brand/MbokaMark";
 import React, { useEffect, useId, useRef, useState } from "react";
 import StatusBadge from "@/components/ui/StatusBadge";
+import AssetMark from "@/components/money/AssetMark";
+import { copyText } from "@/lib/clipboard";
 import { NO_FEE_TEXT, feeState } from "@/components/money/FeeDisclosure";
 import {
   buildReceiptPdfBlob,
@@ -31,6 +33,9 @@ import {
   receiptPaymentMethod,
   receiptPaymentRefLabel,
 } from "@/lib/documents/transactionReceipt";
+import { isTerminalOrderStatus } from "@/lib/services/orderStatus";
+import { describeTransactionLegs } from "@/lib/services/transactionPresentation";
+import type { OrderFailure } from "@/lib/services/orders";
 
 export type TxDetailModalProps = {
   txDetail: any;
@@ -38,7 +43,93 @@ export type TxDetailModalProps = {
   isLoading?: boolean;
   /** Non-null while the order hasn't reached a terminal status yet. */
   liveStatus?: { label: string; isFetching: boolean } | null;
+  /** `failure` from GET /v1/orders/{id}; the transactions read does not carry it. */
+  failure?: OrderFailure | null;
+  /** Starts a new send. Offered when the failure says a retry can work. */
+  onRetry?: () => void;
+  onContactSupport?: () => void;
 };
+
+const FAILURE_STATUSES = new Set(["failed", "refunded", "canceled"]);
+const GENERIC_FAILURE = "The payment could not be completed.";
+
+/**
+ * The "Tracking live" banner, or null. Only shown once a status read has
+ * confirmed the order is still moving: while loading, after an error, or when
+ * either the list row or the read is already final, there is nothing to track.
+ */
+export function txLiveStatusFor(opts: {
+  detailStatus: string | null | undefined;
+  polledStatus: string | null | undefined;
+  isFetching: boolean;
+}): { label: string; isFetching: boolean } | null {
+  if (!opts.polledStatus) return null;
+  const detail = (opts.detailStatus || "").toLowerCase();
+  if (isTerminalOrderStatus(detail) || isTerminalOrderStatus(opts.polledStatus)) return null;
+  return {
+    label:
+      opts.polledStatus === "frozen"
+        ? "Frozen — needs review"
+        : "Tracking live — updates automatically",
+    isFetching: opts.isFetching,
+  };
+}
+
+/** Row label for `updated_at`: on a final status it is when the order ended. */
+function updatedLabel(status: string | null | undefined): string {
+  switch ((status || "").toLowerCase()) {
+    case "completed":
+      return "Settled";
+    case "failed":
+      return "Failed";
+    case "refunded":
+      return "Refunded";
+    case "canceled":
+      return "Canceled";
+    default:
+      return "Last updated";
+  }
+}
+
+function FailureNotice({
+  failure,
+  reference,
+  onRetry,
+  onContactSupport,
+}: {
+  failure: OrderFailure | null | undefined;
+  reference: string;
+  onRetry?: () => void;
+  onContactSupport?: () => void;
+}) {
+  const fix = failure?.fix ?? "contact_support";
+  const canRetry = Boolean(onRetry) && (fix === "retry" || fix === "edit_recipient");
+  return (
+    <div className="ep-txn-detail__failure" role="alert">
+      <p className="ep-txn-detail__failure-title">Why this payment failed</p>
+      <p className="ep-txn-detail__failure-message">{failure?.message || GENERIC_FAILURE}</p>
+      {canRetry || onContactSupport ? (
+        <div className="ep-txn-detail__failure-actions">
+          {canRetry ? (
+            <button type="button" className="ep-btn-primary" onClick={onRetry}>
+              {fix === "edit_recipient" ? "Edit recipient and send again" : "Send again"}
+            </button>
+          ) : null}
+          {onContactSupport ? (
+            <button
+              type="button"
+              className="ep-btn-secondary"
+              onClick={onContactSupport}
+              aria-label={reference ? `Contact support about ${reference}` : "Contact support"}
+            >
+              Contact support
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 type StepState = "done" | "current" | "upcoming" | "failed";
 
@@ -188,46 +279,6 @@ function DetailRow({
   );
 }
 
-/** Hero disc icon: tick when settled, clock while pending, cross on failure. */
-function StatusGlyph({ tone }: { tone: "success" | "warning" | "danger" | "neutral" }) {
-  const common = {
-    viewBox: "0 0 24 24",
-    width: 22,
-    height: 22,
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2.4,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-  };
-  if (tone === "success") {
-    return (
-      <svg {...common}>
-        <path d="M5 12.5l4.5 4.5L19 7.5" />
-      </svg>
-    );
-  }
-  if (tone === "danger") {
-    return (
-      <svg {...common}>
-        <path d="M7 7l10 10M17 7L7 17" />
-      </svg>
-    );
-  }
-  if (tone === "warning") {
-    return (
-      <svg {...common}>
-        <circle cx="12" cy="12" r="8" />
-        <path d="M12 8v4.5l3 1.8" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common}>
-      <path d="M7 12h10" />
-    </svg>
-  );
-}
 
 function ActionIcon({ kind }: { kind: "share" | "download" }) {
   return (
@@ -259,7 +310,31 @@ function ActionIcon({ kind }: { kind: "share" | "download" }) {
   );
 }
 
-function ReceiptActions({ txDetail }: { txDetail: any }) {
+/** One reference, copied on its own, confirming "Copied" in place. */
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [done]);
+  return (
+    <button
+      type="button"
+      className="ep-txn-detail__copy"
+      aria-label={`Copy ${label}`}
+      onClick={() => {
+        void copyText(value).then((ok) => {
+          if (ok) setDone(true);
+        });
+      }}
+    >
+      {done ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function ReceiptActions({ txDetail, settled }: { txDetail: any; settled: boolean }) {
   const [open, setOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -380,18 +455,24 @@ function ReceiptActions({ txDetail }: { txDetail: any }) {
           </div>
         ) : null}
       </div>
-      <button
-        type="button"
-        className="ep-btn-primary ep-txn-detail__receipt"
-        onClick={() => {
-          const pdf = buildReceiptPdfBlob(doc, filename);
-          downloadPdfBlob(pdf.blob, pdf.filename);
-          setToast("PDF saved");
-        }}
-      >
-        <ActionIcon kind="download" />
-        <span>Download receipt</span>
-      </button>
+      {/* A receipt is proof the money arrived, so it is offered only once the
+          payment has settled. Before then the details above are what to share. */}
+      {settled ? (
+        <button
+          type="button"
+          className="ep-btn-primary ep-txn-detail__receipt"
+          onClick={() => {
+            const pdf = buildReceiptPdfBlob(doc, filename);
+            downloadPdfBlob(pdf.blob, pdf.filename);
+            setToast("PDF saved");
+          }}
+        >
+          <ActionIcon kind="download" />
+          <span>Download receipt</span>
+        </button>
+      ) : (
+        <span className="ep-txn-detail__receipt-hint">Receipt available once settled.</span>
+      )}
       {toast ? (
         <div className="ep-txn-detail__toast" role="status" aria-live="polite">
           {toast}
@@ -401,7 +482,16 @@ function ReceiptActions({ txDetail }: { txDetail: any }) {
   );
 }
 
-export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDetailModalProps) {
+export default function TxDetailModal({
+  txDetail,
+  isLoading,
+  liveStatus,
+  failure,
+  onRetry,
+  onContactSupport,
+}: TxDetailModalProps) {
+  // Hooks must run before the early return below.
+  const [showSteps, setShowSteps] = useState(false);
   if (!txDetail) {
     return isLoading ? (
       <div className="ep-txn-detail__loading" role="status" aria-live="polite">
@@ -448,18 +538,23 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
   const accountNumber =
     typeof txDetail.accountNumber === "string" ? txDetail.accountNumber.trim() : "";
 
-  // Web2 detail rows — what a client needs when sharing proof of payment.
-  const rows: { label: string; value: React.ReactNode; mono?: boolean }[] = [
-    { label: "Reference", value: txDetail.ref, mono: true },
-    { label: "Type", value: txDetail.type },
-    { label: "Payment method", value: paymentMethod },
-  ];
-  if (partyName) {
-    rows.push({
-      label: receiptPartyLabel(txDetail.direction || ""),
-      value: partyName,
-    });
+  // Two groups: the rows a business owner reads, and the references they
+  // share as proof. References copy one at a time; detail rows do not.
+  const references: { label: string; value: React.ReactNode; copy?: string }[] = [];
+  if (typeof txDetail.ref === "string" && txDetail.ref.trim()) {
+    references.push({ label: "Reference", value: txDetail.ref.trim(), copy: txDetail.ref.trim() });
   }
+  const rows: { label: string; value: React.ReactNode; mono?: boolean }[] = [];
+  if (created) rows.push({ label: "Date", value: created, mono: true });
+  // A payout funded from another currency: the hero shows what left the
+  // account, this row what the recipient was paid.
+  const receiveLabel =
+    typeof txDetail.receiveLabel === "string" ? txDetail.receiveLabel.trim() : "";
+  if (receiveLabel) {
+    rows.push({ label: "Recipient gets", value: receiveLabel, mono: true });
+  }
+  const legLines = describeTransactionLegs(Array.isArray(txDetail.legs) ? txDetail.legs : null);
+  rows.push({ label: "Payment type", value: paymentMethod });
   if (accountName && accountName.toLowerCase() !== partyName.toLowerCase()) {
     rows.push({
       label: "Account name",
@@ -496,14 +591,14 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
     });
   }
   if (paymentRef) {
-    rows.push({
+    references.push({
       label: receiptPaymentRefLabel(
         txDetail.provider,
         txDetail.railType,
         txDetail.networkName,
       ),
       value: paymentRef,
-      mono: true,
+      copy: paymentRef,
     });
   }
 
@@ -542,9 +637,9 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
   const sourceExplorerUrl = getExplorerUrl(sourceTx, sourceChain);
 
   if (collect && sourceTx) {
-    rows.push({
+    references.push({
       label: sourceChain ? `${formatNetworkLabel(sourceChain)} deposit` : "Source deposit",
-      mono: true,
+      copy: sourceTx,
       value: sourceExplorerUrl ? (
         <a href={sourceExplorerUrl} target="_blank" rel="noopener noreferrer" className="ep-txn-detail__hash-link">
           <span className="ep-txn-detail__hash">{shortHash(sourceTx)}</span>
@@ -557,9 +652,9 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
   }
   if (collect && burnTx) {
     const burnExplorerUrl = getExplorerUrl(burnTx, sourceChain);
-    rows.push({
+    references.push({
       label: "Burn",
-      mono: true,
+      copy: burnTx,
       value: burnExplorerUrl ? (
         <a href={burnExplorerUrl} target="_blank" rel="noopener noreferrer" className="ep-txn-detail__hash-link">
           <span className="ep-txn-detail__hash">{shortHash(burnTx)}</span>
@@ -572,9 +667,9 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
   }
   if (collect && mintTx) {
     const mintExplorerUrl = getExplorerUrl(mintTx, "stellar");
-    rows.push({
+    references.push({
       label: "Stellar mint",
-      mono: true,
+      copy: mintTx,
       value: mintExplorerUrl ? (
         <a href={mintExplorerUrl} target="_blank" rel="noopener noreferrer" className="ep-txn-detail__hash-link">
           <span className="ep-txn-detail__hash">{shortHash(mintTx)}</span>
@@ -617,9 +712,9 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
     typeof txDetail.explorerUrl === "string" ? txDetail.explorerUrl.trim() : "";
   // Bank / mobile payouts still have an on-chain crypto leg; link it too.
   if (txHash && !collect) {
-    rows.push({
+    references.push({
       label: "Tx hash",
-      mono: true,
+      copy: txHash,
       value: explorerUrl ? (
         <>
           <span className="ep-txn-detail__hash">{txHash}</span>{" "}
@@ -676,13 +771,42 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
 
   const memo = typeof txDetail.memo === "string" ? txDetail.memo.trim() : "";
   if (memo) {
-    rows.push({ label: "Memo", value: memo, mono: true });
+    rows.push({ label: "Narration", value: memo, mono: true });
   }
 
-  if (created) rows.push({ label: "Time", value: created, mono: true });
-  if (showUpdated && updated) rows.push({ label: "Last updated", value: updated, mono: true });
+  if (showUpdated && updated) {
+    rows.push({ label: updatedLabel(txDetail.status), value: updated, mono: true });
+  }
 
   const status = receiptStatus(txDetail.status);
+  const failed = FAILURE_STATUSES.has(String(txDetail.status || "").toLowerCase());
+  const reference = typeof txDetail.ref === "string" ? txDetail.ref : "";
+
+  const settled = String(txDetail.status || "").toLowerCase() === "completed";
+  // One plain sentence instead of a row of dots. The steps stay, one tap away.
+  const outcome = settled
+    ? txDetail.direction === "in"
+      ? "The money is in your account."
+      : partyName
+        ? `The money has reached ${partyName}.`
+        : "The money has reached its destination."
+    : liveStatus?.label || "This payment is on its way.";
+  const directionLabel =
+    txDetail.direction === "in" ? "Inflow" : txDetail.direction === "out" ? "Outflow" : null;
+  // The counterparty leads, with the account's own mark beside it. On a fiat
+  // rail the account number already has its own labelled row, so the card
+  // carries only the address at the counterparty's end of the transfer — the
+  // one they sent from on money in, the one we paid on money out — which
+  // otherwise has no row of its own.
+  const partySub = !partyName
+    ? ""
+    : isFiatRail
+      ? ""
+      : (txDetail.direction === "in" ? fromAddress : toAddress) || accountNumber;
+  // The From/To row holding that same address would now say it twice.
+  const shownRows = partySub
+    ? rows.filter((row) => !(typeof row.value === "string" && row.value === partySub))
+    : rows;
 
   return (
     <div className="ep-txn-detail">
@@ -693,24 +817,11 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
             Payment receipt
           </span>
         </div>
-        <span className="ep-txn-detail__status-icon" aria-hidden>
-          <StatusGlyph tone={status.tone} />
-        </span>
         <div
           className={`ep-txn-detail__amount ep-mono${txDetail.direction === "in" ? " ep-txn-detail__amount--in" : ""}`}
           style={{ color: txDetail.amountColor || "var(--ink)" }}
         >
           {txDetail.amount}
-        </div>
-        <div className="ep-txn-detail__party">
-          {txDetail.flagUrl ? (
-            <span
-              className="ep-flag"
-              style={{ backgroundImage: `url(${txDetail.flagUrl})` }}
-              aria-hidden
-            />
-          ) : null}
-          <span>{txDetail.client}</span>
         </div>
         <div className="ep-txn-detail__status">
           <StatusBadge
@@ -720,8 +831,34 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
             soft={txDetail.statusSoft}
             size="md"
           />
+          {directionLabel ? (
+            <span className="ep-txn-detail__direction">{directionLabel}</span>
+          ) : null}
         </div>
       </header>
+
+      {failed ? (
+        <FailureNotice
+          failure={failure}
+          reference={reference}
+          onRetry={onRetry}
+          onContactSupport={onContactSupport}
+        />
+      ) : (
+        <div className="ep-txn-detail__outcome">
+          <p className="ep-txn-detail__outcome-text">{outcome}</p>
+          {steps.length > 0 ? (
+            <button
+              type="button"
+              className="ep-txn-detail__steps-toggle"
+              aria-expanded={showSteps}
+              onClick={() => setShowSteps((open) => !open)}
+            >
+              {showSteps ? "Hide steps" : "Show steps"}
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {liveStatus ? (
         <div
@@ -734,6 +871,7 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
         </div>
       ) : null}
 
+      {showSteps || failed ? (
       <ol className="ep-txn-detail__progress" aria-label="Status progression">
         {steps.map((step, index) => {
           // Determine which chain icon to show for CCTP transfers
@@ -771,22 +909,84 @@ export default function TxDetailModal({ txDetail, isLoading, liveStatus }: TxDet
           );
         })}
       </ol>
+      ) : null}
+
+      {partyName ? (
+        <div className="ep-txn-detail__party-card">
+          <AssetMark
+            code={(txDetail.receiveLabel && txDetail.destination_currency) || txDetail.currency || ""}
+            flagUrl={txDetail.flagUrl}
+            network={txDetail.crypto_network}
+            className="ep-txn-detail__party-mark"
+            coinSize={36}
+          />
+          <span className="ep-txn-detail__party-text">
+            <span className="ep-txn-detail__party-name">
+              <span className="ep-txn-detail__sr">
+                {receiptPartyLabel(txDetail.direction || "")}:{" "}
+              </span>
+              {partyName}
+            </span>
+            {partySub ? (
+              <span className="ep-txn-detail__party-sub ep-mono">{partySub}</span>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
 
       <div className="ep-txn-detail__rows">
-        {rows.map((row, i) => (
+        {shownRows.map((row, i) => (
           <DetailRow
             key={row.label}
             label={row.label}
             mono={row.mono}
-            last={i === rows.length - 1}
+            last={i === shownRows.length - 1}
           >
             {row.value}
           </DetailRow>
         ))}
       </div>
+      {legLines.length > 1 ? (
+        <section className="ep-txn-detail__refs" aria-labelledby="ep-txn-legs-title">
+          <h3 id="ep-txn-legs-title" className="ep-txn-detail__refs-title">
+            How it moved
+          </h3>
+          <ol className="ep-txn-detail__refs-list">
+            {legLines.map((leg) => (
+              <li className="ep-txn-detail__ref" key={leg.key}>
+                <span className="ep-txn-detail__ref-text">
+                  <span className="ep-txn-detail__ref-value">{leg.label}</span>
+                  {leg.status ? (
+                    <span className="ep-txn-detail__ref-label">{leg.status}</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
-      {!txDetail.hideReceipt ? (
-        <ReceiptActions txDetail={txDetail} />
+      {references.length > 0 ? (
+        <section className="ep-txn-detail__refs" aria-labelledby="ep-txn-refs-title">
+          <h3 id="ep-txn-refs-title" className="ep-txn-detail__refs-title">
+            References
+          </h3>
+          <div className="ep-txn-detail__refs-list">
+            {references.map((item) => (
+              <div className="ep-txn-detail__ref" key={item.label}>
+                <span className="ep-txn-detail__ref-text">
+                  <span className="ep-txn-detail__ref-label">{item.label}</span>
+                  <span className="ep-txn-detail__ref-value ep-mono">{item.value}</span>
+                </span>
+                {item.copy ? <CopyButton value={item.copy} label={item.label} /> : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {!txDetail.hideReceipt && !failed ? (
+        <ReceiptActions txDetail={txDetail} settled={settled} />
       ) : null}
     </div>
   );

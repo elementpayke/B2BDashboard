@@ -5,6 +5,7 @@ import {
   friendlySendAcceptError,
   friendlySendQuoteError,
   sendRailBlockedByMissingNetworkId,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailHasChoice,
 } from "./sendFlowHelpers";
@@ -260,5 +261,42 @@ describe("friendlySendAcceptError", () => {
     expect(
       friendlySendAcceptError("mismatch", { code: "asset_mismatch" }),
     ).toMatch(/Settlement asset mismatch/i);
+  });
+});
+
+describe("countryIndexForMethod", () => {
+  const countries = [
+    { code: "KES", rails: [{ type: "mobile" }, { type: "bank" }] },
+    { code: "NGN", rails: [{ type: "bank" }] },
+    { code: "EUR", rails: [{ type: "bank" }] },
+  ];
+
+  it("starts on the paying account's currency when it has the rail", () => {
+    expect(countryIndexForMethod(countries, "bank", "eur")).toBe(2);
+    expect(countryIndexForMethod(countries, "bank", "NGN")).toBe(1);
+  });
+
+  it("falls back to the first corridor with the rail", () => {
+    expect(countryIndexForMethod(countries, "mobile", "NGN")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", "GBP")).toBe(0);
+    expect(countryIndexForMethod(countries, "bank", null)).toBe(0);
+    expect(countryIndexForMethod(countries.slice(1), "mobile", null)).toBe(0);
+  });
+});
+
+describe("friendlySendQuoteError minimum deposit", () => {
+  const data = { code: "below_minimum_deposit", field: "local_amount", min_amount_usd: "5" };
+
+  it("names the minimum and its dollar value", () => {
+    expect(friendlySendQuoteError("x", { ...data, min_amount: "7500", currency: "NGN" }, 422)).toBe(
+      "The minimum deposit is 7,500 NGN (about 5 USD). Increase the amount and try again.",
+    );
+    expect(friendlySendQuoteError("x", { ...data, field: "crypto_amount", min_amount: "5", currency: "USDC" }, 422)).toBe(
+      "The minimum deposit is 5 USDC. Increase the amount and try again.",
+    );
+  });
+
+  it("asks to retry when the minimum could not be checked", () => {
+    expect(friendlySendQuoteError("x", { code: "minimum_deposit_unverified", currency: "KES" }, 422)).toMatch(/try again/);
   });
 });

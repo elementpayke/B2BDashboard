@@ -20,6 +20,8 @@
     "components/ui/EmptyState.tsx",
     "components/ui/Field.tsx",
     "components/ui/Input.tsx",
+    "components/ui/Menu.tsx",
+    "components/ui/Toast.tsx",
     "components/ui/CodeInput.tsx",
     "components/ui/CodeInput.test.tsx",
     "components/ui/Skeleton.tsx",
@@ -29,6 +31,7 @@
     "features/**/*.ts",
     "features/**/*.tsx",
     "lib/api/**/*.ts",
+    "lib/services/recipients.ts",
     "lib/utils.ts",
     "lib/theme/**/*.ts"
   ]

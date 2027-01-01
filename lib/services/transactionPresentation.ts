@@ -1,7 +1,7 @@
 import { buildSendExplorerUrl } from "./accountSends";
 import { isInboundStellarDeposit } from "./accountCredits";
 import { isCardSpendTransaction } from "./cardTransactions";
-import { transactionPartyLabel } from "./channelLabels";
+import { customerSafeName, transactionPartyLabel } from "./channelLabels";
 import { formatNetworkLabel } from "./entities";
 import type { Transaction } from "./transactions";
 import { describeTransactionStatus } from "./transactionStatus";
@@ -46,6 +46,13 @@ export type TransactionPresentation = Transaction & {
   merchantLogoUrl: string | null;
   /** Enriched brand category for card spend (e.g. "Technology"). */
   merchantCategory: string | null;
+  /** Issued card id for card spend (lets lists show that card's last four). */
+  cardId: string | null;
+  /**
+   * What the recipient was paid when it differs from what left the account
+   * (a KES payout funded from USDT): "411.88 KES". Null otherwise.
+   */
+  receiveLabel?: string | null;
 };
 
 /** Receiver/payer display name: party_name preferred, else account_name (quote destination). */
@@ -53,8 +60,8 @@ export function resolvePartyDisplayName(payment: Transaction["payment"]): {
   partyName: string | null;
   accountName: string | null;
 } {
-  const party = payment?.party_name?.trim() || null;
-  const account = payment?.account_name?.trim() || null;
+  const party = customerSafeName(payment?.party_name);
+  const account = customerSafeName(payment?.account_name);
   if (party && account && party.toLowerCase() !== account.toLowerCase()) {
     return { partyName: party, accountName: account };
   }
@@ -70,6 +77,39 @@ export function isCollectTransfer(transaction: { source?: string | null }): bool
 
 export function isCollectSwap(transaction: { source?: string | null }): boolean {
   return (transaction.source || "").trim().toLowerCase() === "collect_swap";
+}
+
+/** Mobile money / bank deposit that the server converts into a EUR/USD/GBP account. */
+export function isFiatAccountDeposit(transaction: { source?: string | null }): boolean {
+  return (transaction.source || "").trim().toLowerCase() === "africa_fund_orchestration";
+}
+
+function amountText(amount?: string | null, currency?: string | null): string | null {
+  const n = Number(String(amount ?? "").replace(/,/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+  return `${formatted} ${String(currency || "").toUpperCase()}`.trim();
+}
+
+/** Where a fiat-account deposit is, in the customer's words. */
+export function fiatDepositStagePhrase(transaction: Transaction): string {
+  const stage = (transaction.stage || "").trim().toLowerCase();
+  const dest = (transaction.destination_currency || transaction.currency || "").toUpperCase();
+  const stable = (transaction.stable_currency || "stablecoin").toUpperCase();
+  const paid = amountText(transaction.source_amount, transaction.source_currency);
+  if (stage === "paying") return "Waiting for payment";
+  if (stage === "converting") {
+    const base = `Converting ${stable} to ${dest}`;
+    return transaction.route === "bridged" ? `${base} · a few minutes` : base;
+  }
+  if (stage === "failed") {
+    const reason = transaction.memo?.trim();
+    return reason ? `Not converted · ${reason}` : "Not converted";
+  }
+  return paid ? `Paid ${paid}` : `Credited to ${dest}`;
 }
 
 /** Plain-language stage for a CCTP deposit that has not settled yet. */
@@ -99,6 +139,7 @@ function typeLabel(transaction: Transaction): string {
     if (transaction.status === "declined") return "Card authorization";
     return "Card spend";
   }
+  if ((transaction.source || "").trim().toLowerCase() === "currency_conversion") return "Convert";
   if (transaction.direction === "in") return "Deposit";
   if (transaction.direction === "out") return "Payout";
   return "Transaction";
@@ -109,7 +150,25 @@ function shortReference(value: string): string {
   return `${value.slice(0, 10)}…${value.slice(-5)}`;
 }
 
+/**
+ * The number the deposit confirmation showed ("#126"): a mobile money or bank
+ * top-up into an account must read the same in Activity (M-21).
+ */
+function fundOrderReference(transaction: Transaction): string | null {
+  if (!isFiatAccountDeposit(transaction)) return null;
+  const id = Number(transaction.merchant_order_id);
+  return Number.isInteger(id) && id > 0 ? `#${id}` : null;
+}
+
+/** Last four digits only: "•••• 5678". Short or empty values give null. */
+function maskedPayerNumber(raw: string | null | undefined): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 7 ? `•••• ${digits.slice(-4)}` : null;
+}
+
 export function transactionReference(transaction: Transaction): string {
+  const fundRef = fundOrderReference(transaction);
+  if (fundRef) return fundRef;
   if (isInboundStellarDeposit(transaction)) {
     const hash = transaction.tx_hash?.trim();
     if (hash) return hash;
@@ -238,11 +297,23 @@ export function feeMetaLabel(transaction: Transaction): string | null {
   const raw = typeof transaction.fee_amount === "string" ? transaction.fee_amount.trim() : "";
   const state = feeState(raw);
   if (state === "none") return NO_FEE_TEXT;
+  if ((transaction.fee_status || "").toLowerCase() === "not_charged") {
+    const n = Number(raw.replace(/,/g, ""));
+    const ccy =
+      (typeof transaction.fee_currency === "string" && transaction.fee_currency.trim()) ||
+      transaction.currency;
+    if (Number.isFinite(n)) {
+      return `${n.toFixed(2)} ${String(ccy || "").toUpperCase()} not charged`.trim();
+    }
+    return "Fee not charged";
+  }
   if (state === "unknown") {
     // Still moving: the fee may yet arrive, so promising nothing beats
     // asserting "not reported" about a transaction that isn't finished.
+    // Money received rarely carries a fee, and "Fee not reported" on every
+    // deposit buried the payouts whose fee really is missing (M-01).
     const terminal = describeTransactionStatus(transaction.status).terminal;
-    return terminal ? "Fee not reported" : null;
+    return terminal && transaction.direction !== "in" ? "Fee not reported" : null;
   }
   const n = Number(raw.replace(/,/g, ""));
   const ccy =
@@ -289,9 +360,20 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   const dateLabel = formatTransactionDate(transaction.created_at);
   const payment = transaction.payment;
   const { partyName, accountName } = resolvePartyDisplayName(payment);
+  // A payout funded from another currency (USDT → KES): the row's amount is
+  // what left the account; the recipient's currency names the payout.
+  const receiveCurrency = (transaction.destination_currency || "").toUpperCase();
+  const paidAcross =
+    transaction.direction === "out" &&
+    Boolean(transaction.legs?.length) &&
+    Boolean(receiveCurrency) &&
+    receiveCurrency !== currency;
+  const receiveLabel = paidAcross
+    ? amountText(transaction.destination_amount, receiveCurrency)
+    : null;
   const workflowLabel = transactionPartyLabel({
     direction: transaction.direction,
-    currency: transaction.currency,
+    currency: paidAcross ? receiveCurrency : transaction.currency,
     provider: transaction.provider,
   });
   const explorerUrl = buildSendExplorerUrl({
@@ -305,16 +387,23 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // List title: prefer recipient/payer name when Mboka sent payment details.
   // Fallback stays workflow · currency (never partner brands).
   const accountNumber = payment?.account_number?.trim() || null;
-  const networkName = payment?.network_name?.trim() || null;
+  const networkName = customerSafeName(payment?.network_name);
   const collect = isCollectTransfer(transaction);
   const swap = isCollectSwap(transaction);
   const swapSource = (transaction.source_currency || "EURC").trim().toUpperCase();
+  const fiatDeposit = isFiatAccountDeposit(transaction);
+  const fiatDepositDest = (transaction.destination_currency || currency).toUpperCase();
   // On-chain crypto sends rarely carry a recipient name (they're addressed
   // to a raw wallet) — without this, every one collapsed to the generic
   // "Payout · USDC", identical for a send to Base and a send to Arc.
   const cryptoSend = (transaction.source || "").trim().toLowerCase() === "stablecoin_send";
   // Collect EURC/USDT: exchange-style deposit copy — never "Convert" / "swap".
-  const client = collect
+  const conversion = (transaction.source || "").trim().toLowerCase() === "currency_conversion";
+  const client = conversion
+    ? `Convert ${transaction.source_currency || transaction.currency} → ${transaction.destination_currency || ""}`.trim()
+    : fiatDeposit
+    ? `${networkName || (railTypeFromPayment(transaction) === "bank" ? "Bank" : "Mobile money")} → ${fiatDepositDest}`
+    : collect
     ? "Deposit · USDC"
     : swap
       ? `Deposit · ${swapSource}`
@@ -326,9 +415,14 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
   // Fee moved out of `meta`: that line truncates, and a fee buried behind
   // an ellipsis is not disclosure. It renders under the amount instead.
   const feeLabel = feeMetaLabel(transaction);
-  const metaParts = partyName && !collect
-    ? [workflowLabel, networkName, accountNumber, dateLabel]
-    : [dateLabel];
+  // Who paid: the payer's phone (masked), never the account holder's name (M-21).
+  const payerNumber =
+    fiatDeposit && payment?.account_kind === "phone" ? maskedPayerNumber(accountNumber) : null;
+  const metaParts = fiatDeposit
+    ? [fiatDepositStagePhrase(transaction), payerNumber ? `From ${payerNumber}` : null, dateLabel]
+    : partyName && !collect
+      ? [workflowLabel, networkName, accountNumber, receiveLabel ? `Gets ${receiveLabel}` : null, dateLabel]
+      : [receiveLabel ? `Gets ${receiveLabel}` : null, dateLabel];
   if (collect) {
     // Collect rows carry their source chain in `crypto_network`; the credit lands on Stellar.
     const collectSource = transaction.source_chain || transaction.crypto_network;
@@ -346,12 +440,17 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     );
   }
   // Prefer the PSP confirmation code on fiat rails; else the order reference.
-  metaParts.push(`Ref ${shortReference(paymentRef || ref)}`);
+  metaParts.push(`Ref ${shortReference(fundOrderReference(transaction) || paymentRef || ref)}`);
   const meta = metaParts.filter(Boolean).join(" · ");
 
   // Collect Stellar deposits in flight read as Processing (not generic Pending).
+  const fiatStage = (transaction.stage || "").trim().toLowerCase();
   const statusLabel =
-    swap && transaction.status === "processing" ? "Processing" : status.label;
+    fiatDeposit && fiatStage === "converting"
+      ? "Converting"
+      : swap && transaction.status === "processing"
+        ? "Processing"
+        : status.label;
 
   return {
     ...transaction,
@@ -379,5 +478,58 @@ export function presentTransaction(transaction: Transaction): TransactionPresent
     cryptoNetworkLabel,
     merchantLogoUrl: transaction.merchant?.logo_url?.trim() || null,
     merchantCategory: transaction.merchant?.category?.trim() || null,
+    cardId: transaction.card_id ? String(transaction.card_id) : null,
+    receiveLabel,
   };
+}
+
+export type TransactionLegLine = { key: string; label: string; status: string | null };
+
+const LEG_STATUS_TEXT: Record<string, string> = {
+  pending: "Pending",
+  previewed: "Pending",
+  confirming: "Sending",
+  submitted: "In progress",
+  processing: "In progress",
+  completed: "Done",
+  settled: "Done",
+  failed: "Failed",
+  expired: "Failed",
+  refunded: "Refunded",
+  canceled: "Canceled",
+  cancelled: "Canceled",
+};
+
+/**
+ * Plain-language steps for a payment Mboka folded into one row (receipt
+ * "How it moved"). Customer copy: chain names, never partner names.
+ */
+export function describeTransactionLegs(
+  legs: Transaction["legs"],
+): TransactionLegLine[] {
+  if (!legs?.length) return [];
+  return legs.map((leg, index) => {
+    const amount = amountText(leg.amount, leg.currency);
+    const amountOut = amountText(leg.amount_out, leg.currency_out);
+    const network = leg.network ? formatNetworkLabel(leg.network) : null;
+    const kind = (leg.kind || "").toLowerCase();
+    let label: string;
+    if (kind === "stablecoin_send") {
+      label = `Sent ${amount ?? leg.currency ?? "stablecoin"}${network ? ` on ${network}` : ""} to fund the payout`;
+    } else if (kind === "conversion" || kind === "ledger_fx") {
+      label = amount && leg.currency_out
+        ? `Converted ${amount} to ${amountOut ?? leg.currency_out}`
+        : "Converted between your accounts";
+    } else if (kind === "book_transfer") {
+      label = amount ? `Moved ${amount} between your accounts` : "Moved between your accounts";
+    } else {
+      label = amount ? `Paid out ${amountOut && leg.currency_out !== leg.currency ? amountOut : amount}` : "Paid out";
+    }
+    const status = (leg.status || "").toLowerCase();
+    return {
+      key: `${index}-${leg.id ?? kind}`,
+      label,
+      status: status ? LEG_STATUS_TEXT[status] ?? status : null,
+    };
+  });
 }

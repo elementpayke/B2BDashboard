@@ -1,4 +1,5 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { authDenylistRejection } from "@/lib/server/authDenylist";
 import { callMboka, passthroughJson } from "@/lib/server/mbokaCall";
 import { clientIpFrom } from "@/lib/server/mbokaSignature";
 import { rejectCrossOrigin } from "@/lib/server/sameOrigin";
@@ -7,6 +8,16 @@ export async function POST(request: NextRequest): Promise<Response> {
   const blocked = rejectCrossOrigin(request);
   if (blocked) return blocked;
   const body = await request.text();
+  let email: string | null = null;
+  try {
+    email = (JSON.parse(body) as { email?: string }).email ?? null;
+  } catch {
+    email = null;
+  }
+  const denied = authDenylistRejection({ ip: clientIpFrom(request.headers), email });
+  if (denied) {
+    return NextResponse.json({ status: "error", message: denied.message, data: null }, { status: denied.status });
+  }
   const upstream = await callMboka("/api/auth/resend-verification", {
     method: "POST",
     body,

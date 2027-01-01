@@ -38,6 +38,7 @@ export type WalletsScreenProps = {
   /** When false, Bank account menu item is disabled (every supported currency already open). */
   canCreateBank?: boolean;
   accounts: WalletsAccountCard[];
+  createAccountNotice?: string;
   /** True once verification has confirmed this principal can hold currency accounts. */
   eligible: boolean;
   eligibilityLoading: boolean;
@@ -150,6 +151,11 @@ export default function WalletsScreen(p: WalletsScreenProps) {
       data-compact={p.isMobile ? "true" : "false"}
       className="ep-wallets"
     >
+      {p.createAccountNotice ? (
+        <p role="status" className="ep-wallets__section-title">
+          {p.createAccountNotice}
+        </p>
+      ) : null}
       <div className="ep-wallets__section-head">
         <h2 className="ep-wallets__section-title">
           Currency accounts{" "}

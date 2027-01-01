@@ -7,6 +7,7 @@ import {
   buildDepositAccountDetailSections,
   currencyIso,
   currencyLabel,
+  fiatRailLabel,
   describeDepositAccountStatus,
   formatBankAddress,
   isCurrencySupported,
@@ -138,14 +139,34 @@ describe("currencyOptionsFor", () => {
     expect(currencyOptionsFor(["USD", "EUR"])).toEqual(CURRENCY_OPTIONS);
   });
 
-  it("appends a backend-declared currency with no local display metadata, using the raw code", async () => {
+  it("names a backend-declared currency with no local display metadata by its ISO name (L-10)", async () => {
     const { currencyOptionsFor } = await import("./depositAccounts");
-    const options = currencyOptionsFor(["USD", "EUR", "PHP"]);
+    const options = currencyOptionsFor(["USD", "EUR", "PHP", "UGX"]);
     expect(options.find((o) => o.code === "PHP")).toEqual({
       code: "PHP",
-      label: "PHP",
+      label: "Philippine Peso",
       iso: null,
     });
+    expect(options.find((o) => o.code === "UGX")?.label).toBe("Ugandan Shilling");
+  });
+
+  it("falls back to the raw code when the currency has no ISO name", async () => {
+    const { currencyOptionsFor } = await import("./depositAccounts");
+    const options = currencyOptionsFor(["USD", "ZZZ"]);
+    expect(options.find((o) => o.code === "ZZZ")).toEqual({ code: "ZZZ", label: "ZZZ", iso: null });
+  });
+});
+
+describe("fiatRailLabel", () => {
+  it("labels USD by its US rails, not IBAN (M-05)", () => {
+    expect(fiatRailLabel("USD")).toBe("ACH · Wire · SWIFT");
+    expect(fiatRailLabel("usd")).toBe("ACH · Wire · SWIFT");
+  });
+
+  it("keeps the other currencies' rails", () => {
+    expect(fiatRailLabel("EUR")).toBe("IBAN · SEPA");
+    expect(fiatRailLabel("KES")).toBe("Mobile money");
+    expect(fiatRailLabel("CAD")).toBe("Bank transfer");
   });
 });
 
@@ -160,6 +181,7 @@ describe("currencyIso / currencyLabel", () => {
     expect(currencyIso("ZZZ")).toBeNull();
     expect(currencyIso(null)).toBeNull();
     expect(currencyLabel("ZZZ")).toBe("ZZZ");
+    expect(currencyLabel("ugx")).toBe("Ugandan Shilling");
     expect(currencyLabel(undefined)).toBe("—");
   });
 });
@@ -167,7 +189,7 @@ describe("currencyIso / currencyLabel", () => {
 describe("describeDepositAccountStatus", () => {
   it("maps known backend statuses to display labels", () => {
     expect(describeDepositAccountStatus("active")).toBe("Active");
-    expect(describeDepositAccountStatus("pending")).toBe("Pending");
+    expect(describeDepositAccountStatus("pending")).toBe("Pending — details being issued");
     expect(describeDepositAccountStatus("unavailable")).toBe("Unavailable");
     expect(describeDepositAccountStatus("deposit_unavailable")).toBe("Unavailable");
   });
@@ -246,7 +268,7 @@ describe("mapDepositAccountToCardView", () => {
       status: "pending",
     };
     expect(mapDepositAccountToCardView(pendingWithNeither).primaryDetail).toBe(
-      "Coordinates pending",
+      "Details being issued",
     );
   });
 
@@ -713,12 +735,12 @@ describe("assertDepositAccountOpened", () => {
 });
 
 describe("buildCreateBankAccountPayload", () => {
-  it("omits the account name — the backend schema has no field for it", () => {
+  it("sends the account name the customer typed", () => {
     const payload = buildCreateBankAccountPayload({
       currency: "usd",
       accountName: "Payroll",
     });
-    expect(payload).toEqual({ currency: "USD" });
+    expect(payload).toEqual({ currency: "USD", account_name: "Payroll" });
   });
 
   it("includes wallet_address only when provided", () => {
@@ -924,5 +946,134 @@ describe("mergeDepositAccount", () => {
     expect(
       mergeDepositAccount(stub, { currency: "EUR", status: "active", iban: "  " })?.iban,
     ).toBe("FR7630006000011234567890189");
+  });
+});
+
+describe("several accounts in one currency", () => {
+  it("reads the provider limit from eligibility, defaulting to one", async () => {
+    const { maxAccountsPerCurrency } = await import("./depositAccounts");
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 5 })).toBe(5);
+    expect(maxAccountsPerCurrency({})).toBe(1);
+    expect(maxAccountsPerCurrency(null)).toBe(1);
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 0 })).toBe(1);
+    expect(maxAccountsPerCurrency({ max_accounts_per_currency: 2.5 })).toBe(1);
+  });
+
+  it("counts accounts per currency by account id, not by row", async () => {
+    const { fiatAccountCounts, fullFiatCurrencyCodes } = await import("./depositAccounts");
+    const accounts = [
+      { id: "58", currency: "USD" },
+      { id: "58", currency: "usd" }, // same account listed under a second entity id
+      { id: "59", currency: "USD" },
+      { id: "60", currency: "EUR" },
+    ];
+    expect(fiatAccountCounts(accounts)).toEqual({ USD: 2, EUR: 1 });
+    expect([...fullFiatCurrencyCodes(accounts, 2)]).toEqual(["USD"]);
+    expect([...fullFiatCurrencyCodes(accounts, 1)].sort()).toEqual(["EUR", "USD"]);
+    expect(fullFiatCurrencyCodes(accounts, 5).size).toBe(0);
+  });
+
+  it("keys a fiat account by id and still resolves a currency key", async () => {
+    const { fiatAccountKey, findFiatAccountByKey } = await import("./depositAccounts");
+    const main = { id: "58", currency: "USD", display_name: "Main" };
+    const payroll = { id: "59", currency: "USD", display_name: "Payroll" };
+    const accounts = [main, payroll];
+    expect(fiatAccountKey(payroll)).toBe("fiat:59");
+    expect(fiatAccountKey({ currency: "eur" })).toBe("fiat:EUR");
+    expect(findFiatAccountByKey(accounts, "fiat:59")).toBe(payroll);
+    expect(findFiatAccountByKey(accounts, "fiat:58")).toBe(main);
+    expect(findFiatAccountByKey(accounts, "fiat:USD")).toBe(main);
+    expect(findFiatAccountByKey(accounts, "fiat:GBP")).toBeNull();
+    expect(findFiatAccountByKey(accounts, "stablecoin:59")).toBeNull();
+    expect(findFiatAccountByKey(accounts, "")).toBeNull();
+  });
+
+  it("labels an account by the name the customer gave it", async () => {
+    const { fiatAccountLabel } = await import("./depositAccounts");
+    expect(fiatAccountLabel({ currency: "USD", display_name: " Payroll " })).toBe("Payroll · USD");
+    expect(fiatAccountLabel({ currency: "eur", display_name: "Payroll" })).toBe("Payroll · EUR");
+    expect(fiatAccountLabel({ currency: "usd", display_name: "" })).toBe("USD account");
+    expect(fiatAccountLabel({ currency: "USD" })).toBe("USD account");
+  });
+
+  it("finds a name already used in the same currency only", async () => {
+    const { fiatAccountNamesByCurrency, isFiatAccountNameTaken } = await import(
+      "./depositAccounts"
+    );
+    const names = fiatAccountNamesByCurrency([
+      { currency: "USD", display_name: "Main" },
+      { currency: "usd", display_name: "Payroll" },
+      { currency: "EUR", display_name: null },
+    ]);
+    expect(names).toEqual({ USD: ["Main", "Payroll"] });
+    expect(isFiatAccountNameTaken(names, "usd", "  PAYROLL ")).toBe(true);
+    expect(isFiatAccountNameTaken(names, "EUR", "Payroll")).toBe(false);
+    expect(isFiatAccountNameTaken(names, "USD", "")).toBe(false);
+    expect(isFiatAccountNameTaken(undefined, "USD", "Main")).toBe(false);
+  });
+
+  it("asks for another account only when told to, and needs a name for it", async () => {
+    const { buildCreateBankAccountPayload } = await import("./depositAccounts");
+    expect(buildCreateBankAccountPayload({ currency: "usd", accountName: "Main" })).toEqual({
+      currency: "USD",
+      account_name: "Main",
+    });
+    expect(
+      buildCreateBankAccountPayload({ currency: "usd", accountName: "Payroll", additional: true }),
+    ).toEqual({ currency: "USD", account_name: "Payroll", additional: true });
+    expect(() => buildCreateBankAccountPayload({ currency: "USD", additional: true })).toThrow(
+      /name/i,
+    );
+  });
+});
+
+describe("pending account that is already open at the banking partner", () => {
+  it("is usable only when pending and carrying its internal number", async () => {
+    const { isPendingButUsable, describeDepositAccount } = await import("./depositAccounts");
+    const usable = { status: "pending" as const, internal_account_number: "8800112233" };
+    expect(isPendingButUsable(usable)).toBe(true);
+    expect(isPendingButUsable({ status: "pending", internal_account_number: " " })).toBe(false);
+    expect(isPendingButUsable({ status: "pending" })).toBe(false);
+    expect(isPendingButUsable({ status: "active", internal_account_number: "1" })).toBe(false);
+    expect(isPendingButUsable(null)).toBe(false);
+    expect(describeDepositAccount(usable)).toBe("Open — no bank details yet");
+    expect(describeDepositAccount({ status: "pending" })).toBe("Pending — details being issued");
+    expect(describeDepositAccount({ status: "active" })).toBe("Active");
+  });
+
+  it("shows the internal number as the Mboka number before bank details exist", async () => {
+    const { buildDepositAccountDetailRows, buildDepositAccountDetailSections, mapDepositAccountToCardView } =
+      await import("./depositAccounts");
+    const account = {
+      id: "59",
+      currency: "USD",
+      status: "pending" as const,
+      display_name: "cards",
+      internal_account_number: "8800112233",
+    };
+    expect(buildDepositAccountDetailRows(account)).toContainEqual({
+      label: "Mboka number",
+      value: "8800112233",
+      copyValue: "8800112233",
+    });
+    expect(buildDepositAccountDetailSections(account)).toContainEqual({
+      title: "Mboka transfer",
+      rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+    });
+    expect(mapDepositAccountToCardView(account).statusLabel).toBe("Open — no bank details yet");
+  });
+
+  it("prefers the top-up reference when both are present", async () => {
+    const { buildDepositAccountDetailRows } = await import("./depositAccounts");
+    const rows = buildDepositAccountDetailRows({
+      id: "58",
+      currency: "USD",
+      status: "active",
+      reference: "REF-1",
+      internal_account_number: "8800112233",
+    });
+    expect(rows.filter((r) => r.label === "Mboka number")).toEqual([
+      { label: "Mboka number", value: "REF-1", copyValue: "REF-1" },
+    ]);
   });
 });

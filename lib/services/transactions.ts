@@ -1,6 +1,6 @@
 import { QK } from "@/lib/api/queryKeys";
 import type { QueryClient } from "@tanstack/react-query";
-import { apiEnvelope } from "@/lib/apiClient";
+import { ApiRequestError, apiEnvelope } from "@/lib/apiClient";
 import { sanitizeMerchantOrderId } from "@/lib/orders/watchedOrderIds";
 import { ordersApi, type Order, type OrderAccept, type OrderStatus } from "./orders";
 
@@ -34,6 +34,28 @@ export type TransactionMerchant = {
   domain: string | null;
   logo_url: string | null;
   category: string | null;
+};
+
+/**
+ * One internal hop of a payment (the USDT send that funded an OffRamp payout,
+ * a conversion leg, the payout itself). Mboka folds legs into the payment's
+ * row; they are shown on its receipt, never as rows of their own.
+ */
+export type TransactionLeg = {
+  id: string | null;
+  /** `stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` … */
+  kind: string | null;
+  status: string | null;
+  amount: string | null;
+  currency: string | null;
+  fee_amount: string | null;
+  fee_currency: string | null;
+  network: string | null;
+  tx_hash: string | null;
+  reference: string | null;
+  amount_out: string | null;
+  currency_out: string | null;
+  created_at: string | null;
 };
 
 export type Transaction = {
@@ -82,8 +104,28 @@ export type Transaction = {
   fee_currency?: string | null;
   /** Fee lifecycle for account-ledger rows, e.g. `final` / `pending_confirm`. */
   fee_status?: string | null;
-  /** EURC/USDT sold when this row is a Collect swap. */
+  /** EURC/USDT sold when this row is a Collect swap; KES etc. on a fiat deposit. */
   source_currency?: string | null;
+  /**
+   * Fiat-account deposit rows (`source: africa_fund_orchestration`): one row
+   * for "mobile money → EUR" carrying each leg. `stage` is
+   * `paying` / `converting` / `settled` / `failed`.
+   */
+  route?: "direct" | "bridged" | null;
+  merchant_order_id?: number | null;
+  source_amount?: string | null;
+  stable_amount?: string | null;
+  stable_currency?: string | null;
+  destination_amount?: string | null;
+  destination_currency?: string | null;
+  /** Unified send (`snd_…`) this row stands for, when it is one. */
+  send_id?: string | null;
+  /**
+   * Internal hops folded into this row. When present, `amount_fiat` /
+   * `currency` are what left the account and `destination_*` what the
+   * recipient was paid.
+   */
+  legs?: TransactionLeg[] | null;
   created_at: string;
   updated_at: string;
 };
@@ -109,6 +151,14 @@ export type TransactionPageParams = {
   status?: TransactionStatus;
   limit?: number;
   offset?: number;
+  /** Server-side search across the caller's history. */
+  q?: string;
+  /** Server-side direction filter (Incoming / Outgoing chips). */
+  direction?: "in" | "out";
+  /** Server-side currency filter (ISO code). */
+  currency?: string;
+  /** Server-side date floor, ISO-8601. */
+  since?: string;
 };
 
 /**
@@ -174,9 +224,35 @@ export function mergeTransactionPreferPayment(
   previous: Transaction | undefined,
   next: Transaction,
 ): Transaction {
-  if (!previous?.payment) return next;
-  if (next.payment?.party_name || next.payment?.account_name) return next;
-  return { ...next, payment: previous.payment };
+  const merged = keepFoldedPayment(previous, next);
+  if (!previous?.payment) return merged;
+  if (merged.payment?.party_name || merged.payment?.account_name) return merged;
+  return { ...merged, payment: previous.payment };
+}
+
+/**
+ * A row Mboka folded (an OffRamp payout plus the USDT send that funded it)
+ * shows what left the account. An order poll only knows the payout leg, so
+ * it may update the status but never replace the folded amounts or legs.
+ */
+function keepFoldedPayment(previous: Transaction | undefined, next: Transaction): Transaction {
+  if (!previous?.legs?.length) return next;
+  return {
+    ...next,
+    amount_fiat: previous.amount_fiat,
+    currency: previous.currency,
+    fee_amount: previous.fee_amount,
+    fee_currency: previous.fee_currency,
+    fee_status: previous.fee_status,
+    source_amount: previous.source_amount,
+    source_currency: previous.source_currency,
+    destination_amount: previous.destination_amount,
+    destination_currency: previous.destination_currency,
+    send_id: previous.send_id,
+    legs: previous.legs,
+    tx_hash: next.tx_hash || previous.tx_hash,
+    crypto_network: previous.crypto_network ?? next.crypto_network,
+  };
 }
 
 /** Push a polled order row into React Query caches so lists/detail update without waiting for a refetch. */
@@ -371,10 +447,15 @@ function parseStatus(value: unknown): TransactionStatus | null {
     key === "authorised" ||
     key === "clearing" ||
     key === "accepted" ||
-    key === "quoted"
+    key === "quoted" ||
+    key === "new" ||
+    key === "submitted" ||
+    key === "onramp_processing"
   ) {
     return "processing";
   }
+  if (key === "rejected") return "failed";
+  if (key === "paid") return "completed";
   if (key === "cancelled" || key === "void" || key === "expired") return "canceled";
   if (
     key === "processing" ||
@@ -396,6 +477,50 @@ function parseStatus(value: unknown): TransactionStatus | null {
  * `crypto_network`. Returns `null` when required fields are missing — fail
  * closed; never invents hashes, memos, or amounts.
  */
+/** Card-spend brand from Mboka (`merchant` on card rows); null when absent. */
+function normalizeMerchant(raw: unknown): TransactionMerchant | null {
+  const m = asRecord(raw);
+  if (!m) return null;
+  const logo = optionalString(m.logo_url ?? m.logoUrl);
+  const merchant: TransactionMerchant = {
+    name: optionalString(m.name),
+    domain: optionalString(m.domain),
+    // Only https logos: this lands in an <img src> in a financial list.
+    logo_url: logo && /^https:\/\//i.test(logo) ? logo : null,
+    category: optionalString(m.category),
+  };
+  return merchant.name || merchant.logo_url ? merchant : null;
+}
+
+/** Legs of a folded payment; malformed entries are dropped (fail closed). */
+export function normalizeTransactionLegs(raw: unknown): TransactionLeg[] | null {
+  if (!Array.isArray(raw)) return null;
+  const legs = raw
+    .map((value): TransactionLeg | null => {
+      const leg = asRecord(value);
+      if (!leg) return null;
+      const kind = optionalString(leg.kind);
+      if (!kind) return null;
+      return {
+        id: optionalString(leg.id),
+        kind,
+        status: optionalString(leg.status),
+        amount: optionalString(leg.amount),
+        currency: optionalString(leg.currency)?.toUpperCase() ?? null,
+        fee_amount: optionalString(leg.fee_amount),
+        fee_currency: optionalString(leg.fee_currency)?.toUpperCase() ?? null,
+        network: optionalString(leg.network),
+        tx_hash: optionalString(leg.tx_hash),
+        reference: optionalString(leg.reference),
+        amount_out: optionalString(leg.amount_out),
+        currency_out: optionalString(leg.currency_out)?.toUpperCase() ?? null,
+        created_at: optionalString(leg.created_at),
+      };
+    })
+    .filter((leg): leg is TransactionLeg => leg !== null);
+  return legs.length ? legs : null;
+}
+
 export function normalizeTransactionWire(raw: unknown): Transaction | null {
   const row = asRecord(raw);
   if (!row) return null;
@@ -456,8 +581,16 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
       row.financial_account_id ?? row.financialAccountId ?? row.account_id,
     ),
     card_id: optionalString(row.card_id ?? row.cardId),
+    merchant: normalizeMerchant(row.merchant),
     source,
     stage: optionalString(row.stage),
+    source_currency: optionalString(row.source_currency ?? row.sourceCurrency)?.toUpperCase() ?? null,
+    source_amount: optionalString(row.source_amount ?? row.sourceAmount),
+    stable_amount: optionalString(row.stable_amount ?? row.stableAmount),
+    stable_currency: optionalString(row.stable_currency ?? row.stableCurrency)?.toUpperCase() ?? null,
+    destination_amount: optionalString(row.destination_amount ?? row.destinationAmount),
+    destination_currency:
+      optionalString(row.destination_currency ?? row.destinationCurrency)?.toUpperCase() ?? null,
     source_chain: optionalString(row.source_chain ?? row.sourceChain),
     source_tx_hash: optionalString(row.source_tx_hash ?? row.sourceTxHash),
     burn_tx_hash: optionalString(row.burn_tx_hash ?? row.burnTxHash),
@@ -465,6 +598,8 @@ export function normalizeTransactionWire(raw: unknown): Transaction | null {
     fee_amount: optionalString(row.fee_amount ?? row.feeAmount),
     fee_currency: optionalString(row.fee_currency ?? row.feeCurrency),
     fee_status: optionalString(row.fee_status ?? row.feeStatus),
+    send_id: optionalString(row.send_id ?? row.sendId),
+    legs: normalizeTransactionLegs(row.legs),
     created_at: createdAt,
     updated_at: updatedAt,
   };
@@ -515,6 +650,32 @@ export const transactionsApi = {
     const offset = params.offset ?? 0;
     const status = params.status;
     const limit = params.limit ?? 20;
+    const query = new URLSearchParams();
+    if (status) query.set("status", status);
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    if (params.direction) query.set("direction", params.direction);
+    if (params.currency?.trim()) query.set("currency", params.currency.trim().toUpperCase());
+    if (params.since) query.set("since", params.since);
+    query.set("limit", String(limit));
+    query.set("offset", String(offset));
+    try {
+      const raw = await apiEnvelope<unknown>("GET", `/v1/transactions?${query.toString()}`);
+      const obj =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : null;
+      const rows = Array.isArray(obj?.items) ? obj.items : [];
+      const items = rows
+        .map((row) => normalizeTransactionWire(row))
+        .filter((row): row is Transaction => row !== null);
+      const total =
+        typeof obj?.total === "number" && Number.isFinite(obj.total) ? obj.total : items.length;
+      return { items, total, limit, offset };
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) throw err;
+      // Older API builds ignore the new query params or reject them. Fall back
+      // to the orders page so the screen still loads during rollout.
+    }
     // Orders have no "declined" status — card auth declines are card-only.
     const skipOrders = status === "declined";
     const page = skipOrders

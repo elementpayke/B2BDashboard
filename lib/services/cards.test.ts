@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cardholderPrefillFromKybProfile,
   clearIssuedCardLivePatches,
+  defaultDisposableExpiry,
+  disposableExpiryError,
   describeCardStatus,
   describeUsdFunding,
   describeUsdFundingIssueNote,
@@ -20,6 +22,13 @@ import {
   noteIssuedCardLivePatch,
   reconcileIssuedCardsList,
   resolveUsdFundingAccount,
+  resolveUsdFundingAccounts,
+  describeUsdFundingOption,
+  defaultCardName,
+  isCardRemovable,
+  CARD_TYPE_COPY,
+  formatCardExpiryMonth,
+  cardsApi,
   stripCardSecrets,
   type IssuedCard,
   type IssuedCardsList,
@@ -116,7 +125,7 @@ describe("describeUsdFunding", () => {
         balanceLabel: "10.00",
         status: "active",
       }),
-    ).toMatch(/not a separate card wallet/);
+    ).toMatch(/no separate card balance/);
   });
 });
 
@@ -126,6 +135,27 @@ describe("newCardReference", () => {
     const b = newCardReference("Marketing Ads");
     expect(a).toMatch(/^card-marketing-ads-[a-z0-9]+$/i);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("disposable expiry", () => {
+  const now = new Date(2026, 11, 23);
+
+  it("defaults to the month after now, rolling the year", () => {
+    expect(defaultDisposableExpiry(now)).toEqual({ month: "01", year: "2027" });
+    expect(defaultDisposableExpiry(new Date(2026, 4, 31))).toEqual({ month: "06", year: "2026" });
+  });
+
+  it("accepts the current month and later", () => {
+    expect(disposableExpiryError("12", "2026", now)).toBeNull();
+    expect(disposableExpiryError("3", "2028", now)).toBeNull();
+  });
+
+  it("rejects past, missing, or malformed values", () => {
+    expect(disposableExpiryError("11", "2026", now)).toMatch(/past/);
+    expect(disposableExpiryError("", "2027", now)).toMatch(/month/);
+    expect(disposableExpiryError("13", "2027", now)).toMatch(/month/);
+    expect(disposableExpiryError("01", "27", now)).toMatch(/year/);
   });
 });
 
@@ -309,5 +339,168 @@ describe("reconcileIssuedCardsList", () => {
       status: "active",
       provider_ready: true,
     });
+  });
+});
+
+describe("resolveUsdFundingAccounts", () => {
+  it("puts the primary USD account first and adds other active fiat USD accounts", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+      { id: "29", currency: "KES", asset_type: "fiat", status: "active" },
+      { id: "25", currency: "USD", asset_type: "stablecoin", status: "active" },
+      { id: "31", currency: "USD", asset_type: "fiat", status: "pending" },
+      { id: "40", currency: "USD", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [
+        { id: "22", currency: "USD", status: "active", iban: "US1234567890123456", entity_id: "e1" } as never,
+      ],
+      entities: [{ id: "e1" }] as never,
+    });
+
+    expect(accounts.map((a) => a.accountId)).toEqual(["22", "40"]);
+    expect(accounts[0].accountMask).toBe("US12 ···· 3456");
+  });
+
+  it("lists an account once when the business appears under two entity ids", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [],
+      entities: [{ id: "pcus_1" }, { id: "9" }] as never,
+    });
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ entityId: "pcus_1", accountId: "22" });
+  });
+
+  it("returns an empty list when there is no active USD account", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "29", currency: "KES", asset_type: "fiat", status: "active" },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [],
+      entities: [{ id: "e1" }] as never,
+    });
+    expect(accounts).toEqual([]);
+  });
+});
+
+describe("create-card copy", () => {
+  it("labels funding options with the account and its balance", () => {
+    expect(
+      describeUsdFundingOption({
+        entityId: "e1", accountId: "22", currency: "USD", balanceLabel: "2.17", status: "active",
+        accountMask: "US12 ···· 3456",
+      }),
+    ).toBe("USD US12 ···· 3456 · $2.17 available");
+    expect(
+      describeUsdFundingOption({
+        entityId: "e1", accountId: "40", currency: "USD", balanceLabel: "—", status: "active",
+      }),
+    ).toBe("USD account #40 · balance unavailable");
+  });
+
+  it("names cards when the name is left empty", () => {
+    expect(defaultCardName("virtual")).toBe("Virtual card");
+    expect(defaultCardName("disposable")).toBe("Disposable card");
+  });
+
+  it("keeps type copy to one short line and never says single-use", () => {
+    for (const kind of ["virtual", "disposable"] as const) {
+      expect(CARD_TYPE_COPY[kind].desc.length).toBeLessThanOrEqual(32);
+    }
+    expect(CARD_TYPE_COPY.disposable.desc).not.toMatch(/single-use/i);
+  });
+
+  it("labels the automatic disposable expiry as a month", () => {
+    expect(formatCardExpiryMonth(defaultDisposableExpiry(new Date(2026, 11, 26)))).toBe("Jan 2027");
+    expect(formatCardExpiryMonth({ month: "02", year: "2027" })).toBe("Feb 2027");
+  });
+});
+
+describe("isCardRemovable", () => {
+  it("only allows removing cards that failed to issue", () => {
+    expect(isCardRemovable({ status: "failed" })).toBe(true);
+    expect(isCardRemovable({ status: "FAILED" })).toBe(true);
+    for (const status of ["active", "blocked", "frozen", "pending", "closed", null]) {
+      expect(isCardRemovable({ status })).toBe(false);
+    }
+  });
+});
+
+describe("cardsApi.remove", () => {
+  it("sends DELETE to the card on its own account", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: "success", message: "Card removed.", data: { id: "1", account_id: "22", status: "closed" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const out = await cardsApi.remove("pcus_1", "22", "1");
+      expect(out).toEqual({ id: "1", account_id: "22", status: "closed" });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toContain("/v1/entities/pcus_1/accounts/22/cards/1");
+      expect(init.method).toBe("DELETE");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+
+describe("pending USD accounts that are already open", () => {
+  it("can fund cards once they carry their internal account number", () => {
+    expect(
+      isActiveUsdFundingAccount({
+        id: "59",
+        currency: "USD",
+        status: "pending",
+        internal_account_number: "8800112233",
+      }),
+    ).toBe(true);
+    expect(
+      isActiveUsdFundingAccount({ id: "59", currency: "USD", status: "pending" }),
+    ).toBe(false);
+    expect(
+      isActiveUsdFundingAccount({
+        id: "59",
+        currency: "EUR",
+        status: "pending",
+        internal_account_number: "8800112233",
+      }),
+    ).toBe(false);
+  });
+
+  it("are listed as funding accounts alongside active ones", async () => {
+    const { entitiesApi } = await import("./entities");
+    vi.mocked(entitiesApi.listAccounts).mockResolvedValue([
+      { id: "22", currency: "USD", asset_type: "fiat", status: "active" },
+      { id: "31", currency: "USD", asset_type: "fiat", status: "pending" },
+      {
+        id: "59",
+        currency: "USD",
+        asset_type: "fiat",
+        status: "pending",
+        internal_account_number: "8800112233",
+      },
+    ]);
+
+    const accounts = await resolveUsdFundingAccounts({
+      depositAccounts: [
+        { id: "22", currency: "USD", status: "active", entity_id: "e1" } as never,
+      ],
+      entities: [{ id: "e1" }] as never,
+    });
+
+    expect(accounts.map((a) => a.accountId)).toEqual(["22", "59"]);
   });
 });

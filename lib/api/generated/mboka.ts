@@ -323,7 +323,7 @@ export interface paths {
          * Update KYB profile
          * @description Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.
          *
-         *     Returns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one.
+         *     Returns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one, and `409` once the profile is submitted or approved.
          *
          *     **Enum values** (only include fields you are changing):
          *     - `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`
@@ -448,7 +448,7 @@ export interface paths {
          * Submit KYB for review
          * @description Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.
          *
-         *     Mboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ "payload": { ... } }`` only to merge optional overrides.
+         *     Mboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ "payload": { ... } }`` only to override descriptive fields; any other key returns 422.
          *
          *     **Required role:** `admin` or `operator`.
          */
@@ -710,6 +710,26 @@ export interface paths {
          * @description Preview a stablecoin send from an owned, ready USDC account.
          */
         post: operations["preview_send_api_v1_accounts__account_id__sends_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/billing/account-fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly account fees
+         * @description This month's running estimate and past months' account fees for the authenticated business, per account and per currency. Read from the aggregator on every call; a 502 means it could not be reached (never an empty bill).
+         */
+        get: operations["get_account_fees_api_v1_billing_account_fees_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1150,7 +1170,12 @@ export interface paths {
         get: operations["get_card_api_v1_entities__entity_id__accounts__account_id__cards__card_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove Card
+         * @description Delete a card. Failed cards are hidden; issued cards are closed at the
+         *     provider first. Pending cards are rejected with a validation error.
+         */
+        delete: operations["remove_card_api_v1_entities__entity_id__accounts__account_id__cards__card_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1527,6 +1552,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Payout Batch
+         * @description Statement for one payout batch: a branded PDF or a clean CSV.
+         */
+        get: operations["export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/items/{item_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Payout Batch Item Receipt
+         * @description PDF receipt for one payout in a batch (proof of payment once paid).
+         */
+        get: operations["payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/sync": {
         parameters: {
             query?: never;
@@ -1661,6 +1726,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/payment-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Payment Links */
+        get: operations["list_payment_links_api_v1_entities__entity_id__payment_links_get"];
+        put?: never;
+        /** Create Payment Link */
+        post: operations["create_payment_link_api_v1_entities__entity_id__payment_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/payment-links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Payment Link */
+        get: operations["get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Payment Link */
+        patch: operations["update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch"];
         trace?: never;
     };
     "/v1/entities/{entity_id}/submit": {
@@ -1857,6 +1958,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/iban/accounts/{account_id}/bank-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate bank details for an IBAN account
+         * @description A pending account can already hold a balance, move money between the principal's own accounts and fund cards. This generates the bank details it needs to be paid from a bank. The banking provider charges for generating them, so it only happens on this call. Returns the account: `active` once the details exist, else still `pending`.
+         */
+        post: operations["request_iban_account_bank_details_api_v1_iban_accounts__account_id__bank_details_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/iban/accounts/{account_id}/sync": {
         parameters: {
             query?: never;
@@ -1929,6 +2050,26 @@ export interface paths {
          * @description Returns whether the authenticated principal can issue IBAN accounts, based on identity verification status.
          */
         get: operations["iban_account_eligibility_api_v1_iban_accounts_eligibility_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/iban/accounts/recipient": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a Mboka account by its Mboka number
+         * @description Returns who a Mboka number belongs to, so a transfer between Mboka accounts can be confirmed before it is sent. Exact number, one currency. Use the returned `account_id` as `destination_account_id` on the book-transfer preview. Every miss is the same 404.
+         */
+        get: operations["find_iban_transfer_recipient_api_v1_iban_accounts_recipient_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2306,7 +2447,7 @@ export interface paths {
         };
         /**
          * Readiness
-         * @description Readiness probe with a database dependency check and counters.
+         * @description Readiness probe. Dependency detail and counters need a valid ops key.
          */
         get: operations["readiness_api_v1_ops_health_get"];
         put?: never;
@@ -2453,7 +2594,7 @@ export interface paths {
         put?: never;
         /**
          * Create an order quote
-         * @description Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. Retry upstream 5xx/timeouts by creating a fresh quote.
+         * @description Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. An OnRamp below the minimum deposit (5 USD by default, in any currency) returns 422 with code `below_minimum_deposit` and `min_amount`. Retry upstream 5xx/timeouts by creating a fresh quote.
          */
         post: operations["quote_order_api_v1_orders_quote_post"];
         delete?: never;
@@ -2627,13 +2768,16 @@ export interface paths {
         };
         /**
          * List Recipients
-         * @description Saved recipients with their routes, most-sent first.
+         * @description Saved recipients with their payment methods, most-paid first.
+         *
+         *     Blocked recipients are left out unless `status=blocked` or `status=all`.
+         *     `counts` gives the totals for each filter.
          */
         get: operations["list_recipients_api_v1_recipients_get"];
         put?: never;
         /**
          * Create Recipient
-         * @description Save a recipient, or add another route to one that exists.
+         * @description Save a recipient (with or without a first payment method), or add a method to one.
          */
         post: operations["create_recipient_api_v1_recipients_post"];
         delete?: never;
@@ -2649,14 +2793,230 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Recipient
+         * @description One saved recipient with full account details, to pay them again.
+         *
+         *     Needs `money:write`: the full account is only for someone who can send.
+         */
+        get: operations["get_recipient_api_v1_recipients__recipient_id__get"];
         put?: never;
         post?: never;
         /**
          * Delete Recipient
-         * @description Remove a saved recipient.
+         * @description Remove a saved recipient. Past payments keep their name; blocks stay in force.
          */
         delete: operations["delete_recipient_api_v1_recipients__recipient_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Recipient
+         * @description Edit name, type, nickname, email, phone, country or notes.
+         */
+        patch: operations["update_recipient_api_v1_recipients__recipient_id__patch"];
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Activity
+         * @description Payments made to this recipient, newest first.
+         */
+        get: operations["list_activity_api_v1_recipients__recipient_id__activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Block Recipient
+         * @description Block the recipient and every account they have. Payments to them are refused.
+         */
+        post: operations["block_recipient_api_v1_recipients__recipient_id__block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Who changed what on this recipient, newest first.
+         */
+        get: operations["list_events_api_v1_recipients__recipient_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Method
+         * @description Add a way to pay this recipient (another bank, mobile money, wallet …).
+         */
+        post: operations["add_method_api_v1_recipients__recipient_id__methods_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/methods/{method_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Method
+         * @description Remove a payment method. Past payments still show it.
+         */
+        delete: operations["remove_method_api_v1_recipients__recipient_id__methods__method_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Method
+         * @description Rename a method or make it the default. The account itself can't be edited.
+         */
+        patch: operations["update_method_api_v1_recipients__recipient_id__methods__method_id__patch"];
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/methods/{method_id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace Method
+         * @description Change account details: saves the new account and archives the old one.
+         *
+         *     Needs `mfa_code` when the signed-in user has 2FA on.
+         */
+        post: operations["replace_method_api_v1_recipients__recipient_id__methods__method_id__replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Recipient
+         * @description Undo a delete.
+         */
+        post: operations["restore_recipient_api_v1_recipients__recipient_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/{recipient_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unblock Recipient
+         * @description Lift a block. Needs `mfa_code` when the signed-in user has 2FA on.
+         */
+        post: operations["unblock_recipient_api_v1_recipients__recipient_id__unblock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Account
+         * @description Check account details before saving: format, block list and duplicates.
+         */
+        post: operations["check_account_api_v1_recipients_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recipients/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Recipients
+         * @description Import recipients from CSV text. Run with `dry_run: true` first to see each row's result.
+         */
+        post: operations["import_recipients_api_v1_recipients_import_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2885,7 +3245,7 @@ export interface paths {
         };
         /**
          * Get supported aggregator catalog
-         * @description Returns the aggregator partner catalog response body unchanged. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.
+         * @description Returns the aggregator partner catalog response body. On-ramp `min_amount` values are raised to the minimum deposit, which is also given as `min_deposit_usd` and, per currency, `min_deposit`. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.
          */
         get: operations["get_supported_catalog_api_v1_supported_catalog_get"];
         put?: never;
@@ -2916,6 +3276,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/terms/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a document version
+         * @description Records that the signed-in person accepted `version` of `document` (`terms`, `fee_schedule`, `account_fee`) for their business (or themselves). Needs a user session; fee documents need a role that can move money.
+         */
+        post: operations["accept_terms_api_v1_terms_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terms/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was accepted
+         * @description Latest version of each document and what this business (or user) accepted.
+         */
+        get: operations["terms_status_api_v1_terms_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions": {
         parameters: {
             query?: never;
@@ -2932,6 +3332,8 @@ export interface paths {
          *     Each item carries a `direction` derived from the originating order's type (`in` for OnRamp, `out` for OffRamp). Orders created before direction was recorded return `unknown`.
          *
          *     Also includes inbound Stellar USDC account credits observed by the account-credit watcher, projected with an `acr_<n>` id and `tx_hash` set.
+         *
+         *     Optional filters run over the full history, not only the latest page: `status` (`processing` for Pending, `failed`, `completed`, `canceled`; buckets match the row badge), `q` (id, amount, currency, reference, recipient), `direction` (`in` / `out`), `currency` (ISO code) and `since` (ISO-8601 datetime; naive values are UTC).
          */
         get: operations["list_transactions_api_v1_transactions_get"];
         put?: never;
@@ -3082,6 +3484,52 @@ export interface components {
              */
             countryCode?: string | null;
         };
+        /** AccountCheckIn */
+        AccountCheckIn: {
+            /** Destination Id */
+            destination_id: string;
+            /** Account */
+            account: string;
+            /** Details */
+            details?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Name
+             * @description Name you expect on the account.
+             */
+            name?: string | null;
+        };
+        /** AccountCheckOut */
+        AccountCheckOut: {
+            /** Valid */
+            valid: boolean;
+            /**
+             * Error
+             * @description Why the details are not valid.
+             */
+            error?: string | null;
+            /** Field */
+            field?: string | null;
+            /** Account Masked */
+            account_masked: string;
+            /** Method Type */
+            method_type?: ("bank" | "mobile_money" | "crypto" | "mboka" | "interac") | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Name Check
+             * @description `unavailable` until a provider name lookup exists for this rail. Never reported as a match without a provider answer.
+             * @enum {string}
+             */
+            name_check: "unchecked" | "match" | "close" | "mismatch" | "unavailable";
+            /** Holder Name */
+            holder_name?: string | null;
+            blocked?: components["schemas"]["BlockedAccountOut"] | null;
+            duplicate?: components["schemas"]["DuplicateOut"] | null;
+        };
         /**
          * AccountCreditListOut
          * @description List response for GET /v1/account-credits.
@@ -3151,6 +3599,141 @@ export interface components {
              */
             observed_at: string;
         };
+        /** AccountFeeBillingOut */
+        AccountFeeBillingOut: {
+            /**
+             * Billing Mode
+             * @description `off` | `dry_run` | `live`.
+             */
+            billing_mode: string;
+            /**
+             * Billed
+             * @description False: fees aren't charged for this business yet (no current estimate).
+             */
+            billed: boolean;
+            current: components["schemas"]["AccountFeeCurrentOut"];
+            /** History */
+            history: components["schemas"]["AccountFeePeriodOut"][];
+            /**
+             * Past Due
+             * @description A fee is overdue: new accounts and cards are paused until it is paid.
+             */
+            past_due: boolean;
+            /**
+             * Due On
+             * @description Next date an unpaid fee will be taken.
+             */
+            due_on?: string | null;
+        };
+        /** AccountFeeCurrentOut */
+        AccountFeeCurrentOut: {
+            /**
+             * Period
+             * @description `YYYY-MM`.
+             */
+            period?: string | null;
+            /** Lines */
+            lines: components["schemas"]["AccountFeeLineOut"][];
+            /**
+             * Totals
+             * @description Running estimate per currency.
+             */
+            totals: {
+                [key: string]: string;
+            };
+        };
+        /** AccountFeeHistoryLineOut */
+        AccountFeeHistoryLineOut: {
+            /**
+             * Account Id
+             * @description The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account.
+             */
+            account_id?: string | null;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Monthly Fee
+             * @description Full monthly fee for this account, in its currency.
+             */
+            monthly_fee: string;
+            /**
+             * Amount
+             * @description Fee for the days the account was open this month.
+             */
+            amount: string;
+            /** Days Billable */
+            days_billable: number;
+            /** Days In Period */
+            days_in_period: number;
+            /**
+             * Status
+             * @description `dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`.
+             */
+            status: string;
+            /**
+             * Status Label
+             * @description Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected.
+             */
+            status_label: string;
+            /**
+             * Mode
+             * @description `dry_run` (preview, nothing taken) or `live`.
+             */
+            mode?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Charged At */
+            charged_at?: string | null;
+        };
+        /** AccountFeeLineOut */
+        AccountFeeLineOut: {
+            /**
+             * Account Id
+             * @description The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account.
+             */
+            account_id?: string | null;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Monthly Fee
+             * @description Full monthly fee for this account, in its currency.
+             */
+            monthly_fee: string;
+            /**
+             * Amount
+             * @description Fee for the days the account was open this month.
+             */
+            amount: string;
+            /** Days Billable */
+            days_billable: number;
+            /** Days In Period */
+            days_in_period: number;
+        };
+        /** AccountFeePeriodOut */
+        AccountFeePeriodOut: {
+            /** Period */
+            period: string;
+            /**
+             * Status
+             * @description `all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`.
+             */
+            status: string;
+            /**
+             * Totals
+             * @description Per currency; waived and not-collected lines are left out.
+             */
+            totals: {
+                [key: string]: string;
+            };
+            /** Due On */
+            due_on?: string | null;
+            /** Lines */
+            lines: components["schemas"]["AccountFeeHistoryLineOut"][];
+        };
         /** AccountFieldOut */
         AccountFieldOut: {
             /** Type */
@@ -3176,6 +3759,10 @@ export interface components {
             network?: string | null;
             /** Display Name */
             display_name?: string | null;
+            /** Fee Acknowledged */
+            fee_acknowledged?: boolean | null;
+            /** Fee Schedule Version */
+            fee_schedule_version?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -3226,7 +3813,10 @@ export interface components {
             /** Name */
             name: string;
             environment: components["schemas"]["ApiKeyEnvironment"];
-            /** Scopes */
+            /**
+             * Scopes
+             * @description Allowed values: money:read, money:write, invoice:read, invoice:write.
+             */
             scopes?: string[] | null;
             /** Webhook Url */
             webhook_url?: string | null;
@@ -3328,7 +3918,10 @@ export interface components {
         ApiKeyUpdateIn: {
             /** Name */
             name?: string | null;
-            /** Scopes */
+            /**
+             * Scopes
+             * @description Allowed values: money:read, money:write, invoice:read, invoice:write.
+             */
             scopes?: string[] | null;
             /** Webhook Url */
             webhook_url?: string | null;
@@ -3391,6 +3984,14 @@ export interface components {
             message: string;
             data?: components["schemas"]["AcceptInviteOut"] | null;
         };
+        /** ApiResponse[AccountCheckOut] */
+        ApiResponse_AccountCheckOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["AccountCheckOut"] | null;
+        };
         /** ApiResponse[AccountCreditListOut] */
         ApiResponse_AccountCreditListOut_: {
             /** Status */
@@ -3406,6 +4007,14 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["AccountCreditOut"] | null;
+        };
+        /** ApiResponse[AccountFeeBillingOut] */
+        ApiResponse_AccountFeeBillingOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["AccountFeeBillingOut"] | null;
         };
         /** ApiResponse[ApiKeyOut] */
         ApiResponse_ApiKeyOut_: {
@@ -3769,6 +4378,30 @@ export interface components {
             message: string;
             data?: components["schemas"]["OrderQuoteOut"] | null;
         };
+        /** ApiResponse[PaymentLinkDetailOut] */
+        ApiResponse_PaymentLinkDetailOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkDetailOut"] | null;
+        };
+        /** ApiResponse[PaymentLinkListOut] */
+        ApiResponse_PaymentLinkListOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkListOut"] | null;
+        };
+        /** ApiResponse[PaymentLinkOut] */
+        ApiResponse_PaymentLinkOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkOut"] | null;
+        };
         /** ApiResponse[PublicLinkOut] */
         ApiResponse_PublicLinkOut_: {
             /** Status */
@@ -3793,6 +4426,14 @@ export interface components {
             message: string;
             data?: components["schemas"]["QuoteRefreshOut"] | null;
         };
+        /** ApiResponse[RecipientActivityOut] */
+        ApiResponse_RecipientActivityOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["RecipientActivityOut"] | null;
+        };
         /** ApiResponse[RecipientDeletedOut] */
         ApiResponse_RecipientDeletedOut_: {
             /** Status */
@@ -3800,6 +4441,30 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["RecipientDeletedOut"] | null;
+        };
+        /** ApiResponse[RecipientDetailOut] */
+        ApiResponse_RecipientDetailOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["RecipientDetailOut"] | null;
+        };
+        /** ApiResponse[RecipientEventListOut] */
+        ApiResponse_RecipientEventListOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["RecipientEventListOut"] | null;
+        };
+        /** ApiResponse[RecipientImportOut] */
+        ApiResponse_RecipientImportOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["RecipientImportOut"] | null;
         };
         /** ApiResponse[RecipientListOut] */
         ApiResponse_RecipientListOut_: {
@@ -3873,6 +4538,22 @@ export interface components {
             message: string;
             data?: components["schemas"]["TeamListOut"] | null;
         };
+        /** ApiResponse[TermsAcceptanceOut] */
+        ApiResponse_TermsAcceptanceOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["TermsAcceptanceOut"] | null;
+        };
+        /** ApiResponse[TermsStatusOut] */
+        ApiResponse_TermsStatusOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["TermsStatusOut"] | null;
+        };
         /** ApiResponse[TransactionListOut] */
         ApiResponse_TransactionListOut_: {
             /** Status */
@@ -3888,6 +4569,14 @@ export interface components {
             /** Message */
             message: string;
             data?: components["schemas"]["TransactionOut"] | null;
+        };
+        /** ApiResponse[TransferRecipientOut] */
+        ApiResponse_TransferRecipientOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["TransferRecipientOut"] | null;
         };
         /** AssociateAddressIn */
         AssociateAddressIn: {
@@ -4022,6 +4711,26 @@ export interface components {
              */
             ownership_percentage: number;
         };
+        /** BlockedAccountOut */
+        BlockedAccountOut: {
+            /** Recipient Name */
+            recipient_name: string;
+            /** Reason */
+            reason?: string | null;
+            /** At */
+            at?: string | null;
+        };
+        /** BlockOut */
+        BlockOut: {
+            /** Reason */
+            reason?: string | null;
+            /** Note */
+            note?: string | null;
+            /** At */
+            at?: string | null;
+            /** By User Id */
+            by_user_id?: number | null;
+        };
         /** Body_upload_kyb_document_api_businesses__business_id__kyb_documents_post */
         Body_upload_kyb_document_api_businesses__business_id__kyb_documents_post: {
             /** File */
@@ -4095,6 +4804,8 @@ export interface components {
             bank_code?: string | null;
             /** Reference */
             reference?: string | null;
+            /** Internal Account Number */
+            internal_account_number?: string | null;
             /**
              * Deposit Reference Required
              * @description When true, inbound bank transfers must include ``reference``.
@@ -4134,6 +4845,11 @@ export interface components {
             verification_status: string;
             /** Supported Accounts */
             supported_accounts?: components["schemas"]["SupportedAccountOut"][] | null;
+            /**
+             * Max Accounts Per Currency
+             * @default 1
+             */
+            max_accounts_per_currency: number;
         };
         /** BootstrapIdentityOut */
         BootstrapIdentityOut: {
@@ -4492,11 +5208,32 @@ export interface components {
              */
             wallet_address?: string | null;
             /**
+             * Account Name
+             * @description Customer label for this account. Sent to the provider only when ``additional`` is set, where it tells same-currency accounts apart.
+             */
+            account_name?: string | null;
+            /**
+             * Additional
+             * @description Open another account in a currency that may already be held. Requires ``account_name``, which tells the accounts apart and makes a retry return the same account. Without it, a currency that is already held returns the existing account. The limit is ``max_accounts_per_currency`` on the eligibility response.
+             * @default false
+             */
+            additional: boolean;
+            /**
              * Country Code
              * @description ISO-3166-1 alpha-2 country code (e.g. GB). Optional — the dashboard only sends this when the selected currency's eligibility descriptor (supported_accounts) declares a country_code; most currencies map to exactly one country and omit it. Validated and persisted (contract doc open question #5) — forwarded to the aggregator open-account call and stored on the local FinancialAccount mirror; whether the upstream partner itself honors it is a separate, unconfirmed question.
              */
             country_code?: string | null;
             asset?: components["schemas"]["DepositAccountAssetIn"] | null;
+            /**
+             * Fee Acknowledged
+             * @description The customer saw and accepted this currency's monthly account fee. Recorded as an `account_fee` consent. Required for a fee-bearing currency when the server enforces fee acknowledgement (422 `account_fee_ack_required`).
+             */
+            fee_acknowledged?: boolean | null;
+            /**
+             * Fee Schedule Version
+             * @description `fee_schedule_version` from eligibility that the customer was shown.
+             */
+            fee_schedule_version?: string | null;
             /** Crypto Currency */
             crypto_currency?: string | null;
             /** Crypto Network */
@@ -4516,6 +5253,11 @@ export interface components {
             fee_schedule_version?: string | null;
             /** Fee Disclaimer */
             fee_disclaimer?: string | null;
+            /**
+             * Max Accounts Per Currency
+             * @default 1
+             */
+            max_accounts_per_currency: number;
         };
         /**
          * DepositAccountListOut
@@ -4555,6 +5297,11 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "pending" | "unavailable" | "deposit_unavailable" | "closed";
+            /**
+             * Display Name
+             * @description Label the customer gave this account when it was opened.
+             */
+            display_name?: string | null;
             /** Account Holder Name */
             account_holder_name?: string | null;
             /** Iban */
@@ -4574,6 +5321,11 @@ export interface components {
             } | null;
             /** Reference */
             reference?: string | null;
+            /**
+             * Internal Account Number
+             * @description The account's number inside the banking partner (shown as the Mboka number). Present as soon as the account exists there, before any bank details. On a ``pending`` account it means transfers between the customer's own accounts and card issuing already work; only receiving from outside is waiting for bank details.
+             */
+            internal_account_number?: string | null;
             /** Destination Wallet */
             destination_wallet?: string | null;
             /** Destination Asset */
@@ -4724,6 +5476,13 @@ export interface components {
             client_email?: string | null;
             /** Client Phone */
             client_phone?: string | null;
+            /** Recipient Id */
+            recipient_id?: string | null;
+            /**
+             * Save Client As Recipient
+             * @default false
+             */
+            save_client_as_recipient: boolean;
             /** Network */
             network?: "stellar" | null;
             /**
@@ -4759,6 +5518,15 @@ export interface components {
             timeline?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** DuplicateOut */
+        DuplicateOut: {
+            /** Recipient Id */
+            recipient_id: string;
+            /** Name */
+            name: string;
+            /** Route Id */
+            route_id: string;
         };
         /**
          * EnsureStablecoinRailsOut
@@ -4933,6 +5701,28 @@ export interface components {
              */
             fee_currency?: string | null;
         };
+        /**
+         * FiatDestinationOut
+         * @description Fiat account an OnRamp funds, via a server-chosen stable account.
+         */
+        FiatDestinationOut: {
+            /** Destination Account Id */
+            destination_account_id: string;
+            /** Destination Currency */
+            destination_currency: string;
+            /** Intermediate Account Id */
+            intermediate_account_id: string;
+            /** Stable Currency */
+            stable_currency: string;
+            /** Stable Network */
+            stable_network: string;
+            /**
+             * Route
+             * @description ``direct``: ledger convert settles at once. ``bridged``: Stellar USDC crosses CCTP first and takes a few minutes.
+             * @enum {string}
+             */
+            route: "direct" | "bridged";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4954,6 +5744,27 @@ export interface components {
             };
         } & {
             [key: string]: unknown;
+        };
+        /** ImportRowOut */
+        ImportRowOut: {
+            /**
+             * Row
+             * @description 1-based data row (the header is row 0).
+             */
+            row: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "created" | "added_method" | "skipped" | "error";
+            /** Name */
+            name?: string | null;
+            /** Recipient Id */
+            recipient_id?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Field */
+            field?: string | null;
         };
         /** IndividualEntityCreateIn */
         IndividualEntityCreateIn: {
@@ -5126,7 +5937,7 @@ export interface components {
             role: components["schemas"]["MembershipRole"];
             /**
              * Accept Url
-             * @description Optional frontend URL for the invite email button (token appended as query).
+             * @description Optional frontend URL for the invite email button (token appended as query). Must be on PUBLIC_BASE_URL or a CORS_ALLOW_ORIGINS origin; otherwise ignored.
              */
             accept_url?: string | null;
         };
@@ -6025,16 +6836,22 @@ export interface components {
          *     they must already be submitted via ``POST …/documents/submit`` and
          *     ``POST …/shareholders/documents``.
          *
-         *     Pass ``payload`` only to merge extra or override keys for the upstream verifier.
+         *     ``payload`` may only override the descriptive keys in
+         *     ``SUBMIT_OVERRIDE_KEYS`` (controller); any other key is rejected.
          */
         KybSubmitIn: {
             /**
              * Payload
-             * @description Optional keys merged on top of the auto-built business payload.
+             * @description Optional descriptive keys merged on top of the auto-built business payload.
              */
             payload?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Captcha Token
+             * @description Cloudflare Turnstile token. Required only when the server has TURNSTILE_KYB_ENABLED.
+             */
+            captcha_token?: string | null;
         };
         /**
          * KybSummaryOut
@@ -6142,6 +6959,30 @@ export interface components {
          * @enum {string}
          */
         MembershipRole: "admin" | "developer" | "finance" | "operator" | "viewer";
+        /** MethodCreateIn */
+        MethodCreateIn: {
+            /** Destination Id */
+            destination_id: string;
+            /** Account */
+            account: string;
+            /** Details */
+            details?: {
+                [key: string]: string;
+            } | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Make Default
+             * @default false
+             */
+            make_default: boolean;
+            /**
+             * On Duplicate
+             * @default error
+             * @enum {string}
+             */
+            on_duplicate: "allow" | "error";
+        };
         /** MethodOut */
         MethodOut: {
             /** Key */
@@ -6153,6 +6994,30 @@ export interface components {
              * @enum {string}
              */
             status: "live" | "coming_soon" | "unavailable";
+        };
+        /** MethodReplaceIn */
+        MethodReplaceIn: {
+            /**
+             * Mfa Code
+             * @description Authenticator or backup code. Required when the signed-in user has 2FA on.
+             */
+            mfa_code?: string | null;
+            /** Account */
+            account: string;
+            /** Details */
+            details?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** MethodUpdateIn */
+        MethodUpdateIn: {
+            /** Label */
+            label?: string | null;
+            /**
+             * Is Default
+             * @description Only `true` is accepted.
+             */
+            is_default?: boolean | null;
         };
         /** Money */
         Money: {
@@ -6345,6 +7210,15 @@ export interface components {
             fees?: {
                 [key: string]: unknown;
             } | null;
+            /** @description OffRamp only: how the crypto leg is funded. Null for OnRamp. */
+            funding?: components["schemas"]["OrderFundingOut"] | null;
+            /**
+             * Fund
+             * @description Fund orchestration created for a fiat-account OnRamp (``GET /v1/funds/{fund.id}`` to follow it). Null otherwise.
+             */
+            fund?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * OrderFailureOut
@@ -6368,6 +7242,40 @@ export interface components {
              * @description `edit_recipient`, `retry` or `contact_support`.
              */
             fix: string;
+        };
+        /**
+         * OrderFundingOut
+         * @description How the OffRamp crypto leg is being funded (accept response).
+         *
+         *     ``state``:
+         *     - ``manual`` — no custodial wallet; the payer sends to ``payment_instructions``.
+         *     - ``auto_funded`` — the aggregator sent from the custodial wallet during accept.
+         *     - ``submitted`` — Mboka sent from the custodial wallet (``tx_hash`` set).
+         *     - ``pending`` — custodial send not confirmed yet; Mboka retries automatically.
+         *       The user must NOT be asked to deposit manually.
+         */
+        OrderFundingOut: {
+            /**
+             * State
+             * @description Funding state for the OffRamp crypto leg.
+             * @enum {string}
+             */
+            state: "manual" | "pending" | "submitted" | "auto_funded";
+            /**
+             * Custodial
+             * @description True when Mboka (not the user) is responsible for sending the crypto.
+             */
+            custodial: boolean;
+            /**
+             * Tx Hash
+             * @description On-chain hash or `partner_send:{id}` reference once sent.
+             */
+            tx_hash?: string | null;
+            /**
+             * Next Attempt At
+             * @description When state='pending': next automatic retry time.
+             */
+            next_attempt_at?: string | null;
         };
         /**
          * OrderListOut
@@ -6513,7 +7421,7 @@ export interface components {
              * @description UTC last-update timestamp.
              */
             updated_at?: string | null;
-            /** @description Present when `status` is `failed`, `refunded` or `canceled`: `{code, message, retryable, fix}`. `code` is one of `account_not_found`, `name_mismatch`, `recipient_limit`, `provider_unavailable`, `insufficient_funds`, `quote_expired`, `compliance_hold`, `unknown`. */
+            /** @description Present when `status` is `failed`, `refunded` or `canceled`: `{code, message, retryable, fix}`. `code` is one of `account_not_found`, `name_mismatch`, `recipient_limit`, `provider_unavailable`, `insufficient_funds`, `quote_expired`, `compliance_hold`, `deposit_not_received`, `refunded`, `unknown`. */
             readonly failure: components["schemas"]["OrderFailureOut"] | null;
         };
         /**
@@ -6551,7 +7459,7 @@ export interface components {
             country: string;
             /**
              * Local Amount
-             * @description Fiat amount. Required for OnRamp. On Stellar OffRamp, may be sent instead of (or with) ``crypto_amount`` to quote in KES.
+             * @description Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). An OnRamp must be worth at least the minimum deposit (5 USD by default). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``).
              */
             local_amount?: number | string | null;
             /**
@@ -6561,11 +7469,16 @@ export interface components {
             wallet_address?: string | null;
             /** @description OnRamp only. How the customer pays fiat (e.g. M-PESA number). */
             source?: components["schemas"]["AccountBlock"] | null;
+            /**
+             * Destination Account Id
+             * @description OnRamp only. Owned EUR/USD/GBP account to credit. The server picks the stable account the OnRamp settles in (``wallet_address`` / ``asset`` become optional and are overridden) and converts it into this account once the M-Pesa payment completes.
+             */
+            destination_account_id?: string | null;
             /** @description OnRamp only. Optional — falls back to KYC profile if omitted. If both payload and KYC are missing required fields, the request returns 422 with the list of missing fields. */
             recipient?: components["schemas"]["PIIBlock"] | null;
             /**
              * Crypto Amount
-             * @description OffRamp crypto amount. Required for EVM OffRamps. On Stellar OffRamp, provide this or ``local_amount``.
+             * @description Crypto amount. OffRamp: you-send lock (XOR with ``local_amount``). OnRamp: you-receive lock — crypto landed after rate/fee (XOR with ``local_amount``).
              */
             crypto_amount?: number | string | null;
             /**
@@ -6634,6 +7547,8 @@ export interface components {
             form_schema?: {
                 [key: string]: unknown;
             } | null;
+            /** @description Set when the OnRamp funds a EUR/USD/GBP account: the fiat account credited and the stable account the payment settles in first. */
+            fiat_destination?: components["schemas"]["FiatDestinationOut"] | null;
         };
         /**
          * PartnerCustomerIn
@@ -6810,6 +7725,207 @@ export interface components {
              */
             expires_at?: string | null;
         };
+        /** PaymentLinkCreateIn */
+        PaymentLinkCreateIn: {
+            /**
+             * Account Id
+             * @description Account that receives the money.
+             */
+            account_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Amount
+             * @description Fixed amount in the account currency, e.g. 250.00.
+             */
+            amount?: string | null;
+            /**
+             * Kind
+             * @default reusable
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /** Description */
+            description?: string | null;
+            /**
+             * Methods
+             * @description Subset of live rails. Defaults to every live rail.
+             */
+            methods?: string[] | null;
+            /**
+             * Amount Mode
+             * @default fixed
+             * @enum {string}
+             */
+            amount_mode: "fixed" | "open";
+            /** Min Amount */
+            min_amount?: string | null;
+            /** Max Amount */
+            max_amount?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Allow Cross Currency
+             * @default false
+             */
+            allow_cross_currency: boolean;
+            /**
+             * Pay Methods
+             * @description Other currencies a payer may use, each with the methods left on. Turns on cross-currency.
+             */
+            pay_methods?: {
+                [key: string]: string[];
+            } | null;
+        };
+        /** PaymentLinkDetailOut */
+        PaymentLinkDetailOut: {
+            /** Id */
+            id: string;
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "paid" | "expired";
+            /** Methods */
+            methods: string[];
+            /** Account Id */
+            account_id: string;
+            /** Paid Count */
+            paid_count: number;
+            /** Paid Total */
+            paid_total: string;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Amount Mode
+             * @default fixed
+             * @enum {string}
+             */
+            amount_mode: "fixed" | "open";
+            /** Min Amount */
+            min_amount?: string | null;
+            /** Max Amount */
+            max_amount?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Allow Cross Currency
+             * @default false
+             */
+            allow_cross_currency: boolean;
+            /** Pay Methods */
+            pay_methods?: {
+                [key: string]: string[];
+            };
+            /** Payments */
+            payments: components["schemas"]["PaymentLinkPaymentOut"][];
+        };
+        /** PaymentLinkListOut */
+        PaymentLinkListOut: {
+            /** Payment Links */
+            payment_links: components["schemas"]["PaymentLinkOut"][];
+        };
+        /** PaymentLinkOut */
+        PaymentLinkOut: {
+            /** Id */
+            id: string;
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "paid" | "expired";
+            /** Methods */
+            methods: string[];
+            /** Account Id */
+            account_id: string;
+            /** Paid Count */
+            paid_count: number;
+            /** Paid Total */
+            paid_total: string;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Amount Mode
+             * @default fixed
+             * @enum {string}
+             */
+            amount_mode: "fixed" | "open";
+            /** Min Amount */
+            min_amount?: string | null;
+            /** Max Amount */
+            max_amount?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Allow Cross Currency
+             * @default false
+             */
+            allow_cross_currency: boolean;
+            /** Pay Methods */
+            pay_methods?: {
+                [key: string]: string[];
+            };
+        };
+        /** PaymentLinkPaymentOut */
+        PaymentLinkPaymentOut: {
+            /** Id */
+            id: string;
+            /** Method */
+            method: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "paid" | "failed" | "expired";
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Payer Name */
+            payer_name?: string | null;
+            /** Payer Email */
+            payer_email?: string | null;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /** PaymentLinkUpdateIn */
+        PaymentLinkUpdateIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused";
+        };
         /** PaymentRequestCreateIn */
         PaymentRequestCreateIn: {
             /**
@@ -6855,6 +7971,13 @@ export interface components {
             rows: components["schemas"]["PayoutBatchRowIn"][];
             /** Idempotency Key */
             idempotency_key?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Allow Partial
+             * @default false
+             */
+            allow_partial: boolean;
         };
         /** PayoutBatchRowIn */
         PayoutBatchRowIn: {
@@ -6881,6 +8004,8 @@ export interface components {
             memo?: string | null;
             /** Reference */
             reference?: string | null;
+            /** Network */
+            network?: string | null;
         };
         /**
          * PayoutIn
@@ -7100,6 +8225,11 @@ export interface components {
              * @constant
              */
             binding: true;
+            /**
+             * New Recipient Account
+             * @description True when nothing has been paid to this account from a saved recipient before. Show a first-payment warning on review.
+             */
+            new_recipient_account?: boolean | null;
         };
         /** QuoteRefreshOut */
         QuoteRefreshOut: {
@@ -7134,6 +8264,11 @@ export interface components {
              * @constant
              */
             binding: true;
+            /**
+             * New Recipient Account
+             * @description True when nothing has been paid to this account from a saved recipient before. Show a first-payment warning on review.
+             */
+            new_recipient_account?: boolean | null;
             changed: components["schemas"]["QuoteChanged"];
         };
         /** Rate */
@@ -7148,19 +8283,86 @@ export interface components {
              */
             value: string;
         };
+        /** RecipientActivityItem */
+        RecipientActivityItem: {
+            /** Send Id */
+            send_id: string;
+            /** Status */
+            status: string;
+            amount: components["schemas"]["Money"];
+            /** Destination Name */
+            destination_name?: string | null;
+            /** Account Masked */
+            account_masked?: string | null;
+            /** Route Id */
+            route_id?: string | null;
+            /** At */
+            at: string;
+        };
+        /** RecipientActivityOut */
+        RecipientActivityOut: {
+            /** Items */
+            items: components["schemas"]["RecipientActivityItem"][];
+        };
+        /** RecipientBlockIn */
+        RecipientBlockIn: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "suspected_fraud" | "paid_in_error" | "no_longer_working_together" | "compliance" | "other";
+            /** Note */
+            note?: string | null;
+        };
         /** RecipientCreateIn */
         RecipientCreateIn: {
             /** Name */
             name: string;
-            /** Destination Id */
-            destination_id: string;
+            /**
+             * Destination Id
+             * @description Omit (with `account`) to save the contact first and add a payment method later.
+             */
+            destination_id?: string | null;
             /** Account */
-            account: string;
+            account?: string | null;
+            /**
+             * Details
+             * @description Rail extras the destination needs (`routing_number`, `swift_bic` …). ID numbers are dropped, never stored.
+             */
+            details?: {
+                [key: string]: string;
+            } | null;
             /**
              * Recipient Id
              * @description Add this route to an existing recipient instead of creating a new one.
              */
             recipient_id?: string | null;
+            /** Type */
+            type?: ("individual" | "business") | null;
+            /** Nickname */
+            nickname?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Source
+             * @description Where the recipient came from. Defaults to `send`.
+             */
+            source?: ("send" | "manual" | "import" | "invoice") | null;
+            /**
+             * On Duplicate
+             * @description `error` refuses an account already saved under another recipient (409 `account_already_saved`). `allow` keeps the legacy behaviour.
+             * @default allow
+             * @enum {string}
+             */
+            on_duplicate: "allow" | "error";
         };
         /** RecipientDeletedOut */
         RecipientDeletedOut: {
@@ -7171,6 +8373,99 @@ export interface components {
              * @default true
              */
             deleted: boolean;
+        };
+        /** RecipientDetailOut */
+        RecipientDetailOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Routes */
+            routes: components["schemas"]["RecipientRouteDetailOut"][];
+            /** Send Count */
+            send_count: number;
+            /**
+             * Type
+             * @default individual
+             * @enum {string}
+             */
+            type: "individual" | "business";
+            /** Nickname */
+            nickname?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "blocked";
+            block?: components["schemas"]["BlockOut"] | null;
+            /**
+             * Source
+             * @default send
+             * @enum {string}
+             */
+            source: "send" | "manual" | "import" | "invoice";
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** RecipientEventListOut */
+        RecipientEventListOut: {
+            /** Events */
+            events: components["schemas"]["RecipientEventOut"][];
+        };
+        /** RecipientEventOut */
+        RecipientEventOut: {
+            /** Action */
+            action: string;
+            /** Route Id */
+            route_id?: string | null;
+            /** Actor User Id */
+            actor_user_id?: number | null;
+            /** Actor Name */
+            actor_name?: string | null;
+            /** Changes */
+            changes?: {
+                [key: string]: unknown;
+            };
+            /** At */
+            at: string;
+        };
+        /** RecipientImportIn */
+        RecipientImportIn: {
+            /**
+             * Csv
+             * @description CSV text with a header row. Columns: name (required), type, email, phone, country_code, nickname, notes, destination_id, account, label, and any rail detail as `detail.<key>` (e.g. detail.routing_number).
+             */
+            csv: string;
+            /**
+             * Dry Run
+             * @description Check every row without saving.
+             * @default true
+             */
+            dry_run: boolean;
+        };
+        /** RecipientImportOut */
+        RecipientImportOut: {
+            /** Dry Run */
+            dry_run: boolean;
+            /** Total */
+            total: number;
+            /** Ok */
+            ok: number;
+            /** Errors */
+            errors: number;
+            /** Rows */
+            rows: components["schemas"]["ImportRowOut"][];
         };
         /** RecipientIn */
         RecipientIn: {
@@ -7193,6 +8488,13 @@ export interface components {
         RecipientListOut: {
             /** Recipients */
             recipients: components["schemas"]["RecipientOut"][];
+            /**
+             * Counts
+             * @description Totals for the filter chips: all, individual, business, blocked.
+             */
+            counts?: {
+                [key: string]: number;
+            };
         };
         /** RecipientOut */
         RecipientOut: {
@@ -7204,6 +8506,87 @@ export interface components {
             routes: components["schemas"]["RecipientRouteOut"][];
             /** Send Count */
             send_count: number;
+            /**
+             * Type
+             * @default individual
+             * @enum {string}
+             */
+            type: "individual" | "business";
+            /** Nickname */
+            nickname?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "blocked";
+            block?: components["schemas"]["BlockOut"] | null;
+            /**
+             * Source
+             * @default send
+             * @enum {string}
+             */
+            source: "send" | "manual" | "import" | "invoice";
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** RecipientRouteDetailOut */
+        RecipientRouteDetailOut: {
+            /** Route Id */
+            route_id: string;
+            /** Destination Id */
+            destination_id: string;
+            /** Account Masked */
+            account_masked: string;
+            last_sent?: components["schemas"]["LastSentOut"] | null;
+            /** Method Type */
+            method_type?: ("bank" | "mobile_money" | "crypto" | "mboka" | "interac") | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Holder Name
+             * @description Name the provider returned for the account, when checked.
+             */
+            holder_name?: string | null;
+            /**
+             * Name Check
+             * @default unchecked
+             * @enum {string}
+             */
+            name_check: "unchecked" | "match" | "close" | "mismatch" | "unavailable";
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Account
+             * @description Full account, phone or wallet address, to pay again.
+             */
+            account: string;
+            /**
+             * Details
+             * @description Rail extras saved with the route (SWIFT/BIC, routing number …). Never ID numbers.
+             */
+            details?: {
+                [key: string]: string;
+            };
         };
         /** RecipientRouteOut */
         RecipientRouteOut: {
@@ -7214,6 +8597,52 @@ export interface components {
             /** Account Masked */
             account_masked: string;
             last_sent?: components["schemas"]["LastSentOut"] | null;
+            /** Method Type */
+            method_type?: ("bank" | "mobile_money" | "crypto" | "mboka" | "interac") | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Holder Name
+             * @description Name the provider returned for the account, when checked.
+             */
+            holder_name?: string | null;
+            /**
+             * Name Check
+             * @default unchecked
+             * @enum {string}
+             */
+            name_check: "unchecked" | "match" | "close" | "mismatch" | "unavailable";
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /**
+         * RecipientUpdateIn
+         * @description Profile fields only. Account numbers are changed with `.../methods/{id}/replace`.
+         */
+        RecipientUpdateIn: {
+            /** Name */
+            name?: string | null;
+            /** Type */
+            type?: ("individual" | "business") | null;
+            /** Nickname */
+            nickname?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** RefundOut */
         RefundOut: {
@@ -7547,6 +8976,14 @@ export interface components {
             /** Source Amount */
             source_amount: number | string;
         };
+        /** StepUpIn */
+        StepUpIn: {
+            /**
+             * Mfa Code
+             * @description Authenticator or backup code. Required when the signed-in user has 2FA on.
+             */
+            mfa_code?: string | null;
+        };
         /**
          * SupportedAccountOut
          * @description One backend-declared local bank rail the dashboard can offer beyond EUR/USD.
@@ -7612,12 +9049,123 @@ export interface components {
             /** Invites */
             invites: components["schemas"]["InviteOut"][];
         };
+        /** TermsAcceptanceOut */
+        TermsAcceptanceOut: {
+            /** Id */
+            id: number;
+            /** Document */
+            document: string;
+            /** Version */
+            version: string;
+            /** Accepted At */
+            accepted_at?: string | null;
+            /** User Id */
+            user_id?: number | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** TermsAcceptIn */
+        TermsAcceptIn: {
+            /**
+             * Document
+             * @description `terms`, `fee_schedule` or `account_fee`.
+             * @enum {string}
+             */
+            document: "terms" | "fee_schedule" | "account_fee";
+            /**
+             * Version
+             * @description The version the user was shown (e.g. the fee `schedule_version`).
+             */
+            version: string;
+        };
+        /** TermsDocumentStatusOut */
+        TermsDocumentStatusOut: {
+            /** Document */
+            document: string;
+            /**
+             * Latest Version
+             * @description Current version, when known. Null when not published.
+             */
+            latest_version?: string | null;
+            /**
+             * Accepted Version
+             * @description Newest version accepted for this business (or user).
+             */
+            accepted_version?: string | null;
+            /** Accepted At */
+            accepted_at?: string | null;
+            /**
+             * Accepted By Me
+             * @description Whether the signed-in user accepted `latest_version`.
+             * @default false
+             */
+            accepted_by_me: boolean;
+            /**
+             * Is Current
+             * @description `accepted_version` equals `latest_version`.
+             * @default false
+             */
+            is_current: boolean;
+        };
+        /** TermsStatusOut */
+        TermsStatusOut: {
+            /** Documents */
+            documents: components["schemas"]["TermsDocumentStatusOut"][];
+            /**
+             * Acceptances
+             * @description Most recent acceptances, newest first (at most 50).
+             */
+            acceptances: components["schemas"]["TermsAcceptanceOut"][];
+        };
         /** TimelineStep */
         TimelineStep: {
             /** Step */
             step: string;
             /** At */
             at: string;
+        };
+        /**
+         * TransactionLegOut
+         * @description One internal hop of a payment (funding send, conversion, payout …).
+         *
+         *     Legs are shown on the payment's detail; they never appear as rows of
+         *     their own in the activity list.
+         */
+        TransactionLegOut: {
+            /**
+             * Id
+             * @description Child record id, when known.
+             */
+            id?: string | null;
+            /**
+             * Kind
+             * @description `stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` …
+             */
+            kind?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Fee Amount */
+            fee_amount?: string | null;
+            /** Fee Currency */
+            fee_currency?: string | null;
+            /** Network */
+            network?: string | null;
+            /** Tx Hash */
+            tx_hash?: string | null;
+            /** Reference */
+            reference?: string | null;
+            /** Amount Out */
+            amount_out?: string | null;
+            /** Currency Out */
+            currency_out?: string | null;
+            /** Created At */
+            created_at?: string | null;
         };
         /**
          * TransactionListOut
@@ -7729,6 +9277,34 @@ export interface components {
              * @description Fee lifecycle for account-ledger rows, e.g. `final`.
              */
             fee_status?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Source Amount */
+            source_amount?: string | null;
+            /** Source Currency */
+            source_currency?: string | null;
+            /** Stable Amount */
+            stable_amount?: string | null;
+            /** Stable Currency */
+            stable_currency?: string | null;
+            /** Destination Amount */
+            destination_amount?: string | null;
+            /** Destination Currency */
+            destination_currency?: string | null;
+            /** Merchant Order Id */
+            merchant_order_id?: number | null;
+            /** Amount Pending */
+            amount_pending?: boolean | null;
+            /**
+             * Send Id
+             * @description Unified send (`snd_…`) this row stands for, when it is one.
+             */
+            send_id?: string | null;
+            /**
+             * Legs
+             * @description Internal hops folded into this row (e.g. the USDT send that funded an OffRamp payout). `amount_fiat`/`currency` are what left the account; `destination_*` is what the recipient was paid.
+             */
+            legs?: components["schemas"]["TransactionLegOut"][] | null;
             /** Created At */
             created_at: string | null;
             /** Updated At */
@@ -7774,6 +9350,29 @@ export interface components {
              * @description Human rail label when known (e.g. M-PESA).
              */
             network_name?: string | null;
+        };
+        /**
+         * TransferRecipientOut
+         * @description The Mboka account a number belongs to, for confirming a transfer.
+         */
+        TransferRecipientOut: {
+            /**
+             * Account Id
+             * @description Use as ``destination_account_id`` on a book transfer.
+             */
+            account_id: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Holder Name
+             * @description Who the account belongs to, to confirm before sending.
+             */
+            holder_name: string;
+            /**
+             * Is Own
+             * @description True when the account belongs to the caller.
+             */
+            is_own: boolean;
         };
         /** UpdateMemberRoleIn */
         UpdateMemberRoleIn: {
@@ -9358,6 +10957,39 @@ export interface operations {
             };
         };
     };
+    get_account_fees_api_v1_billing_account_fees_get: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AccountFeeBillingOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bootstrap_api_v1_bootstrap_get: {
         parameters: {
             query?: never;
@@ -10323,6 +11955,41 @@ export interface operations {
             };
         };
     };
+    remove_card_api_v1_entities__entity_id__accounts__account_id__cards__card_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                account_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_card_credentials_api_v1_entities__entity_id__accounts__account_id__cards__card_id__credentials_get: {
         parameters: {
             query?: never;
@@ -11148,6 +12815,79 @@ export interface operations {
             };
         };
     };
+    export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "csv";
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                account_id: string;
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                account_id: string;
+                batch_id: number;
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sync_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__sync_post: {
         parameters: {
             query?: never;
@@ -11426,6 +13166,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_payment_links_api_v1_entities__entity_id__payment_links_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkListOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_payment_link_api_v1_entities__entity_id__payment_links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentLinkCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentLinkUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkOut_"];
                 };
             };
             /** @description Validation Error */
@@ -11804,6 +13686,39 @@ export interface operations {
             };
         };
     };
+    request_iban_account_bank_details_api_v1_iban_accounts__account_id__bank_details_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DepositAccountOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sync_iban_account_api_v1_iban_accounts__account_id__sync_post: {
         parameters: {
             query?: never;
@@ -11925,6 +13840,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DepositAccountEligibilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_iban_transfer_recipient_api_v1_iban_accounts_recipient_get: {
+        parameters: {
+            query: {
+                mboka_number: string;
+                currency: string;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TransferRecipientOut_"];
                 };
             };
             /** @description Validation Error */
@@ -12895,7 +14844,9 @@ export interface operations {
     readiness_api_v1_ops_health_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Ops-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -12908,6 +14859,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -13441,7 +15401,13 @@ export interface operations {
     };
     list_recipients_api_v1_recipients_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Name, nickname, email, phone or last digits. */
+                q?: string | null;
+                status?: "active" | "blocked" | "all";
+                type?: ("individual" | "business") | null;
+                method?: ("bank" | "mobile_money" | "crypto" | "mboka" | "interac") | null;
+            };
             header?: {
                 "X-API-Key"?: string | null;
             };
@@ -13503,8 +15469,95 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
                 };
             };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
             /** @description Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    get_recipient_api_v1_recipients__recipient_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientDetailOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13554,8 +15607,887 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
                 };
             };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
             /** @description Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    update_recipient_api_v1_recipients__recipient_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    list_activity_api_v1_recipients__recipient_id__activity_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientActivityOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    block_recipient_api_v1_recipients__recipient_id__block_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientBlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    list_events_api_v1_recipients__recipient_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientEventListOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    add_method_api_v1_recipients__recipient_id__methods_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MethodCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    remove_method_api_v1_recipients__recipient_id__methods__method_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+                method_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    update_method_api_v1_recipients__recipient_id__methods__method_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+                method_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MethodUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    replace_method_api_v1_recipients__recipient_id__methods__method_id__replace_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+                method_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MethodReplaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    restore_recipient_api_v1_recipients__recipient_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    unblock_recipient_api_v1_recipients__recipient_id__unblock_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                recipient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    check_account_api_v1_recipients_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AccountCheckOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+        };
+    };
+    import_recipients_api_v1_recipients_import_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecipientImportOut_"];
+                };
+            };
+            /** @description Request cannot be fulfilled. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not allowed, or a 2FA code is needed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SendErrorOut_"];
+                };
+            };
+            /** @description Account already saved elsewhere. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14140,7 +17072,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Aggregator catalog returned unchanged. */
+            /** @description Aggregator catalog with the minimum deposit applied. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14207,9 +17139,83 @@ export interface operations {
             };
         };
     };
-    list_transactions_api_v1_transactions_get: {
+    accept_terms_api_v1_terms_accept_post: {
         parameters: {
             query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsAcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TermsAcceptanceOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    terms_status_api_v1_terms_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TermsStatusOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transactions_api_v1_transactions_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                q?: string | null;
+                limit?: number | null;
+                offset?: number;
+                direction?: ("in" | "out") | null;
+                currency?: string | null;
+                since?: string | null;
+            };
             header?: {
                 "X-API-Key"?: string | null;
             };

@@ -25,8 +25,8 @@ export default function FiatAccountDetails({ account, titleId, onBack, onDone }:
 
       {sections.length === 0 ? (
         <Notice tone="info">
-          Your {account.label} details aren’t ready yet. We’re setting them up with the bank, so check back
-          shortly.
+          Your {account.label} has no bank details yet. Generate them on the account page to get paid
+          from a bank. You can already move money in from another Mboka account.
         </Notice>
       ) : (
         <section

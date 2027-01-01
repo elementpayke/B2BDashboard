@@ -22,6 +22,8 @@ export type FinancialAccount = {
   currency: string;
   network: string;
   status: string;
+  /** Name the customer gave the account, when it has one. */
+  displayName?: string | null;
   /** On-chain deposit address when the partner returns one. */
   walletAddress?: string | null;
   /** Partner chain warning from deposit-instructions / account payload. */
@@ -46,6 +48,9 @@ export type AccountOpenPayload = {
   currency: string;
   network?: string | null;
   display_name?: string | null;
+  /** Mboka-only: the user accepted the monthly fee shown (see `feeConsentFields`). */
+  fee_acknowledged?: true;
+  fee_schedule_version?: string;
 };
 
 export const entitiesApi = {

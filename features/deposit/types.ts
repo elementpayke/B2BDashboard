@@ -57,6 +57,11 @@ export type DepositCountryRow = {
   railTypes: ("mobile" | "bank")[];
   /** Provider names, for search and the row's meta line. */
   providerNames: string[];
+  /**
+   * Provider names per rail, so the meta line under "Mobile money" lists
+   * operators only (not the country's banks). Falls back to `providerNames`.
+   */
+  providersByRail?: Partial<Record<"mobile" | "bank", string[]>>;
   select: () => void;
 };
 
@@ -158,6 +163,8 @@ export type DepositFlowProps = {
   /** Wallet asset code when locking receive side, e.g. "USDT". */
   receiveAssetCode: string;
   limitsText?: string | null;
+  /** Minimum deposit shown when the receive side is locked, e.g. "Min USD 5". */
+  receiveLimitsText?: string | null;
   limitError?: string | null;
   quoteLoading: boolean;
   quoteError: string;
@@ -167,6 +174,11 @@ export type DepositFlowProps = {
   rateLine?: string | null;
   /** What lands in the wallet, from the quote, e.g. "99.38 USDC". */
   receiveText?: string | null;
+  /**
+   * Set when the deposit funds a EUR/USD/GBP account: the stablecoin in
+   * `receiveText` is converted on arrival. `estimate` is indicative only.
+   */
+  fiatReceive?: { currency: string; estimate?: string | null } | null;
   arrivalText: string;
   quoteExpiresAt?: string | null;
   acceptError: string;

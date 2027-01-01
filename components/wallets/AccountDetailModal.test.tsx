@@ -329,3 +329,121 @@ describe("AccountDetailModal", () => {
     await waitFor(() => expect(screen.getByText("Sync failed")).toBeTruthy());
   });
 });
+
+describe("AccountDetailModal — pending account", () => {
+  const pendingWithNumber = {
+    currency: "USD",
+    name: "cards",
+    status: "pending",
+    pendingUsable: true,
+    accountId: "59",
+    rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+    sections: [
+      {
+        title: "Mboka transfer",
+        rows: [{ label: "Mboka number", value: "8800112233", copyValue: "8800112233" }],
+      },
+    ],
+  };
+
+  it("shows the Mboka number and says what already works", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("8800112233")).toBeTruthy();
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
+    expect(screen.getByText(/send to and receive from Mboka accounts and fund cards/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Download bank letter/i })).toBeNull();
+  });
+
+  it("lets the user request the bank details and confirms the request", async () => {
+    const onRequestBankDetails = vi.fn().mockResolvedValue(false);
+    const onRefreshAccount = vi.fn();
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={onRequestBankDetails}
+        onRefreshAccount={onRefreshAccount}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
+    await waitFor(() => expect(onRequestBankDetails).toHaveBeenCalledWith("59"));
+    // A refresh must never be what generates (and pays for) bank details.
+    expect(onRefreshAccount).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(/^Requested\./)).toBeTruthy());
+  });
+
+  it("offers the request on a pending account that has no details at all", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{ currency: "USD", name: "cards", status: "pending", accountId: "59", rows: [] }}
+        onRequestBankDetails={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("No bank details yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Generate bank details" })).toBeTruthy();
+  });
+
+  it("shows why the request failed", async () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={pendingWithNumber}
+        onRequestBankDetails={vi.fn().mockRejectedValue(new Error("Try again shortly."))}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate bank details" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Try again"));
+    expect(screen.queryByText(/^Requested\./)).toBeNull();
+  });
+});
+
+
+describe("AccountDetailModal — pending account that is not usable yet", () => {
+  it("does not promise transfers or cards when the account has no Mboka number", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{
+          currency: "USD",
+          name: "cards",
+          status: "pending",
+          accountId: "59",
+          rows: [{ label: "Bank", value: "Some Bank", copyValue: "Some Bank" }],
+        }}
+      />,
+    );
+    expect(screen.queryByText(/This account is open/)).toBeNull();
+  });
+
+  it("leaves cards out for a currency cards can't be funded from", () => {
+    render(
+      <AccountDetailModal
+        copiedField=""
+        copyField={vi.fn(() => vi.fn())}
+        acctDetail={{
+          currency: "EUR",
+          name: "ops",
+          status: "pending",
+          pendingUsable: true,
+          accountId: "60",
+          rows: [{ label: "Mboka number", value: "8800112244", copyValue: "8800112244" }],
+        }}
+      />,
+    );
+    const note = screen.getByText(/This account is open/);
+    expect(note.textContent).toContain("send to and receive from Mboka accounts.");
+    expect(note.textContent).not.toMatch(/cards/);
+  });
+});

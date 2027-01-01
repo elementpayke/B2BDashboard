@@ -8,6 +8,14 @@ export type ChoicePickerOption = {
   value: string;
   label: string;
   leading?: ReactNode;
+  /** Right-aligned extra, e.g. an account balance. Also shown on the trigger. */
+  trailing?: ReactNode;
+  /** Small second line under the label, e.g. why the option is unavailable. */
+  description?: string;
+  /** Shown but not pickable (pair with `description` to say why). */
+  disabled?: boolean;
+  /** Extra text the search box matches (currency code, balance, …). */
+  keywords?: string;
 };
 
 export type ChoicePickerProps = {
@@ -28,8 +36,14 @@ export type ChoicePickerProps = {
   triggerClassName?: string;
   /** Hide the visible field label; `label` still feeds aria / sheet title. */
   hideLabel?: boolean;
+  /** Match `<Field labelStyle>`: "overline" (legacy default) or "form" for single-column forms. */
+  labelStyle?: "overline" | "form";
   /** Shorter mobile bottom sheet (currency / small lists). */
   compactSheet?: boolean;
+  /** Guidance under the trigger, as `<Field hint>`. */
+  hint?: ReactNode;
+  /** Why the choice can't be used, as `<Field error>`; replaces the hint. */
+  error?: string | null;
 };
 
 const POPOVER_MIN = 160;
@@ -91,7 +105,10 @@ export default function ChoicePicker({
   className,
   triggerClassName,
   hideLabel = false,
+  labelStyle = "overline",
   compactSheet = false,
+  hint,
+  error,
 }: ChoicePickerProps) {
   const compact = useCompactPicker();
   const listId = useId();
@@ -108,10 +125,17 @@ export default function ChoicePicker({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    return options.filter((opt) =>
+      [opt.label, opt.description, opt.keywords]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
   }, [options, query]);
 
   const pick = (next: string) => {
+    if (options.find((opt) => opt.value === next)?.disabled) return;
     onChange(next);
     setOpen(false);
     triggerRef.current?.focus();
@@ -220,12 +244,21 @@ export default function ChoicePicker({
         role="option"
         tabIndex={-1}
         aria-selected={opt.value === value}
+        aria-disabled={opt.disabled || undefined}
         className={`ep-choice-option${opt.value === value ? " ep-choice-option--active" : ""}${i === highlight ? " ep-choice-option--hl" : ""}`}
         onMouseEnter={() => setHighlight(i)}
         onClick={() => pick(opt.value)}
       >
         {opt.leading}
-        <span>{opt.label}</span>
+        {opt.description ? (
+          <span className="ep-choice-option__text">
+            <span>{opt.label}</span>
+            <span className="ep-choice-option__desc">{opt.description}</span>
+          </span>
+        ) : (
+          <span>{opt.label}</span>
+        )}
+        {opt.trailing ? <span className="ep-choice-option__trailing">{opt.trailing}</span> : null}
       </button>
     ))
   );
@@ -304,7 +337,10 @@ export default function ChoicePicker({
   return (
     <div className={rootClass}>
       {hideLabel ? null : (
-        <label className="ep-money-label" htmlFor={id}>
+        <label
+          className={labelStyle === "form" ? "text-lead font-semibold leading-snug text-foreground" : "ep-money-label"}
+          htmlFor={id}
+        >
           {label}
         </label>
       )}
@@ -317,6 +353,7 @@ export default function ChoicePicker({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={`${label}: ${loading ? loadingLabel : selected?.label || placeholder}`}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
         disabled={disabled || loading}
         onClick={() => {
           if (disabled || loading) return;
@@ -327,11 +364,23 @@ export default function ChoicePicker({
         <span className="ep-choice__value">
           {selected?.leading}
           <span>{loading ? loadingLabel : selected?.label || placeholder}</span>
+          {!loading && selected?.trailing ? (
+            <span className="ep-choice-option__trailing">{selected.trailing}</span>
+          ) : null}
         </span>
         <span className="ep-choice__chevron" aria-hidden>
           ▾
         </span>
       </button>
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-caption font-semibold text-destructive-text">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1.5 text-caption text-subtle-foreground">
+          {hint}
+        </p>
+      ) : null}
       {panel}
     </div>
   );

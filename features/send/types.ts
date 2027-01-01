@@ -125,6 +125,14 @@ export type SendFlowProps = {
   /** Most the corridor and/or source wallet support, in the typed
    *  currency — null when neither is known. */
   sendMaxAmount?: string | null;
+  /** The currency `sendMaxAmount` is really in — the funding wallet's asset
+   *  (e.g. USDT) when its balance is the limit. Falls back to the box's unit. */
+  sendMaxCurrency?: string | null;
+  /** Mboka to Mboka: opens the book transfer to another Mboka account.
+   *  Undefined shows the row as coming soon. */
+  onMbokaTransfer?: () => void;
+  /** Why Mboka to Mboka can't be used yet (e.g. no account to pay from). */
+  mbokaTransferDisabledReason?: string | null;
   /** Fills the amount field with `sendMaxAmount` for country sends. Undefined hides the button. */
   onMaxSendAmount?: () => void;
   /** Fills the amount field with `sendMaxAmount` for crypto/stablecoin sends. */
@@ -134,12 +142,21 @@ export type SendFlowProps = {
   savedRecipients: SavedRecipient[];
   savedRecipientsLoading?: boolean;
   onSelectSavedRecipient: (recipient: SavedRecipient) => void;
+  /** Open on the amount with this saved method (Recipients → Send money). Read once, on mount. */
+  preselectRecipient?: SavedRecipient | null;
+  /** Called once the preselected recipient has been taken, so the parent can clear it. */
+  onPreselectHandled?: () => void;
+  /** The quote says nothing has been paid to this account before: warn on review. */
+  sendNewRecipientAccount?: boolean;
   onSaveRecipientDetails: () => void;
   saveRecipientBusy?: boolean;
   saveRecipientMessage?: string;
   /** Country OffRamp: ready stablecoin wallets used as the refund/source rail. */
   sendRefundWalletOptions?: { value: string; label: string }[];
   sendRefundWalletId?: string;
+  /** Send was opened from this account (Accounts → account → Send): show it as
+   * the fixed pay-from rather than a picker the user has to choose from. */
+  sendRefundWalletLocked?: boolean;
   selectSendRefundWallet?: (accountId: string) => void;
   sendRefundWalletsLoading?: boolean;
   /** The account list failed to load (not the same as having no accounts). */
@@ -156,14 +173,20 @@ export type SendFlowProps = {
     key: string;
     label: string;
     placeholder?: string;
+    /** Guidance shown under the input. */
+    hint?: string;
     value: string;
     /** Shown before the account number (routing number, SWIFT/BIC). */
     lead?: boolean;
     /** Why the typed value cannot be right (bad routing number, BIC …). */
     error?: string | null;
+    /** A fixed list to pick from (the recipient's ID type) instead of free text. */
+    options?: { value: string; label: string }[];
   }[];
   /** Why the account box cannot be right (an IBAN that fails its checksum). */
   sendRecipientError?: string | null;
+  /** Replaces the account box's default hint (a wallet rail's email-or-phone help). */
+  sendRecipientHint?: string;
   setSendExtraField?: (key: string, value: string) => void;
   sendRecipient: string;
   /** The account exactly as the user entered it (sendRecipient may have been

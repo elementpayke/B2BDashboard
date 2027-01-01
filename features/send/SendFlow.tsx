@@ -142,6 +142,48 @@ function byRecent(a: SavedRecipient, b: SavedRecipient): number {
   return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
 }
 
+/** One saved recipient (person or business) with every way to pay them. */
+type SavedGroup = { key: string; name: string; rows: SavedRecipient[]; updatedAt: string };
+
+/** Saved rows are one per payment method; group them under their recipient, newest method first. */
+function groupSaved(rows: SavedRecipient[]): SavedGroup[] {
+  const groups = new Map<string, SavedGroup>();
+  for (const r of [...rows].sort(byRecent)) {
+    const key = r.recipientId || r.label.trim().toLowerCase();
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, name: r.label, rows: [], updatedAt: String(r.updatedAt || "") };
+      groups.set(key, group);
+    }
+    group.rows.push(r);
+  }
+  return [...groups.values()];
+}
+
+/** A recipient matches on their name (every method) or on one method (just that one). */
+function matchGroups(groups: SavedGroup[], query: string, rail = "all"): SavedGroup[] {
+  const out: SavedGroup[] = [];
+  for (const g of groups) {
+    const rows = g.rows.filter((r) => rail === "all" || r.railType === rail);
+    if (rows.length === 0) continue;
+    const byName = matches(query, g.name);
+    const hits = byName ? rows : rows.filter((r) => matches(query, savedMeta(r), r.accountNumber));
+    if (hits.length) out.push({ ...g, rows: hits });
+  }
+  return out;
+}
+
+const groupsByRecent = (a: SavedGroup, b: SavedGroup) => b.updatedAt.localeCompare(a.updatedAt);
+const groupsByName = (a: SavedGroup, b: SavedGroup) => a.name.localeCompare(b.name);
+
+/** Flag for a bank or mobile-money method, the chain for a wallet. Decorative. */
+function SavedMark({ r }: { r: SavedRecipient }) {
+  if (r.railType === "crypto") {
+    return r.network ? <NetworkListIcon network={r.network} label={r.network} size={20} /> : null;
+  }
+  return r.countryCode ? <Flag url={flagUrl(r.countryCode.toLowerCase())} className="size-5" /> : null;
+}
+
 /** "Rate held for 0:24" — counts down to the quote's expiry. Silent when no expiry is known. */
 function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
   const [now, setNow] = React.useState(() => Date.now());
@@ -176,27 +218,48 @@ function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
  * send state.
  */
 export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
-  const [ui, setUi] = React.useState<Step>("who");
+  // Opened from Recipients → Send money: start on the amount with that method.
+  const preselect = React.useRef<SavedRecipient | null>(p.preselectRecipient ?? null);
+  const [ui, setUi] = React.useState<Step>(p.preselectRecipient ? "amount" : "who");
   const [query, setQuery] = React.useState("");
   const [savedFilter, setSavedFilter] = React.useState("all");
   const [savedAz, setSavedAz] = React.useState(false);
   const [showReceipt, setShowReceipt] = React.useState(false);
   // The parent always holds a country, provider and network. These record
   // whether the user chose them here, so a default is never sent by accident.
-  const [picked, setPicked] = React.useState({ place: false, provider: false });
-  const [fromSavedId, setFromSavedId] = React.useState<string | null>(null);
+  const [picked, setPicked] = React.useState(
+    p.preselectRecipient ? { place: true, provider: true } : { place: false, provider: false },
+  );
+  const [fromSavedId, setFromSavedId] = React.useState<string | null>(p.preselectRecipient?.id ?? null);
   const [saveForLater, setSaveForLater] = React.useState(true);
   // A saved recipient picked before its payout method is active: the method
   // is selected first, and the recipient applied once the parent re-renders
   // with that method (its handler reads the method from state).
   const pendingRecipient = React.useRef<SavedRecipient | null>(null);
-  const { sendMethodKey, onSelectSavedRecipient } = p;
+  const { sendMethodKey, onSelectSavedRecipient, sendCatalogLoading, sendMethodOptions, onPreselectHandled } = p;
   React.useEffect(() => {
     const pending = pendingRecipient.current;
     if (!pending || sendMethodKey !== pending.railType) return;
+    // Bank and mobile money map the saved country onto the catalog: wait for it.
+    if (pending.railType !== "crypto" && sendCatalogLoading) return;
     pendingRecipient.current = null;
     onSelectSavedRecipient(pending);
-  }, [sendMethodKey, onSelectSavedRecipient]);
+  }, [sendMethodKey, onSelectSavedRecipient, sendCatalogLoading]);
+  React.useEffect(() => {
+    const r = preselect.current;
+    if (!r) return;
+    preselect.current = null;
+    onPreselectHandled?.();
+    const method = (sendMethodOptions || []).find((m) => m.key === r.railType);
+    // No such method here: the flow falls back to "who are you paying?".
+    if (!method || method.disabled) return;
+    pendingRecipient.current = r;
+    if (sendMethodKey !== r.railType) method.select();
+    else if (r.railType === "crypto" || !sendCatalogLoading) {
+      pendingRecipient.current = null;
+      onSelectSavedRecipient(r);
+    }
+  }, [sendMethodOptions, sendMethodKey, onSelectSavedRecipient, sendCatalogLoading, onPreselectHandled]);
 
   const go = (step: Step, keepQuery = false) => {
     if (!keepQuery) setQuery("");
@@ -230,25 +293,43 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const providerPicked =
     picked.provider || (p.sendIsCrypto ? chains.length === 1 : providers.length <= 1);
 
-  const isPhone = /phone|mobile/i.test(p.sendRecipientLabel || "");
+  // "Email or mobile number" (wallet rails) takes either, so not a phone keypad.
+  const isPhone =
+    /phone|mobile/i.test(p.sendRecipientLabel || "") && !/email/i.test(p.sendRecipientLabel || "");
   // Mobile money: the country code is fixed by the corridor, so collect it for
   // the user and check the number as they type — not at the quote step.
   const dialCode = !p.sendIsCrypto && p.sendIsMobileRail ? p.sendDialCode : undefined;
   const phoneError = dialCode ? mobileNumberError(p.sendRecipient, dialCode) : null;
   const recipientError = p.sendRecipientError || phoneError;
   const extraFields = p.sendExtraFields || [];
-  const renderExtraField = (f: (typeof extraFields)[number]) => (
-    <Field key={f.key} label={f.label} error={f.error || undefined}>
-      <Input
-        className="h-14"
+  const renderExtraField = (f: (typeof extraFields)[number]) =>
+    f.options ? (
+      <ChoicePicker
+        key={f.key}
+        id={`send-extra-${f.key}`}
+        label={f.label}
+        title={f.label}
         value={f.value}
-        onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
-        placeholder={f.placeholder}
-        autoComplete="off"
-        spellCheck={false}
+        options={f.options}
+        onChange={(value) => p.setSendExtraField?.(f.key, value)}
+        placeholder="Select…"
+        searchable={f.options.length > 8}
+        compactSheet={f.options.length <= 8}
+        hint={f.hint}
+        error={f.error}
       />
-    </Field>
-  );
+    ) : (
+      <Field key={f.key} label={f.label} error={f.error || undefined} hint={f.hint}>
+        <Input
+          className="h-14"
+          value={f.value}
+          onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
+          placeholder={f.placeholder}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </Field>
+    );
   const accountReady =
     Boolean(p.sendRecipient.trim()) &&
     (p.sendIsCrypto || Boolean(p.sendRecipientName.trim())) &&
@@ -295,9 +376,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const totalText = p.sendTotalDebitText || p.sendYouPayText;
 
   const saved = p.savedRecipients || [];
-  const recent = [...saved].sort(byRecent);
+  const savedGroups = groupSaved(saved);
   const current = fromSavedId ? saved.find((r) => r.id === fromSavedId) || null : null;
-  const routes = current ? saved.filter((r) => r.label === current.label) : [];
+  const routes = current
+    ? saved.filter((r) => (current.recipientId ? r.recipientId === current.recipientId : r.label === current.label))
+    : [];
 
   const pickSaved = (recipient: SavedRecipient) => {
     const method = payMethods.find((m) => m.key === recipient.railType);
@@ -330,7 +413,9 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     const known = saved.some(
       (r) => r.railType === p.sendMethodKey && r.accountNumber.replace(/\s+/g, "") === account,
     );
-    if (saveForLater && !known && recipientName) p.onSaveRecipientDetails();
+    if (saveForLater && !known && account && (recipientName || p.sendMethodKey !== "crypto")) {
+      p.onSaveRecipientDetails();
+    }
     go("amount");
   };
 
@@ -361,14 +446,37 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     </>
   );
 
-  const savedRow = (r: SavedRecipient) => (
-    <PickRow
-      key={r.id}
-      leading={<Initials name={r.label} small />}
-      title={r.label}
-      meta={savedMeta(r)}
-      onClick={() => pickSaved(r)}
-    />
+  const savedGroup = (g: SavedGroup) => (
+    <li key={g.key} className="flex flex-col py-1.5">
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-1.5">
+        <Initials name={g.name} small />
+        <span className="truncate text-title font-bold leading-snug text-foreground">{g.name}</span>
+      </div>
+      <ul aria-label={`Ways to pay ${g.name}`} className="flex flex-col">
+        {g.rows.map((r) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => pickSaved(r)}
+              className={cn(
+                "flex min-h-12 w-full cursor-pointer items-center gap-2.5 py-2 pr-4 pl-15 text-left outline-none",
+                "transition-[background-color] duration-150 ease-standard hover:bg-muted focus-visible:shadow-focus",
+              )}
+            >
+              <span className="sr-only">{g.name}, </span>
+              <SavedMark r={r} />
+              <span className="min-w-0 flex-1 truncate text-body-lg text-foreground">
+                {savedTag(r)} <span className="font-mono text-muted-foreground">{tail(r.accountNumber)}</span>
+              </span>
+              <span className="shrink-0 text-body text-muted-foreground">{SAVED_KIND[r.railType] || "Transfer"}</span>
+              <span aria-hidden className="text-title text-subtle-foreground">
+                ›
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 
   let body: React.ReactNode;
@@ -491,6 +599,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
           </dl>
         </section>
 
+        {p.sendNewRecipientAccount ? (
+          <Notice tone="warning" role="note">
+            First payment to this account. Check the details with the recipient.
+          </Notice>
+        ) : null}
         {p.sendAcceptError ? <Notice tone="danger">{p.sendAcceptError}</Notice> : null}
         <RateHeld expiresAt={p.sendQuoteExpiresAt} />
 
@@ -514,18 +627,15 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
       />
     );
   } else if (step === "saved") {
-    const rows = saved
-      .filter((r) => savedFilter === "all" || r.railType === savedFilter)
-      .filter((r) => matches(query, r.label, savedMeta(r), r.accountNumber))
-      .sort(savedAz ? (a, b) => a.label.localeCompare(b.label) : byRecent);
+    const rows = matchGroups(savedGroups, query, savedFilter).sort(savedAz ? groupsByName : groupsByRecent);
     body = (
       <>
         <StepHeading
           title="Saved recipients"
           sub={
-            rows.length === saved.length
-              ? `${saved.length} recipients`
-              : `${rows.length} of ${saved.length} recipients`
+            rows.length === savedGroups.length
+              ? `${savedGroups.length} recipients`
+              : `${rows.length} of ${savedGroups.length} recipients`
           }
           onBack={() => go("who")}
         />
@@ -562,12 +672,12 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             No saved recipient matches. Go back and pay someone new.
           </p>
         ) : (
-          <PickList label="Saved recipients">{rows.map(savedRow)}</PickList>
+          <PickList label="Saved recipients">{rows.map(savedGroup)}</PickList>
         )}
       </>
     );
   } else if (step === "who") {
-    const hits = recent.filter((r) => matches(query, r.label, savedMeta(r), r.accountNumber));
+    const hits = matchGroups(savedGroups, query);
     const shown = hits.slice(0, query.trim() ? 5 : 1);
     body = (
       <>
@@ -581,9 +691,9 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
         <section aria-labelledby="send-saved" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-3">
             <SectionLabel id="send-saved">Pay again</SectionLabel>
-            {saved.length > 1 ? (
+            {savedGroups.length > 1 ? (
               <Button variant="link" onClick={() => go("saved", true)}>
-                {query.trim() ? `See all ${hits.length} matches` : `All ${saved.length} recipients`}
+                {query.trim() ? `See all ${hits.length} matches` : `All ${savedGroups.length} recipients`}
               </Button>
             ) : null}
           </div>
@@ -598,7 +708,7 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
                 : "No saved recipients yet. Pay someone new and they’re saved for next time."}
             </p>
           ) : (
-            <PickList labelledBy="send-saved">{shown.map(savedRow)}</PickList>
+            <PickList labelledBy="send-saved">{shown.map(savedGroup)}</PickList>
           )}
         </section>
         <section aria-labelledby="send-new" className="flex flex-col gap-2">
@@ -622,9 +732,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <PickRow
               leading={<MethodMark method="direct" />}
               title="Mboka to Mboka"
-              meta="Another business on Mboka"
-              soon
-              onClick={() => {}}
+              meta="Another business on Mboka, by its Mboka number"
+              soon={!p.onMbokaTransfer}
+              disabled={Boolean(p.mbokaTransferDisabledReason)}
+              hint={p.mbokaTransferDisabledReason || undefined}
+              onClick={() => p.onMbokaTransfer?.()}
             />
             {internalMethod ? (
               <PickRow
@@ -954,11 +1066,13 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
           hint={
             p.sendIsCrypto
               ? `Check it accepts ${p.sendAssetCode} on ${p.sendChainLabel}.`
-              : dialCode
-                ? "Type the number without the country code — a leading 0 is dropped."
-                : isPhone
-                  ? "Local numbers like 07… switch to international format when you leave the field."
-                  : "Check the number with the recipient."
+              : p.sendRecipientHint
+                ? p.sendRecipientHint
+                : dialCode
+                  ? "Type the number without the country code — a leading 0 is dropped."
+                  : isPhone
+                    ? "Local numbers like 07… switch to international format when you leave the field."
+                    : "Check the number with the recipient."
           }
         >
           {dialCode && p.setSendRecipientValue ? (
@@ -1043,6 +1157,8 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   } else {
     const amountInvalid = Boolean(p.sendLimitError || p.sendBalanceError);
     const unit = p.sendIsCrypto ? p.sendAssetCode : p.sendAmountCurrency;
+    // The funding wallet's asset when its balance is the limit (USDT, not USD).
+    const maxUnit = p.sendMaxCurrency || unit;
     body = (
       <>
         <StepHeading
@@ -1120,10 +1236,10 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <Button
               variant="link"
               onClick={maxAction}
-              aria-label={`Send the maximum of ${p.sendMaxAmount} ${p.sendAmountCurrency}`}
+              aria-label={`Send the maximum of ${p.sendMaxAmount} ${maxUnit}`}
             >
               {amountInvalid ? "Send " : "Use max · "}
-              <span className="font-mono">{p.sendMaxAmount}</span>
+              <span className="font-mono">{p.sendMaxAmount}</span> {maxUnit}
               {amountInvalid ? " instead" : ""}
             </Button>
           ) : null}
@@ -1163,6 +1279,14 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
               </Button>
             ) : null}
           </Notice>
+        ) : p.sendIsCountry && p.sendRefundWalletLocked && sourceOption ? (
+          <div
+            id="send-refund-wallet"
+            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+          >
+            <span className="text-dense text-muted-foreground">Pay from</span>
+            <span className="text-body font-medium">{sourceOption.label}</span>
+          </div>
         ) : p.sendIsCountry ? (
           p.selectSendRefundWallet &&
           (p.sendRefundWalletsLoading || (p.sendRefundWalletOptions || []).length > 0) ? (

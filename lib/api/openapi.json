@@ -1289,7 +1289,7 @@
           "kyb"
         ],
         "summary": "Update KYB profile",
-        "description": "Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.\n\nReturns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one.\n\n**Enum values** (only include fields you are changing):\n- `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`\n- `estimated_employees`: `1-10` | `11-50` | `51-200` | `201-1000` | `1000+`\n- `annual_revenue_range`: `LessThan100k` | `100kTo1M` | `1MTo10M` | `MoreThan10M`\n- `source_of_funds`: `Revenue` | `Investment` | `Loans` | `Grants` | `Other`\n\n**Required role:** `admin` or `operator`.",
+        "description": "Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.\n\nReturns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one, and `409` once the profile is submitted or approved.\n\n**Enum values** (only include fields you are changing):\n- `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`\n- `estimated_employees`: `1-10` | `11-50` | `51-200` | `201-1000` | `1000+`\n- `annual_revenue_range`: `LessThan100k` | `100kTo1M` | `1MTo10M` | `MoreThan10M`\n- `source_of_funds`: `Revenue` | `Investment` | `Loans` | `Grants` | `Other`\n\n**Required role:** `admin` or `operator`.",
         "operationId": "patch_kyb_profile_api_businesses__business_id__kyb_profile_patch",
         "security": [
           {
@@ -1733,7 +1733,7 @@
           "kyb"
         ],
         "summary": "Submit KYB for review",
-        "description": "Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.\n\nMboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ \"payload\": { ... } }`` only to merge optional overrides.\n\n**Required role:** `admin` or `operator`.",
+        "description": "Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.\n\nMboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ \"payload\": { ... } }`` only to override descriptive fields; any other key returns 422.\n\n**Required role:** `admin` or `operator`.",
         "operationId": "submit_kyb_for_review_api_businesses__business_id__kyb_submit_post",
         "security": [
           {
@@ -2847,6 +2847,73 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SendOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/account-fees": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Monthly account fees",
+        "description": "This month's running estimate and past months' account fees for the authenticated business, per account and per currency. Read from the aggregator on every call; a 502 means it could not be reached (never an empty bill).",
+        "operationId": "get_account_fees_api_v1_billing_account_fees_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 24,
+              "minimum": 1,
+              "default": 6,
+              "title": "Months"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AccountFeeBillingOut_"
                 }
               }
             }
@@ -4684,6 +4751,84 @@
         ],
         "summary": "Get Card",
         "operationId": "get_card_api_v1_entities__entity_id__accounts__account_id__cards__card_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "card_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Card Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "entities"
+        ],
+        "summary": "Remove Card",
+        "description": "Delete a card. Failed cards are hidden; issued cards are closed at the\nprovider first. Pending cards are rejected with a validation error.",
+        "operationId": "remove_card_api_v1_entities__entity_id__accounts__account_id__cards__card_id__delete",
         "security": [
           {
             "HTTPBearer": []
@@ -6622,6 +6767,189 @@
         }
       }
     },
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/export": {
+      "get": {
+        "tags": [
+          "entities"
+        ],
+        "summary": "Export Payout Batch",
+        "description": "Statement for one payout batch: a branded PDF or a clean CSV.",
+        "operationId": "export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pdf",
+                "csv"
+              ],
+              "type": "string",
+              "default": "pdf",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/items/{item_id}/receipt": {
+      "get": {
+        "tags": [
+          "entities"
+        ],
+        "summary": "Payout Batch Item Receipt",
+        "description": "PDF receipt for one payout in a batch (proof of payment once paid).",
+        "operationId": "payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/sync": {
       "post": {
         "tags": [
@@ -7207,6 +7535,292 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/payment-links": {
+      "post": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Create Payment Link",
+        "operationId": "create_payment_link_api_v1_entities__entity_id__payment_links_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentLinkCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "List Payment Links",
+        "operationId": "list_payment_links_api_v1_entities__entity_id__payment_links_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/payment-links/{link_id}": {
+      "get": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Get Payment Link",
+        "operationId": "get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Update Payment Link",
+        "operationId": "update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentLinkUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkOut_"
+                }
               }
             }
           },
@@ -7904,6 +8518,70 @@
         }
       }
     },
+    "/v1/iban/accounts/{account_id}/bank-details": {
+      "post": {
+        "tags": [
+          "iban-accounts"
+        ],
+        "summary": "Generate bank details for an IBAN account",
+        "description": "A pending account can already hold a balance, move money between the principal's own accounts and fund cards. This generates the bank details it needs to be paid from a bank. The banking provider charges for generating them, so it only happens on this call. Returns the account: `active` once the details exist, else still `pending`.",
+        "operationId": "request_iban_account_bank_details_api_v1_iban_accounts__account_id__bank_details_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DepositAccountOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/iban/accounts/{account_id}/sync": {
       "post": {
         "tags": [
@@ -8144,6 +8822,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_DepositAccountEligibilityOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/iban/accounts/recipient": {
+      "get": {
+        "tags": [
+          "iban-accounts"
+        ],
+        "summary": "Find a Mboka account by its Mboka number",
+        "description": "Returns who a Mboka number belongs to, so a transfer between Mboka accounts can be confirmed before it is sent. Exact number, one currency. Use the returned `account_id` as `destination_account_id` on the book-transfer preview. Every miss is the same 404.",
+        "operationId": "find_iban_transfer_recipient_api_v1_iban_accounts_recipient_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mboka_number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "title": "Mboka Number"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3,
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TransferRecipientOut_"
                 }
               }
             }
@@ -10061,14 +10816,42 @@
           "ops"
         ],
         "summary": "Readiness",
-        "description": "Readiness probe with a database dependency check and counters.",
+        "description": "Readiness probe. Dependency detail and counters need a valid ops key.",
         "operationId": "readiness_api_v1_ops_health_get",
+        "parameters": [
+          {
+            "name": "X-Ops-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Ops-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -10541,7 +11324,7 @@
           "orders"
         ],
         "summary": "Create an order quote",
-        "description": "Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. Retry upstream 5xx/timeouts by creating a fresh quote.",
+        "description": "Creates a stateful ElementPay quote for an OnRamp or OffRamp order. Call this before showing the confirmation screen; the returned quote_id is accepted with POST /v1/orders/{quote_id}/accept. Quote creation records the authenticated principal and API key so later outbound webhooks can be delivered to the merchant integration. Validation failures include missing ramp fields or missing PII/KYC fields. An OnRamp below the minimum deposit (5 USD by default, in any currency) returns 422 with code `below_minimum_deposit` and `min_amount`. Retry upstream 5xx/timeouts by creating a fresh quote.",
         "operationId": "quote_order_api_v1_orders_quote_post",
         "security": [
           {
@@ -11387,7 +12170,7 @@
           "recipients"
         ],
         "summary": "List Recipients",
-        "description": "Saved recipients with their routes, most-sent first.",
+        "description": "Saved recipients with their payment methods, most-paid first.\n\nBlocked recipients are left out unless `status=blocked` or `status=all`.\n`counts` gives the totals for each filter.",
         "operationId": "list_recipients_api_v1_recipients_get",
         "security": [
           {
@@ -11395,6 +12178,83 @@
           }
         ],
         "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name, nickname, email, phone or last digits.",
+              "title": "Q"
+            },
+            "description": "Name, nickname, email, phone or last digits."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "blocked",
+                "all"
+              ],
+              "type": "string",
+              "default": "active",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "individual",
+                    "business"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bank",
+                    "mobile_money",
+                    "crypto",
+                    "mboka",
+                    "interac"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
           {
             "name": "X-API-Key",
             "in": "header",
@@ -11440,7 +12300,7 @@
           "recipients"
         ],
         "summary": "Create Recipient",
-        "description": "Save a recipient, or add another route to one that exists.",
+        "description": "Save a recipient (with or without a first payment method), or add a method to one.",
         "operationId": "create_recipient_api_v1_recipients_post",
         "security": [
           {
@@ -11496,8 +12356,28 @@
               }
             }
           },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11520,12 +12400,226 @@
       }
     },
     "/v1/recipients/{recipient_id}": {
+      "get": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Get Recipient",
+        "description": "One saved recipient with full account details, to pay them again.\n\nNeeds `money:write`: the full account is only for someone who can send.",
+        "operationId": "get_recipient_api_v1_recipients__recipient_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientDetailOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Update Recipient",
+        "description": "Edit name, type, nickname, email, phone, country or notes.",
+        "operationId": "update_recipient_api_v1_recipients__recipient_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "recipients"
         ],
         "summary": "Delete Recipient",
-        "description": "Remove a saved recipient.",
+        "description": "Remove a saved recipient. Past payments keep their name; blocks stay in force.",
         "operationId": "delete_recipient_api_v1_recipients__recipient_id__delete",
         "security": [
           {
@@ -11580,8 +12674,1261 @@
               }
             }
           },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/activity": {
+      "get": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "List Activity",
+        "description": "Payments made to this recipient, newest first.",
+        "operationId": "list_activity_api_v1_recipients__recipient_id__activity_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientActivityOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/block": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Block Recipient",
+        "description": "Block the recipient and every account they have. Payments to them are refused.",
+        "operationId": "block_recipient_api_v1_recipients__recipient_id__block_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientBlockIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/history": {
+      "get": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "List Events",
+        "description": "Who changed what on this recipient, newest first.",
+        "operationId": "list_events_api_v1_recipients__recipient_id__history_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientEventListOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/methods": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Add Method",
+        "description": "Add a way to pay this recipient (another bank, mobile money, wallet …).",
+        "operationId": "add_method_api_v1_recipients__recipient_id__methods_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/methods/{method_id}": {
+      "patch": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Update Method",
+        "description": "Rename a method or make it the default. The account itself can't be edited.",
+        "operationId": "update_method_api_v1_recipients__recipient_id__methods__method_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "method_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Method Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Remove Method",
+        "description": "Remove a payment method. Past payments still show it.",
+        "operationId": "remove_method_api_v1_recipients__recipient_id__methods__method_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "method_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Method Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/methods/{method_id}/replace": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Replace Method",
+        "description": "Change account details: saves the new account and archives the old one.\n\nNeeds `mfa_code` when the signed-in user has 2FA on.",
+        "operationId": "replace_method_api_v1_recipients__recipient_id__methods__method_id__replace_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "method_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Method Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodReplaceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/restore": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Restore Recipient",
+        "description": "Undo a delete.",
+        "operationId": "restore_recipient_api_v1_recipients__recipient_id__restore_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/{recipient_id}/unblock": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Unblock Recipient",
+        "description": "Lift a block. Needs `mfa_code` when the signed-in user has 2FA on.",
+        "operationId": "unblock_recipient_api_v1_recipients__recipient_id__unblock_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recipient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipient Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/check": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Check Account",
+        "description": "Check account details before saving: format, block list and duplicates.",
+        "operationId": "check_account_api_v1_recipients_check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountCheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AccountCheckOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recipients/import": {
+      "post": {
+        "tags": [
+          "recipients"
+        ],
+        "summary": "Import Recipients",
+        "description": "Import recipients from CSV text. Run with `dry_run: true` first to see each row's result.",
+        "operationId": "import_recipients_api_v1_recipients_import_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientImportIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecipientImportOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request cannot be fulfilled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or a 2FA code is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SendErrorOut_"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account already saved elsewhere.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12578,7 +14925,7 @@
           "supported"
         ],
         "summary": "Get supported aggregator catalog",
-        "description": "Returns the aggregator partner catalog response body unchanged. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.",
+        "description": "Returns the aggregator partner catalog response body. On-ramp `min_amount` values are raised to the minimum deposit, which is also given as `min_deposit_usd` and, per currency, `min_deposit`. Any query parameters are forwarded to the aggregator, so callers can use the same filter names the aggregator supports, for example `?provider=noah&country=KE&fiat_currency=EUR`. Responses are cached in memory and optionally Redis (6h fresh, 7d stale fallback) with HTTP cache headers for CDN reuse.",
         "operationId": "get_supported_catalog_api_v1_supported_catalog_get",
         "parameters": [
           {
@@ -12658,7 +15005,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Aggregator catalog returned unchanged.",
+            "description": "Aggregator catalog with the minimum deposit applied.",
             "content": {
               "application/json": {
                 "schema": {}
@@ -12733,13 +15080,133 @@
         }
       }
     },
+    "/v1/terms/accept": {
+      "post": {
+        "tags": [
+          "terms"
+        ],
+        "summary": "Accept a document version",
+        "description": "Records that the signed-in person accepted `version` of `document` (`terms`, `fee_schedule`, `account_fee`) for their business (or themselves). Needs a user session; fee documents need a role that can move money.",
+        "operationId": "accept_terms_api_v1_terms_accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsAcceptIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TermsAcceptanceOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/terms/status": {
+      "get": {
+        "tags": [
+          "terms"
+        ],
+        "summary": "What was accepted",
+        "description": "Latest version of each document and what this business (or user) accepted.",
+        "operationId": "terms_status_api_v1_terms_status_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TermsStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/transactions": {
       "get": {
         "tags": [
           "transactions"
         ],
         "summary": "List transactions",
-        "description": "Paginated list of transactions for the authenticated principal.\n\nSupports both **business** principals (Bearer JWT or X-API-Key) and **individual** users (Bearer JWT). Individual users currently see an empty list — orders are scoped to a business in the v1 data model.\n\nEach item carries a `direction` derived from the originating order's type (`in` for OnRamp, `out` for OffRamp). Orders created before direction was recorded return `unknown`.\n\nAlso includes inbound Stellar USDC account credits observed by the account-credit watcher, projected with an `acr_<n>` id and `tx_hash` set.",
+        "description": "Paginated list of transactions for the authenticated principal.\n\nSupports both **business** principals (Bearer JWT or X-API-Key) and **individual** users (Bearer JWT). Individual users currently see an empty list — orders are scoped to a business in the v1 data model.\n\nEach item carries a `direction` derived from the originating order's type (`in` for OnRamp, `out` for OffRamp). Orders created before direction was recorded return `unknown`.\n\nAlso includes inbound Stellar USDC account credits observed by the account-credit watcher, projected with an `acr_<n>` id and `tx_hash` set.\n\nOptional filters run over the full history, not only the latest page: `status` (`processing` for Pending, `failed`, `completed`, `canceled`; buckets match the row badge), `q` (id, amount, currency, reference, recipient), `direction` (`in` / `out`), `currency` (ISO code) and `since` (ISO-8601 datetime; naive values are UTC).",
         "operationId": "list_transactions_api_v1_transactions_get",
         "security": [
           {
@@ -12747,6 +15214,124 @@
           }
         ],
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "in",
+                    "out"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 16
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
           {
             "name": "X-API-Key",
             "in": "header",
@@ -13077,6 +15662,180 @@
         "title": "AccountBlock",
         "description": "Fiat-rail account details — used as ``source`` (OnRamp) and ``destination`` (OffRamp)."
       },
+      "AccountCheckIn": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "maxLength": 191,
+            "minLength": 1,
+            "title": "Destination Id"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Account"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Name you expect on the account."
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_id",
+          "account"
+        ],
+        "title": "AccountCheckIn"
+      },
+      "AccountCheckOut": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why the details are not valid."
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "account_masked": {
+            "type": "string",
+            "title": "Account Masked"
+          },
+          "method_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bank",
+                  "mobile_money",
+                  "crypto",
+                  "mboka",
+                  "interac"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "name_check": {
+            "type": "string",
+            "enum": [
+              "unchecked",
+              "match",
+              "close",
+              "mismatch",
+              "unavailable"
+            ],
+            "title": "Name Check",
+            "description": "`unavailable` until a provider name lookup exists for this rail. Never reported as a match without a provider answer."
+          },
+          "holder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Name"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockedAccountOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duplicate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DuplicateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "account_masked",
+          "name_check"
+        ],
+        "title": "AccountCheckOut"
+      },
       "AccountCreditListOut": {
         "properties": {
           "items": {
@@ -13191,6 +15950,290 @@
         "title": "AccountCreditOut",
         "description": "One inbound Stellar USDC credit observed by the account-credit watcher."
       },
+      "AccountFeeBillingOut": {
+        "properties": {
+          "billing_mode": {
+            "type": "string",
+            "title": "Billing Mode",
+            "description": "`off` | `dry_run` | `live`."
+          },
+          "billed": {
+            "type": "boolean",
+            "title": "Billed",
+            "description": "False: fees aren't charged for this business yet (no current estimate)."
+          },
+          "current": {
+            "$ref": "#/components/schemas/AccountFeeCurrentOut"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeePeriodOut"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "past_due": {
+            "type": "boolean",
+            "title": "Past Due",
+            "description": "A fee is overdue: new accounts and cards are paused until it is paid."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On",
+            "description": "Next date an unpaid fee will be taken."
+          }
+        },
+        "type": "object",
+        "required": [
+          "billing_mode",
+          "billed",
+          "current",
+          "history",
+          "past_due"
+        ],
+        "title": "AccountFeeBillingOut"
+      },
+      "AccountFeeCurrentOut": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period",
+            "description": "`YYYY-MM`."
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeeLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Totals",
+            "description": "Running estimate per currency."
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines",
+          "totals"
+        ],
+        "title": "AccountFeeCurrentOut"
+      },
+      "AccountFeeHistoryLineOut": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id",
+            "description": "The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account."
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "monthly_fee": {
+            "type": "string",
+            "title": "Monthly Fee",
+            "description": "Full monthly fee for this account, in its currency."
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "description": "Fee for the days the account was open this month."
+          },
+          "days_billable": {
+            "type": "integer",
+            "title": "Days Billable"
+          },
+          "days_in_period": {
+            "type": "integer",
+            "title": "Days In Period"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`dry_run` | `pending` | `failed` | `past_due` | `charged` | `waived` | `expired`."
+          },
+          "status_label": {
+            "type": "string",
+            "title": "Status Label",
+            "description": "Plain label: Preview, Due, Couldn't take, Overdue, Paid, Waived, Not collected."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "`dry_run` (preview, nothing taken) or `live`."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "charged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_name",
+          "currency",
+          "monthly_fee",
+          "amount",
+          "days_billable",
+          "days_in_period",
+          "status",
+          "status_label"
+        ],
+        "title": "AccountFeeHistoryLineOut"
+      },
+      "AccountFeeLineOut": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id",
+            "description": "The account's id as used by `/v1/iban/accounts`. Null if Mboka doesn't know the account."
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "monthly_fee": {
+            "type": "string",
+            "title": "Monthly Fee",
+            "description": "Full monthly fee for this account, in its currency."
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "description": "Fee for the days the account was open this month."
+          },
+          "days_billable": {
+            "type": "integer",
+            "title": "Days Billable"
+          },
+          "days_in_period": {
+            "type": "integer",
+            "title": "Days In Period"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_name",
+          "currency",
+          "monthly_fee",
+          "amount",
+          "days_billable",
+          "days_in_period"
+        ],
+        "title": "AccountFeeLineOut"
+      },
+      "AccountFeePeriodOut": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`all_charged` | `some_failed` | `past_due` | `not_collected` | `dry_run` (preview) | `pending`."
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Totals",
+            "description": "Per currency; waived and not-collected lines are left out."
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFeeHistoryLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "status",
+          "totals",
+          "lines"
+        ],
+        "title": "AccountFeePeriodOut"
+      },
       "AccountFieldOut": {
         "properties": {
           "type": {
@@ -13258,6 +16301,29 @@
               }
             ],
             "title": "Display Name"
+          },
+          "fee_acknowledged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Acknowledged"
+          },
+          "fee_schedule_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Schedule Version"
           }
         },
         "additionalProperties": true,
@@ -13387,7 +16453,8 @@
                 "type": "null"
               }
             ],
-            "title": "Scopes"
+            "title": "Scopes",
+            "description": "Allowed values: money:read, money:write, invoice:read, invoice:write."
           },
           "webhook_url": {
             "anyOf": [
@@ -13699,7 +16766,8 @@
                 "type": "null"
               }
             ],
-            "title": "Scopes"
+            "title": "Scopes",
+            "description": "Allowed values: money:read, money:write, invoice:read, invoice:write."
           },
           "webhook_url": {
             "anyOf": [
@@ -13919,6 +16987,34 @@
         ],
         "title": "ApiResponse[AcceptInviteOut]"
       },
+      "ApiResponse_AccountCheckOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[AccountCheckOut]"
+      },
       "ApiResponse_AccountCreditListOut_": {
         "properties": {
           "status": {
@@ -13974,6 +17070,34 @@
           "message"
         ],
         "title": "ApiResponse[AccountCreditOut]"
+      },
+      "ApiResponse_AccountFeeBillingOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountFeeBillingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[AccountFeeBillingOut]"
       },
       "ApiResponse_ApiKeyOut_": {
         "properties": {
@@ -15233,6 +18357,90 @@
         ],
         "title": "ApiResponse[OrderQuoteOut]"
       },
+      "ApiResponse_PaymentLinkDetailOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkDetailOut]"
+      },
+      "ApiResponse_PaymentLinkListOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkListOut]"
+      },
+      "ApiResponse_PaymentLinkOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkOut]"
+      },
       "ApiResponse_PublicLinkOut_": {
         "properties": {
           "status": {
@@ -15317,6 +18525,34 @@
         ],
         "title": "ApiResponse[QuoteRefreshOut]"
       },
+      "ApiResponse_RecipientActivityOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipientActivityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[RecipientActivityOut]"
+      },
       "ApiResponse_RecipientDeletedOut_": {
         "properties": {
           "status": {
@@ -15344,6 +18580,90 @@
           "message"
         ],
         "title": "ApiResponse[RecipientDeletedOut]"
+      },
+      "ApiResponse_RecipientDetailOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipientDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[RecipientDetailOut]"
+      },
+      "ApiResponse_RecipientEventListOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipientEventListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[RecipientEventListOut]"
+      },
+      "ApiResponse_RecipientImportOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipientImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[RecipientImportOut]"
       },
       "ApiResponse_RecipientListOut_": {
         "properties": {
@@ -15597,6 +18917,62 @@
         ],
         "title": "ApiResponse[TeamListOut]"
       },
+      "ApiResponse_TermsAcceptanceOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermsAcceptanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[TermsAcceptanceOut]"
+      },
+      "ApiResponse_TermsStatusOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermsStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[TermsStatusOut]"
+      },
       "ApiResponse_TransactionListOut_": {
         "properties": {
           "status": {
@@ -15652,6 +19028,34 @@
           "message"
         ],
         "title": "ApiResponse[TransactionOut]"
+      },
+      "ApiResponse_TransferRecipientOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransferRecipientOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[TransferRecipientOut]"
       },
       "AssociateAddressIn": {
         "properties": {
@@ -15790,7 +19194,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 255
+                "format": "email"
               },
               {
                 "type": "null"
@@ -15919,6 +19323,8 @@
         "properties": {
           "ownership_percentage": {
             "type": "number",
+            "maximum": 100,
+            "minimum": 0,
             "title": "Ownership Percentage",
             "description": "Percentage of business owned by this UBO."
           }
@@ -15928,6 +19334,91 @@
           "ownership_percentage"
         ],
         "title": "AssociateUBOIn"
+      },
+      "BlockedAccountOut": {
+        "properties": {
+          "recipient_name": {
+            "type": "string",
+            "title": "Recipient Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipient_name"
+        ],
+        "title": "BlockedAccountOut"
+      },
+      "BlockOut": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By User Id"
+          }
+        },
+        "type": "object",
+        "title": "BlockOut"
       },
       "Body_upload_kyb_document_api_businesses__business_id__kyb_documents_post": {
         "properties": {
@@ -16183,6 +19674,17 @@
             ],
             "title": "Reference"
           },
+          "internal_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Account Number"
+          },
           "deposit_reference_required": {
             "anyOf": [
               {
@@ -16313,6 +19815,11 @@
               }
             ],
             "title": "Supported Accounts"
+          },
+          "max_accounts_per_currency": {
+            "type": "integer",
+            "title": "Max Accounts Per Currency",
+            "default": 1
           }
         },
         "type": "object",
@@ -17131,6 +20638,25 @@
             "title": "Wallet Address",
             "description": "Deprecated — ignored. Kept so older clients do not 422."
           },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name",
+            "description": "Customer label for this account. Sent to the provider only when ``additional`` is set, where it tells same-currency accounts apart."
+          },
+          "additional": {
+            "type": "boolean",
+            "title": "Additional",
+            "description": "Open another account in a currency that may already be held. Requires ``account_name``, which tells the accounts apart and makes a retry return the same account. Without it, a currency that is already held returns the existing account. The limit is ``max_accounts_per_currency`` on the eligibility response.",
+            "default": false
+          },
           "country_code": {
             "anyOf": [
               {
@@ -17154,6 +20680,31 @@
                 "type": "null"
               }
             ]
+          },
+          "fee_acknowledged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Acknowledged",
+            "description": "The customer saw and accepted this currency's monthly account fee. Recorded as an `account_fee` consent. Required for a fee-bearing currency when the server enforces fee acknowledgement (422 `account_fee_ack_required`)."
+          },
+          "fee_schedule_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Schedule Version",
+            "description": "`fee_schedule_version` from eligibility that the customer was shown."
           },
           "crypto_currency": {
             "anyOf": [
@@ -17241,6 +20792,11 @@
               }
             ],
             "title": "Fee Disclaimer"
+          },
+          "max_accounts_per_currency": {
+            "type": "integer",
+            "title": "Max Accounts Per Currency",
+            "default": 1
           }
         },
         "type": "object",
@@ -17325,6 +20881,18 @@
             "title": "Status",
             "default": "active"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name",
+            "description": "Label the customer gave this account when it was opened."
+          },
           "account_holder_name": {
             "anyOf": [
               {
@@ -17403,6 +20971,18 @@
               }
             ],
             "title": "Reference"
+          },
+          "internal_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Account Number",
+            "description": "The account's number inside the banking partner (shown as the Mboka number). Present as soon as the account exists there, before any bank details. On a ``pending`` account it means transfers between the customer's own accounts and card issuing already work; only receiving from outside is waiting for bank details."
           },
           "destination_wallet": {
             "anyOf": [
@@ -17826,6 +21406,23 @@
             ],
             "title": "Client Phone"
           },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "save_client_as_recipient": {
+            "type": "boolean",
+            "title": "Save Client As Recipient",
+            "default": false
+          },
           "network": {
             "anyOf": [
               {
@@ -17969,6 +21566,29 @@
         "type": "object",
         "title": "DraftPayloadIn",
         "description": "Flexible draft body — line items, totals, counterparty, etc."
+      },
+      "DuplicateOut": {
+        "properties": {
+          "recipient_id": {
+            "type": "string",
+            "title": "Recipient Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "route_id": {
+            "type": "string",
+            "title": "Route Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipient_id",
+          "name",
+          "route_id"
+        ],
+        "title": "DuplicateOut"
       },
       "EnsureStablecoinRailsOut": {
         "properties": {
@@ -18334,6 +21954,50 @@
         "title": "FeeStructureOut",
         "description": "Pass-through of the aggregator's fee-structure payload.\n\nThe aggregator owns the canonical band shape; we deliberately do not\nre-model it here so upstream evolution does not require a coordinated\nschema change on this side."
       },
+      "FiatDestinationOut": {
+        "properties": {
+          "destination_account_id": {
+            "type": "string",
+            "title": "Destination Account Id"
+          },
+          "destination_currency": {
+            "type": "string",
+            "title": "Destination Currency"
+          },
+          "intermediate_account_id": {
+            "type": "string",
+            "title": "Intermediate Account Id"
+          },
+          "stable_currency": {
+            "type": "string",
+            "title": "Stable Currency"
+          },
+          "stable_network": {
+            "type": "string",
+            "title": "Stable Network"
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "bridged"
+            ],
+            "title": "Route",
+            "description": "``direct``: ledger convert settles at once. ``bridged``: Stellar USDC crosses CCTP first and takes a few minutes."
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_account_id",
+          "destination_currency",
+          "intermediate_account_id",
+          "stable_currency",
+          "stable_network",
+          "route"
+        ],
+        "title": "FiatDestinationOut",
+        "description": "Fiat account an OnRamp funds, via a server-chosen stable account."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -18373,6 +22037,76 @@
           "proof_of_address"
         ],
         "title": "IdentificationAttachIn"
+      },
+      "ImportRowOut": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row",
+            "description": "1-based data row (the header is row 0)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "created",
+              "added_method",
+              "skipped",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "status"
+        ],
+        "title": "ImportRowOut"
       },
       "IndividualEntityCreateIn": {
         "properties": {
@@ -18831,7 +22565,7 @@
               }
             ],
             "title": "Accept Url",
-            "description": "Optional frontend URL for the invite email button (token appended as query)."
+            "description": "Optional frontend URL for the invite email button (token appended as query). Must be on PUBLIC_BASE_URL or a CORS_ALLOW_ORIGINS origin; otherwise ignored."
           }
         },
         "type": "object",
@@ -21019,12 +24753,25 @@
               }
             ],
             "title": "Payload",
-            "description": "Optional keys merged on top of the auto-built business payload."
+            "description": "Optional descriptive keys merged on top of the auto-built business payload."
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token",
+            "description": "Cloudflare Turnstile token. Required only when the server has TURNSTILE_KYB_ENABLED."
           }
         },
         "type": "object",
         "title": "KybSubmitIn",
-        "description": "Body for ``POST /businesses/{id}/kyb/submit``.\n\nMboka auto-builds the aggregator ``payload`` from the saved business record,\nKYB profile, registered address, and associates. Documents are **not** included —\nthey must already be submitted via ``POST …/documents/submit`` and\n``POST …/shareholders/documents``.\n\nPass ``payload`` only to merge extra or override keys for the upstream verifier."
+        "description": "Body for ``POST /businesses/{id}/kyb/submit``.\n\nMboka auto-builds the aggregator ``payload`` from the saved business record,\nKYB profile, registered address, and associates. Documents are **not** included —\nthey must already be submitted via ``POST …/documents/submit`` and\n``POST …/shareholders/documents``.\n\n``payload`` may only override the descriptive keys in\n``SUBMIT_OVERRIDE_KEYS`` (controller); any other key is rejected."
       },
       "KybSummaryOut": {
         "properties": {
@@ -21330,6 +25077,68 @@
         ],
         "title": "MembershipRole"
       },
+      "MethodCreateIn": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "maxLength": 191,
+            "minLength": 1,
+            "title": "Destination Id"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Account"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "make_default": {
+            "type": "boolean",
+            "title": "Make Default",
+            "default": false
+          },
+          "on_duplicate": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "error"
+            ],
+            "title": "On Duplicate",
+            "default": "error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_id",
+          "account"
+        ],
+        "title": "MethodCreateIn"
+      },
       "MethodOut": {
         "properties": {
           "key": {
@@ -21357,6 +25166,78 @@
           "status"
         ],
         "title": "MethodOut"
+      },
+      "MethodReplaceIn": {
+        "properties": {
+          "mfa_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfa Code",
+            "description": "Authenticator or backup code. Required when the signed-in user has 2FA on."
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Account"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account"
+        ],
+        "title": "MethodReplaceIn"
+      },
+      "MethodUpdateIn": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "is_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Default",
+            "description": "Only `true` is accepted."
+          }
+        },
+        "type": "object",
+        "title": "MethodUpdateIn"
       },
       "Money": {
         "properties": {
@@ -21716,6 +25597,30 @@
             ],
             "title": "Fees",
             "description": "Fee block the aggregator quoted, carried verbatim from the stored quote so the figure stays recoverable after accept. Upstream's native shape — typically `{amount, currency}`. Null when the aggregator quoted no fee."
+          },
+          "funding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderFundingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OffRamp only: how the crypto leg is funded. Null for OnRamp."
+          },
+          "fund": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fund",
+            "description": "Fund orchestration created for a fiat-account OnRamp (``GET /v1/funds/{fund.id}`` to follow it). Null otherwise."
           }
         },
         "type": "object",
@@ -21761,6 +25666,58 @@
         ],
         "title": "OrderFailureOut",
         "description": "Why an order failed and what the client should offer next."
+      },
+      "OrderFundingOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "pending",
+              "submitted",
+              "auto_funded"
+            ],
+            "title": "State",
+            "description": "Funding state for the OffRamp crypto leg."
+          },
+          "custodial": {
+            "type": "boolean",
+            "title": "Custodial",
+            "description": "True when Mboka (not the user) is responsible for sending the crypto."
+          },
+          "tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tx Hash",
+            "description": "On-chain hash or `partner_send:{id}` reference once sent."
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At",
+            "description": "When state='pending': next automatic retry time."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "custodial"
+        ],
+        "title": "OrderFundingOut",
+        "description": "How the OffRamp crypto leg is being funded (accept response).\n\n``state``:\n- ``manual`` — no custodial wallet; the payer sends to ``payment_instructions``.\n- ``auto_funded`` — the aggregator sent from the custodial wallet during accept.\n- ``submitted`` — Mboka sent from the custodial wallet (``tx_hash`` set).\n- ``pending`` — custodial send not confirmed yet; Mboka retries automatically.\n  The user must NOT be asked to deposit manually."
       },
       "OrderListOut": {
         "properties": {
@@ -22033,7 +25990,7 @@
                 "type": "null"
               }
             ],
-            "description": "Present when `status` is `failed`, `refunded` or `canceled`: `{code, message, retryable, fix}`. `code` is one of `account_not_found`, `name_mismatch`, `recipient_limit`, `provider_unavailable`, `insufficient_funds`, `quote_expired`, `compliance_hold`, `unknown`.",
+            "description": "Present when `status` is `failed`, `refunded` or `canceled`: `{code, message, retryable, fix}`. `code` is one of `account_not_found`, `name_mismatch`, `recipient_limit`, `provider_unavailable`, `insufficient_funds`, `quote_expired`, `compliance_hold`, `deposit_not_received`, `refunded`, `unknown`.",
             "readOnly": true
           }
         },
@@ -22112,7 +26069,7 @@
               }
             ],
             "title": "Local Amount",
-            "description": "Fiat amount. Required for OnRamp. On Stellar OffRamp, may be sent instead of (or with) ``crypto_amount`` to quote in KES."
+            "description": "Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). An OnRamp must be worth at least the minimum deposit (5 USD by default). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``)."
           },
           "wallet_address": {
             "anyOf": [
@@ -22136,6 +26093,19 @@
               }
             ],
             "description": "OnRamp only. How the customer pays fiat (e.g. M-PESA number)."
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id",
+            "description": "OnRamp only. Owned EUR/USD/GBP account to credit. The server picks the stable account the OnRamp settles in (``wallet_address`` / ``asset`` become optional and are overridden) and converts it into this account once the M-Pesa payment completes."
           },
           "recipient": {
             "anyOf": [
@@ -22163,7 +26133,7 @@
               }
             ],
             "title": "Crypto Amount",
-            "description": "OffRamp crypto amount. Required for EVM OffRamps. On Stellar OffRamp, provide this or ``local_amount``."
+            "description": "Crypto amount. OffRamp: you-send lock (XOR with ``local_amount``). OnRamp: you-receive lock — crypto landed after rate/fee (XOR with ``local_amount``)."
           },
           "refund_address": {
             "anyOf": [
@@ -22286,8 +26256,7 @@
           "expires_at": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "date-time"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -22316,6 +26285,17 @@
             ],
             "title": "Form Schema",
             "description": "Noah OffRamp only: dynamic form definition from the aggregator quote. When present, the FE must render the form and send the completed ``payment_method`` on accept. Null for YC and other rails."
+          },
+          "fiat_destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiatDestinationOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the OnRamp funds a EUR/USD/GBP account: the fiat account credited and the stable account the payment settles in first."
           }
         },
         "type": "object",
@@ -22682,8 +26662,7 @@
           "expires_at": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "date-time"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -22699,6 +26678,581 @@
         ],
         "title": "PaymentInstructionsOut",
         "description": "Payment instructions returned by /accept.\n\nDiscriminated on ``type``:\n- ``'momo'`` (OnRamp): ``source`` carries the MoMo source the user pays from.\n- ``'crypto_deposit'`` (OffRamp): ``wallet_address`` + ``amount`` + ``currency``\n  + ``network`` + ``expires_at`` carry the deposit instructions."
+      },
+      "PaymentLinkCreateIn": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Account Id",
+            "description": "Account that receives the money."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Title"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount",
+            "description": "Fixed amount in the account currency, e.g. 250.00."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind",
+            "default": "reusable"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "methods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Methods",
+            "description": "Subset of live rails. Defaults to every live rail."
+          },
+          "amount_mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "open"
+            ],
+            "title": "Amount Mode",
+            "default": "fixed"
+          },
+          "min_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Amount"
+          },
+          "max_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Amount"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "allow_cross_currency": {
+            "type": "boolean",
+            "title": "Allow Cross Currency",
+            "default": false
+          },
+          "pay_methods": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Methods",
+            "description": "Other currencies a payer may use, each with the methods left on. Turns on cross-currency."
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "title"
+        ],
+        "title": "PaymentLinkCreateIn"
+      },
+      "PaymentLinkDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "paid",
+              "expired"
+            ],
+            "title": "Status"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "amount_mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "open"
+            ],
+            "title": "Amount Mode",
+            "default": "fixed"
+          },
+          "min_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Amount"
+          },
+          "max_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Amount"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "allow_cross_currency": {
+            "type": "boolean",
+            "title": "Allow Cross Currency",
+            "default": false
+          },
+          "pay_methods": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Pay Methods"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentLinkPaymentOut"
+            },
+            "type": "array",
+            "title": "Payments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "title",
+          "amount",
+          "currency",
+          "kind",
+          "status",
+          "methods",
+          "account_id",
+          "paid_count",
+          "paid_total",
+          "payments"
+        ],
+        "title": "PaymentLinkDetailOut"
+      },
+      "PaymentLinkListOut": {
+        "properties": {
+          "payment_links": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentLinkOut"
+            },
+            "type": "array",
+            "title": "Payment Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "payment_links"
+        ],
+        "title": "PaymentLinkListOut"
+      },
+      "PaymentLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "paid",
+              "expired"
+            ],
+            "title": "Status"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "amount_mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "open"
+            ],
+            "title": "Amount Mode",
+            "default": "fixed"
+          },
+          "min_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Amount"
+          },
+          "max_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Amount"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "allow_cross_currency": {
+            "type": "boolean",
+            "title": "Allow Cross Currency",
+            "default": false
+          },
+          "pay_methods": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Pay Methods"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "title",
+          "amount",
+          "currency",
+          "kind",
+          "status",
+          "methods",
+          "account_id",
+          "paid_count",
+          "paid_total"
+        ],
+        "title": "PaymentLinkOut"
+      },
+      "PaymentLinkPaymentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "expired"
+            ],
+            "title": "Status"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "payer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer Name"
+          },
+          "payer_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer Email"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "method",
+          "status"
+        ],
+        "title": "PaymentLinkPaymentOut"
+      },
+      "PaymentLinkUpdateIn": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PaymentLinkUpdateIn"
       },
       "PaymentRequestCreateIn": {
         "properties": {
@@ -22851,6 +27405,23 @@
               }
             ],
             "title": "Idempotency Key"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "allow_partial": {
+            "type": "boolean",
+            "title": "Allow Partial",
+            "default": false
           }
         },
         "type": "object",
@@ -22978,6 +27549,18 @@
               }
             ],
             "title": "Reference"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
           }
         },
         "type": "object",
@@ -23509,6 +28092,18 @@
             "const": true,
             "title": "Binding",
             "default": true
+          },
+          "new_recipient_account": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Recipient Account",
+            "description": "True when nothing has been paid to this account from a saved recipient before. Show a first-payment warning on review."
           }
         },
         "type": "object",
@@ -23591,6 +28186,18 @@
             "title": "Binding",
             "default": true
           },
+          "new_recipient_account": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Recipient Account",
+            "description": "True when nothing has been paid to this account from a saved recipient before. Show a first-payment warning on review."
+          },
           "changed": {
             "$ref": "#/components/schemas/QuoteChanged"
           }
@@ -23634,6 +28241,114 @@
         ],
         "title": "Rate"
       },
+      "RecipientActivityItem": {
+        "properties": {
+          "send_id": {
+            "type": "string",
+            "title": "Send Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "destination_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Name"
+          },
+          "account_masked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Masked"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "send_id",
+          "status",
+          "amount",
+          "at"
+        ],
+        "title": "RecipientActivityItem"
+      },
+      "RecipientActivityOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientActivityItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "RecipientActivityOut"
+      },
+      "RecipientBlockIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "suspected_fraud",
+              "paid_in_error",
+              "no_longer_working_together",
+              "compliance",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "RecipientBlockIn"
+      },
       "RecipientCreateIn": {
         "properties": {
           "name": {
@@ -23643,16 +28358,44 @@
             "title": "Name"
           },
           "destination_id": {
-            "type": "string",
-            "maxLength": 191,
-            "minLength": 1,
-            "title": "Destination Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 191
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id",
+            "description": "Omit (with `account`) to save the contact first and add a payment method later."
           },
           "account": {
-            "type": "string",
-            "maxLength": 256,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Account"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "Rail extras the destination needs (`routing_number`, `swift_bic` …). ID numbers are dropped, never stored."
           },
           "recipient_id": {
             "anyOf": [
@@ -23666,13 +28409,127 @@
             ],
             "title": "Recipient Id",
             "description": "Add this route to an existing recipient instead of creating a new one."
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "individual",
+                  "business"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "send",
+                  "manual",
+                  "import",
+                  "invoice"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Where the recipient came from. Defaults to `send`."
+          },
+          "on_duplicate": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "error"
+            ],
+            "title": "On Duplicate",
+            "description": "`error` refuses an account already saved under another recipient (409 `account_already_saved`). `allow` keeps the legacy behaviour.",
+            "default": "allow"
           }
         },
         "type": "object",
         "required": [
-          "name",
-          "destination_id",
-          "account"
+          "name"
         ],
         "title": "RecipientCreateIn"
       },
@@ -23693,6 +28550,283 @@
           "id"
         ],
         "title": "RecipientDeletedOut"
+      },
+      "RecipientDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientRouteDetailOut"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "send_count": {
+            "type": "integer",
+            "title": "Send Count"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "business"
+            ],
+            "title": "Type",
+            "default": "individual"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "blocked"
+            ],
+            "title": "Status",
+            "default": "active"
+          },
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "send",
+              "manual",
+              "import",
+              "invoice"
+            ],
+            "title": "Source",
+            "default": "send"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "routes",
+          "send_count"
+        ],
+        "title": "RecipientDetailOut"
+      },
+      "RecipientEventListOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "title": "RecipientEventListOut"
+      },
+      "RecipientEventOut": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "changes": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Changes"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "at"
+        ],
+        "title": "RecipientEventOut"
+      },
+      "RecipientImportIn": {
+        "properties": {
+          "csv": {
+            "type": "string",
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Csv",
+            "description": "CSV text with a header row. Columns: name (required), type, email, phone, country_code, nickname, notes, destination_id, account, label, and any rail detail as `detail.<key>` (e.g. detail.routing_number)."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "Check every row without saving.",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "csv"
+        ],
+        "title": "RecipientImportIn"
+      },
+      "RecipientImportOut": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run",
+          "total",
+          "ok",
+          "errors",
+          "rows"
+        ],
+        "title": "RecipientImportOut"
       },
       "RecipientIn": {
         "properties": {
@@ -23738,6 +28872,14 @@
             },
             "type": "array",
             "title": "Recipients"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts",
+            "description": "Totals for the filter chips: all, individual, business, blocked."
           }
         },
         "type": "object",
@@ -23766,6 +28908,122 @@
           "send_count": {
             "type": "integer",
             "title": "Send Count"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "business"
+            ],
+            "title": "Type",
+            "default": "individual"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "blocked"
+            ],
+            "title": "Status",
+            "default": "active"
+          },
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "send",
+              "manual",
+              "import",
+              "invoice"
+            ],
+            "title": "Source",
+            "default": "send"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "type": "object",
@@ -23776,6 +29034,144 @@
           "send_count"
         ],
         "title": "RecipientOut"
+      },
+      "RecipientRouteDetailOut": {
+        "properties": {
+          "route_id": {
+            "type": "string",
+            "title": "Route Id"
+          },
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "account_masked": {
+            "type": "string",
+            "title": "Account Masked"
+          },
+          "last_sent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastSentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bank",
+                  "mobile_money",
+                  "crypto",
+                  "mboka",
+                  "interac"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "holder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Name",
+            "description": "Name the provider returned for the account, when checked."
+          },
+          "name_check": {
+            "type": "string",
+            "enum": [
+              "unchecked",
+              "match",
+              "close",
+              "mismatch",
+              "unavailable"
+            ],
+            "title": "Name Check",
+            "default": "unchecked"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": false
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "account": {
+            "type": "string",
+            "title": "Account",
+            "description": "Full account, phone or wallet address, to pay again."
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Details",
+            "description": "Rail extras saved with the route (SWIFT/BIC, routing number …). Never ID numbers."
+          }
+        },
+        "type": "object",
+        "required": [
+          "route_id",
+          "destination_id",
+          "account_masked",
+          "account"
+        ],
+        "title": "RecipientRouteDetailOut"
       },
       "RecipientRouteOut": {
         "properties": {
@@ -23800,6 +29196,97 @@
                 "type": "null"
               }
             ]
+          },
+          "method_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bank",
+                  "mobile_money",
+                  "crypto",
+                  "mboka",
+                  "interac"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "holder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Name",
+            "description": "Name the provider returned for the account, when checked."
+          },
+          "name_check": {
+            "type": "string",
+            "enum": [
+              "unchecked",
+              "match",
+              "close",
+              "mismatch",
+              "unavailable"
+            ],
+            "title": "Name Check",
+            "default": "unchecked"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": false
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
           }
         },
         "type": "object",
@@ -23809,6 +29296,101 @@
           "account_masked"
         ],
         "title": "RecipientRouteOut"
+      },
+      "RecipientUpdateIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "individual",
+                  "business"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "RecipientUpdateIn",
+        "description": "Profile fields only. Account numbers are changed with `.../methods/{id}/replace`."
       },
       "RefundOut": {
         "properties": {
@@ -24927,6 +30509,25 @@
         ],
         "title": "StellarSwapQuoteIn"
       },
+      "StepUpIn": {
+        "properties": {
+          "mfa_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfa Code",
+            "description": "Authenticator or backup code. Required when the signed-in user has 2FA on."
+          }
+        },
+        "type": "object",
+        "title": "StepUpIn"
+      },
       "SupportedAccountOut": {
         "properties": {
           "currency": {
@@ -25081,6 +30682,177 @@
         ],
         "title": "TeamListOut"
       },
+      "TermsAcceptanceOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "document",
+          "version"
+        ],
+        "title": "TermsAcceptanceOut"
+      },
+      "TermsAcceptIn": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "fee_schedule",
+              "account_fee"
+            ],
+            "title": "Document",
+            "description": "`terms`, `fee_schedule` or `account_fee`."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "description": "The version the user was shown (e.g. the fee `schedule_version`)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "version"
+        ],
+        "title": "TermsAcceptIn"
+      },
+      "TermsDocumentStatusOut": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version",
+            "description": "Current version, when known. Null when not published."
+          },
+          "accepted_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Version",
+            "description": "Newest version accepted for this business (or user)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_by_me": {
+            "type": "boolean",
+            "title": "Accepted By Me",
+            "description": "Whether the signed-in user accepted `latest_version`.",
+            "default": false
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current",
+            "description": "`accepted_version` equals `latest_version`.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "document"
+        ],
+        "title": "TermsDocumentStatusOut"
+      },
+      "TermsStatusOut": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/TermsDocumentStatusOut"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "acceptances": {
+            "items": {
+              "$ref": "#/components/schemas/TermsAcceptanceOut"
+            },
+            "type": "array",
+            "title": "Acceptances",
+            "description": "Most recent acceptances, newest first (at most 50)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "acceptances"
+        ],
+        "title": "TermsStatusOut"
+      },
       "TimelineStep": {
         "properties": {
           "step": {
@@ -25098,6 +30870,158 @@
           "at"
         ],
         "title": "TimelineStep"
+      },
+      "TransactionLegOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "Child record id, when known."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "`stablecoin_send`, `order`, `conversion`, `payout`, `book_transfer` …"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Currency"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
+          },
+          "tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tx Hash"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "amount_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Out"
+          },
+          "currency_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Out"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "title": "TransactionLegOut",
+        "description": "One internal hop of a payment (funding send, conversion, payout …).\n\nLegs are shown on the payment's detail; they never appear as rows of\ntheir own in the activity list."
       },
       "TransactionListOut": {
         "properties": {
@@ -25334,6 +31258,132 @@
             "title": "Fee Status",
             "description": "Fee lifecycle for account-ledger rows, e.g. `final`."
           },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "source_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Amount"
+          },
+          "source_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Currency"
+          },
+          "stable_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Amount"
+          },
+          "stable_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Currency"
+          },
+          "destination_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Amount"
+          },
+          "destination_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Currency"
+          },
+          "merchant_order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Order Id"
+          },
+          "amount_pending": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pending"
+          },
+          "send_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Id",
+            "description": "Unified send (`snd_…`) this row stands for, when it is one."
+          },
+          "legs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TransactionLegOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legs",
+            "description": "Internal hops folded into this row (e.g. the USDT send that funded an OffRamp payout). `amount_fiat`/`currency` are what left the account; `destination_*` is what the recipient was paid."
+          },
           "created_at": {
             "anyOf": [
               {
@@ -25465,6 +31515,38 @@
         "type": "object",
         "title": "TransactionPaymentOut",
         "description": "Fiat-rail counterparty details for receipts and transaction detail."
+      },
+      "TransferRecipientOut": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id",
+            "description": "Use as ``destination_account_id`` on a book transfer."
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "holder_name": {
+            "type": "string",
+            "title": "Holder Name",
+            "description": "Who the account belongs to, to confirm before sending."
+          },
+          "is_own": {
+            "type": "boolean",
+            "title": "Is Own",
+            "description": "True when the account belongs to the caller."
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "currency",
+          "holder_name",
+          "is_own"
+        ],
+        "title": "TransferRecipientOut",
+        "description": "The Mboka account a number belongs to, for confirming a transfer."
       },
       "UpdateMemberRoleIn": {
         "properties": {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatHomeCashFlowUsd,
+  isOwnAccountConversion,
   moneyFlowFromTransactions,
   pendingAmountFromTransactions,
 } from "./homeCashFlow";
@@ -136,5 +137,26 @@ describe("formatHomeCashFlowUsd", () => {
     expect(formatHomeCashFlowUsd(102)).toBe("$102");
     expect(formatHomeCashFlowUsd(0)).toBe("$0");
     expect(formatHomeCashFlowUsd(null)).toBe("—");
+  });
+});
+
+describe("conversions are not money in or out (H-03)", () => {
+  const now = new Date("2026-09-02T00:00:00Z");
+
+  it("skips the Convert row and its ledger legs", () => {
+    const rows = [
+      tx({ id: "cnv_1", source: "currency_conversion", direction: "out", amount_fiat: "49.98", currency: "USD" }),
+      tx({ id: "aln_1", source: "account_ledger", order_type: "conversion" as never, direction: "out", amount_fiat: "49.98", currency: "USD" }),
+      tx({ id: "aln_2", source: "account_ledger", order_type: "Conversion" as never, direction: "in", amount_fiat: "49.98", currency: "USD" }),
+      tx({ id: 9, direction: "in", amount_fiat: "13", currency: "USD" }),
+    ];
+    expect(moneyFlowFromTransactions(rows, fx, now)).toEqual({ moneyInUsd: 13, moneyOutUsd: 0 });
+  });
+
+  it("recognises only conversions", () => {
+    expect(isOwnAccountConversion({ source: "currency_conversion", order_type: null })).toBe(true);
+    expect(isOwnAccountConversion({ source: "account_ledger", order_type: "conversion" as never })).toBe(true);
+    expect(isOwnAccountConversion({ source: null, order_type: "OffRamp" })).toBe(false);
+    expect(isOwnAccountConversion({ source: "account_ledger", order_type: "book" as never })).toBe(false);
   });
 });

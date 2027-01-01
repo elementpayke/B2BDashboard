@@ -19,7 +19,7 @@ function daysUntil(iso: string): number | null {
 
 /**
  * Dismissible home-screen nudge shown when `/api/auth/me`'s
- * `mfa.should_remind` is true. Mirrors KybGateBanner's presentation —
+ * `mfa.should_remind` is true. Mirrors the KYB home banner's presentation —
  * self-contained, theme-var driven so it reads correctly in light and dark.
  * Cadence (whether to show at all, and how urgently) is entirely
  * server-computed; this component only renders what it's told.

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { authDenylistRejection } from "@/lib/server/authDenylist";
 import { callMboka, passthroughJson } from "@/lib/server/mbokaCall";
 import { clientIpFrom } from "@/lib/server/mbokaSignature";
 import { verifyTurnstileToken } from "@/lib/server/turnstile";
@@ -25,6 +26,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const remoteip = clientIpFrom(request.headers);
+  const denied = authDenylistRejection({ ip: remoteip, email: parsed.email ?? null });
+  if (denied) {
+    return NextResponse.json(
+      { status: "error", message: denied.message, data: null },
+      { status: denied.status },
+    );
+  }
   const turnstileOk = await verifyTurnstileToken(parsed.turnstileToken, remoteip);
   if (!turnstileOk) {
     return NextResponse.json(

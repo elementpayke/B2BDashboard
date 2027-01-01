@@ -11,6 +11,7 @@ import {
 } from "./mockData";
 import { applyThemeVars, clearThemeVars } from "@/lib/theme/applyThemeVars";
 import { useDashboardUrlSync } from "@/lib/navigation/useDashboardUrlSync";
+import { useAccountDeepLinkFallback } from "@/lib/navigation/useAccountDeepLinkFallback";
 import {
   dashboardApi,
   liveRateRowsFromSummary,
@@ -57,7 +58,8 @@ import {
 } from "@/lib/collect/eventTimes";
 import {
   PRIMARY_TX_FILTERS,
-  searchTransactions,
+  transactionsDirection,
+  transactionsSinceIso,
   type PrimaryTransactionFilter,
 } from "@/lib/services/transactionFilters";
 import { useTransactionsPage } from "@/lib/hooks/useTransactionsPage";
@@ -85,7 +87,17 @@ import {
   resolveDepositDisclaimer,
   currencyIso,
   currencyLabel,
+  fiatRailLabel,
   occupiedFiatCurrencyCodes,
+  isPendingButUsable,
+  fiatAccountCounts,
+  fiatAccountKey,
+  fiatAccountLabel,
+  fiatAccountNamesByCurrency,
+  findFiatAccountByKey,
+  fullFiatCurrencyCodes,
+  isFiatAccountNameTaken,
+  maxAccountsPerCurrency,
   SUPPORTED_IBAN_CURRENCIES,
   supportedCurrenciesFromEligibility,
   allSupportedStablecoinSlots,
@@ -125,9 +137,11 @@ import {
 import {
   createSavedRecipient,
   listSavedRecipients,
+  revealSavedRecipient,
+  savedRecipientsFromApi,
   type SavedRecipient,
-  type SavedRecipientRail,
 } from "@/lib/clients/savedRecipientsApi";
+import { recipientPermissions, type Recipient, type RecipientRoute } from "@/lib/services/recipients";
 import {
   accountForNetwork,
   listSendableStablecoinAccounts,
@@ -150,6 +164,13 @@ import {
   toUiNetworkKey,
   visibleStablecoinAccounts,
 } from "@/lib/services/entities";
+import {
+  ACCOUNT_FEE_ACK_REQUIRED,
+  accountFeeErrorCode,
+  feeConsentFields,
+  type AccountFeeConsent,
+  type AccountFeeErrorCode,
+} from "@/lib/services/accountFees";
 import {
   remittanceMethodForCurrency,
   remittanceMethodLabel,
@@ -176,12 +197,19 @@ import {
   isUsdLike,
   missingExtraField,
   payableCorridors,
+  destinationLimits,
+  payoutAccountCopy,
+  payoutQuoteAmount,
+  payoutRailArrival,
   payoutRailDestinations,
-  payoutSource,
+  payoutRailSources,
   recipientDetails,
   recipientExtraFields,
   sendSourceLabel,
+  sourceConverts,
+  walletAccountError,
   findWalletDestination,
+  isFinalSend,
   isQuoteExpired as isUnifiedQuoteExpired,
   moneyText as unifiedMoneyText,
   refundText as unifiedRefundText,
@@ -201,6 +229,7 @@ import {
   offRampCountriesFromCatalog,
   offRampProvidersForRail,
   onRampCountriesFromCatalog,
+  onRampMinDeposit,
   onRampProvidersForRail,
   networkIdForProvider,
   providerNamesFromCatalog,
@@ -215,6 +244,8 @@ import {
   limitViolationAcrossCurrencies,
   maxSendableAmount,
   providerLimits,
+  receiveMinDeposit,
+  withMinDeposit,
 } from "@/lib/services/transferTerms";
 import {
   resolveTreasuryWalletAddress,
@@ -236,6 +267,7 @@ import {
   friendlyDepositAcceptError,
   friendlySendAcceptError,
   friendlySendQuoteError,
+  countryIndexForMethod,
   railIndexForMethod,
   sendRailBlockedByMissingNetworkId,
   sendRailHasChoice as railHasChoice,
@@ -295,7 +327,6 @@ import {
   cardsApi,
   cardholderPrefillFromKybProfile,
   describeCardStatus,
-  describeUsdFundingIssueNote,
   formatCardExpiry,
   formatCardPan,
   formatMaskedPan,
@@ -304,10 +335,18 @@ import {
   isValidCardE164,
   isValidCardholderEmail,
   newCardReference,
+  defaultDisposableExpiry,
   reconcileIssuedCardsList,
   resolveCardBrand,
-  resolveUsdFundingAccount,
+  resolveUsdFundingAccounts,
+  describeUsdFundingOption,
+  CARD_TYPE_COPY,
+  formatCardExpiryMonth,
+  defaultCardName,
+  isCardRemovable,
+  stripCardSecrets,
   isCardFrozenStatus,
+  type CardCreateIn,
   type IssuedCard,
   type IssuedCardsList,
   type UsdFundingAccount,
@@ -333,6 +372,8 @@ import {
   type CardColorKey,
 } from "@/lib/services/cardColors";
 import CardSpendList, { type CardSpendItem } from "@/components/cards/CardSpendList";
+import CardFundingPicker, { type CardFundingAccount } from "@/features/cards/CardFundingPicker";
+import { Toast } from "@/components/ui/Toast";
 
 import ActivityList, { type ActivityItem } from "@/components/ui/ActivityList";
 import ChoicePicker from "@/components/ui/ChoicePicker";
@@ -342,6 +383,9 @@ import dynamic from "next/dynamic";
 import InvoicesErrorBoundary from "@/components/invoices/InvoicesErrorBoundary";
 
 const PayoutsScreen = dynamic(() => import("@/features/payouts/PayoutsScreen"), { ssr: false });
+const PaymentLinksScreen = dynamic(() => import("@/features/payment-links/PaymentLinksScreen"), { ssr: false });
+const RecipientsScreen = dynamic(() => import("@/features/recipients/RecipientsScreen"), { ssr: false });
+const AccountFeesScreen = dynamic(() => import("@/features/billing/AccountFeesScreen"), { ssr: false });
 const InvoicesScreen = dynamic(() => import("@/components/invoices/InvoicesScreen"), {
   ssr: false,
   loading: () => (
@@ -363,7 +407,7 @@ import MoreSheet from "@/components/navigation/MoreSheet";
 import SupportHelpModal from "@/components/support/SupportHelpModal";
 import type { SupportCategory } from "@/lib/services/support";
 import TransactionsScreen from "@/components/transactions/TransactionsScreen";
-import TxDetailModal from "@/components/transactions/TxDetailModal";
+import TxDetailModal, { txLiveStatusFor } from "@/components/transactions/TxDetailModal";
 import WalletsScreen from "@/components/wallets/WalletsScreen";
 import CreateAccountModal from "@/components/wallets/CreateAccountModal";
 import AccountDetailModal from "@/components/wallets/AccountDetailModal";
@@ -375,26 +419,19 @@ import AccountDetailScreen from "@/components/wallets/AccountDetailScreen";
  */
 const MODAL_REVEAL_KEY = "card-detail-modal";
 
-function fiatRailForCurrency(code: string): string {
-  const c = code.toUpperCase();
-  if (c === "EUR") return "IBAN · SEPA";
-  if (c === "GBP") return "IBAN · Faster Pay";
-  if (c === "USD") return "IBAN · SWIFT";
-  if (c === "KES") return "Mobile money";
-  return "Bank transfer";
-}
 
 import FundChooserModal, { type FundChooserOption } from "@/components/wallets/FundChooserModal";
 import CloseAccountModal from "@/components/wallets/CloseAccountModal";
 import BookTransferModal from "@/components/wallets/BookTransferModal";
 import FundPaymentRequestModal from "@/components/wallets/FundPaymentRequestModal";
 import FundStablecoinModal from "@/components/wallets/FundStablecoinModal";
-import PayoutModal from "@/components/wallets/PayoutModal";
-import { fiatSendOpensBankPayout } from "@/lib/payoutForm";
 import BulkStellarPayoutWizard from "@/components/wallets/BulkStellarPayoutWizard";
 import PayoutBatchWizard from "@/components/wallets/PayoutBatchWizard";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buildFundingSources } from "@/features/payouts/sources";
+import BankDetailsOffer from "@/features/deposit/BankDetailsOffer";
+import { linkAccountChoices } from "@/lib/services/paymentLinks";
 import DisbursementBatchHistory from "@/components/wallets/DisbursementBatchHistory";
 import StellarLiquidityPanel from "@/components/developer/StellarLiquidityPanel";
 import {
@@ -412,11 +449,14 @@ import {
 import {
   fundsApi,
   isAfricaFundProcessing,
+  fundConvertStatusLabel,
   isAfricaFundTerminal,
+  estimateFiatFromStable,
 } from "@/lib/services/funds";
 import {
   coerceStablecoinNetworkKey,
   DEPOSIT_STABLECOIN_NETWORKS,
+  depositReceiveCode,
   describeMissingOnRampDestination,
   pickFundableWalletForRail,
   resolveAfricanFundOpenIntent,
@@ -426,9 +466,11 @@ import {
 } from "@/lib/services/depositRampDestination";
 import DepositFlow from "@/features/deposit/DepositFlow";
 import ReceiveModal from "@/components/deposit/ReceiveModal";
-import VerificationScreen from "@/components/verification/VerificationScreen";
-import KybWizardModal from "@/components/verification/KybWizardModal";
-import KybGateBanner from "@/components/verification/KybGateBanner";
+import GetPaidModal, { type GetPaidAccount } from "@/components/deposit/GetPaidModal";
+import KybStatusPanel from "@/features/kyb/KybStatusPanel";
+import KybFlow from "@/features/kyb/KybFlow";
+import { clearAllLocalKybDrafts } from "@/lib/services/kybDraftStore";
+import KybHomeBanner from "@/features/kyb/KybHomeBanner";
 import { useKybWizard } from "@/lib/hooks/useKybWizard";
 import {
   canOpenKybWizard,
@@ -441,12 +483,20 @@ import { mfaApi } from "@/lib/services/mfa";
 import MfaReminderBanner from "@/components/auth/MfaReminderBanner";
 import TotpEnrollment from "@/components/auth/TotpEnrollment";
 
+/** A bank identifier a payer can send to (a Mboka number alone isn't one). */
+const GET_PAID_BANK_ID_RE = /^(IBAN|Account number|Routing number|Sort code|CLABE|BIC|Transit number|Institution number|Bank code|Branch code)/i;
+
 type Props = {
   boostDarkContrast?: boolean;
   forceMobile?: boolean;
   startScreen?: string;
+  /** `/dashboard/accounts/<id>` deep link: the account to open (`fiat:<id>` / `stablecoin:<id>`). */
+  startAcctKey?: string;
   startTheme?: string;
 };
+
+/** Modals without their own header: the shell shows the title (L-08, L-10). */
+const MODALS_WITH_SHELL_TITLE = new Set(["support", "createAccount"]);
 
 export default function DashboardApp(props: Props = {}) {
   const router = useRouter();
@@ -471,6 +521,14 @@ export default function DashboardApp(props: Props = {}) {
     sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendDone: false, sendAsset: "usdc", sendChain: "stellar",
     sendQuote: null as any, sendUnifiedQuote: null as any, sendUnified: null as any, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null as any, sendAccepting: false, sendAcceptError: "",
     sendPreview: null as any, sendConfirm: null as any, sendAccountId: "",
+    /** The account a send was started from (account screen Send). It stays
+     *  the payer, and steers the corridor / stablecoin, across method changes. */
+    sendOrigin: null as null | {
+      accountId: string;
+      kind: "fiat" | "stablecoin";
+      currency: string;
+      chain?: string;
+    },
     depositStep: 1, depositGroup: "country", depositSub: "country", depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositPhone: "", depositAmount: "", depositAmountLock: "local", depositPromptSent: false, depositAsset: "usdc", depositNetwork: "stellar",
     depositQuote: null as any, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null as any, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -504,8 +562,10 @@ export default function DashboardApp(props: Props = {}) {
     selectedTxId: null as number | string | null,
     selectedInvoiceId: null as number | null,
     /** Stable key: `fiat:EUR` or `stablecoin:{accountId}` — not list index. */
-    selectedAcctKey: "" as string,
-    selectedAcctKind: "fiat" as "fiat" | "stablecoin",
+    selectedAcctKey: (props.startAcctKey ?? "") as string,
+    selectedAcctKind: (props.startAcctKey?.startsWith("stablecoin:") ? "stablecoin" : "fiat") as
+      | "fiat"
+      | "stablecoin",
     selectedCardId: "" as string,
     /** "details" | "fund" — same coords modal, fund reframes copy for bank transfer. */
     acctDetailIntent: "details" as "details" | "fund",
@@ -538,7 +598,8 @@ export default function DashboardApp(props: Props = {}) {
     apiKeyName: "", apiKeyEnvironment: "sandbox", apiKeyCreating: false, apiKeyError: "", newlyCreatedKey: null as any,
     addAccountMenu: false, createAccountKind: "bank", createAccountName: "",
     createAccountCurrency: "", createAccountStablecoin: "", createAccountNetwork: "",
-    createAccountSaving: false, createAccountError: "",
+    createAccountSaving: false, createAccountError: "", createAccountNotice: "",
+    createAccountErrorCode: null as AccountFeeErrorCode | null,
     inviteOpen: false, inviteEmail: "", inviteRole: "operator" as MembershipRole,
     inviteBusy: false, inviteError: "", teamActionError: "",
     teamConfirm: null as null | { kind: "revoke" | "remove"; id: number; label: string },
@@ -549,10 +610,22 @@ export default function DashboardApp(props: Props = {}) {
     newCardLastName: "",
     newCardEmail: "",
     newCardPhone: "",
+    newCardType: "virtual" as CardCreateIn["type"],
     newCardDone: false,
     newCardIssuing: false,
     newCardError: "",
     newlyIssuedCard: null as IssuedCard | null,
+    /** USD account the new card spends from ("" = primary USD account). */
+    newCardAccountId: "",
+    /** Failed-card removal: which tile is asking "Remove?" and which is in flight. */
+    cardRemoveConfirmId: "",
+    cardRemoveBusyId: "",
+    cardRemoveError: "",
+    /** Delete from the card detail modal (any status; confirmed in a dialog). */
+    cardDeleteBusy: false,
+    cardDeleteError: "",
+    /** Transient confirmation (components/ui/Toast), e.g. after creating a card. */
+    toast: null as null | { title: string; description?: string },
     cardFreezeBusy: false,
     cardFreezeError: "",
     cardSecrets: null as null | { number: string; cvv: string },
@@ -627,10 +700,25 @@ export default function DashboardApp(props: Props = {}) {
     }));
   }, [setState]);
 
-  // Real URLs per top-level screen (/dashboard/transactions…): address bar
-  // follows state.screen, Back/Forward switch screens and close any modal.
-  useDashboardUrlSync(state.screen, (screen) =>
-    setState({ screen, modal: null, sidebarOpen: false, moreOpen: false }),
+  // Real URLs per top-level screen (/dashboard/transactions…) and per account
+  // (/dashboard/accounts/<kind>-<id>): address bar follows state.screen,
+  // Back/Forward switch screens and close any modal.
+  useDashboardUrlSync(
+    state.screen,
+    (route) =>
+      setState({
+        screen: route.screen,
+        ...(route.selectedAcctKey
+          ? {
+              selectedAcctKey: route.selectedAcctKey,
+              selectedAcctKind: route.selectedAcctKey.startsWith("stablecoin:") ? "stablecoin" : "fiat",
+            }
+          : {}),
+        modal: null,
+        sidebarOpen: false,
+        moreOpen: false,
+      }),
+    state.screen === "accountDetail" ? state.selectedAcctKey : null,
   );
 
   // Portaled overlays (ChoicePicker) mount under document.body and miss the
@@ -679,6 +767,12 @@ export default function DashboardApp(props: Props = {}) {
   const myRole = meQuery.data?.role ?? null;
   const myUserId = meQuery.data?.user?.id ?? null;
   const isTeamAdmin = canManageTeam(myRole);
+  // Recipients: owners manage, money roles add, everyone else reads.
+  const recipientPerms = recipientPermissions({
+    role: myRole,
+    hasBusiness: businessId !== null,
+    known: meQuery.isSuccess,
+  });
   const meKybStatus =
     (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? null;
   const meKybApproved = isKybApproved(meKybStatus);
@@ -864,9 +958,15 @@ export default function DashboardApp(props: Props = {}) {
     // query where freshness beats the request saved.
     staleTime: 0,
   });
+  // Anchored to local midnight, so the string (and the query key) is stable all day.
+  const txSince = transactionsSinceIso(state.txDateRange);
   const transactionsPageQuery = useTransactionsPage(txFilterStatus, {
     enabled: screen === "transactions",
     refetchIntervalMs: orderTrackingActive ? 5_000 : 15_000,
+    query: state.txSearch,
+    direction: transactionsDirection(state.txFilter),
+    currency: state.txCurrency,
+    since: txSince,
   });
   const apiKeysQuery = useQuery({
     queryKey: [QK.apiKeys],
@@ -938,10 +1038,13 @@ export default function DashboardApp(props: Props = {}) {
     const rails = payoutRailDestinations(sendOptionsQuery.data, country.code);
     if (rails.length === 0) return null;
     const destination = rails[Math.min(Math.max(providerIdx, 0), rails.length - 1)];
+    // The rail's own balance first; another fiat balance is converted into it.
+    const sources = payoutRailSources(sendOptionsQuery.data, destination);
     return {
       rails,
       destination,
-      source: payoutSource(sendOptionsQuery.data, destination),
+      sources,
+      source: defaultSendSource(sources, state.sendAccountId),
       fields: recipientExtraFields(destination),
     };
   };
@@ -1010,7 +1113,9 @@ export default function DashboardApp(props: Props = {}) {
     queryKey: [QK.depositAccountsEligibility],
     queryFn: depositAccountsApi.eligibility,
     retry: false,
-    enabled: bootstrapFailed,
+    // Bootstrap's eligibility block has no `fee_schedule_version`, so the
+    // Create account modal reads it from here to send back with the fee consent.
+    enabled: bootstrapFailed || state.modal === "createAccount",
   });
   const depositEligible = bootstrapReady
     ? Boolean(bootstrapQuery.data?.eligibility.eligible)
@@ -1021,6 +1126,10 @@ export default function DashboardApp(props: Props = {}) {
   const supportedFiatCurrencies = supportedCurrenciesFromEligibility(
     bootstrapReady ? bootstrapQuery.data?.eligibility : depositEligibilityQuery.data,
   );
+  // The banking provider's limit on accounts per currency (1 until it says more).
+  const maxFiatAccountsPerCurrency = maxAccountsPerCurrency(
+    bootstrapReady ? bootstrapQuery.data?.eligibility : depositEligibilityQuery.data,
+  );
   // Full descriptors (same source) — lets Create Account look up a
   // per-currency monthly_maintenance_fee. Empty until backend ships it.
   const supportedAccountDescriptors =
@@ -1028,10 +1137,11 @@ export default function DashboardApp(props: Props = {}) {
       ? bootstrapQuery.data?.eligibility.supported_accounts
       : depositEligibilityQuery.data?.supported_accounts) ?? [];
   const needsFullFiatCoords =
-    state.selectedAcctKind === "fiat" &&
-    (state.modal === "acctDetail" ||
-      state.modal === "receive" ||
-      state.screen === "accountDetail");
+    state.modal === "getPaid" ||
+    (state.selectedAcctKind === "fiat" &&
+      (state.modal === "acctDetail" ||
+        state.modal === "receive" ||
+        state.screen === "accountDetail"));
   const depositAccountsQuery = useQuery({
     queryKey: [QK.depositAccounts],
     queryFn: depositAccountsApi.list,
@@ -1123,32 +1233,44 @@ export default function DashboardApp(props: Props = {}) {
     (depositEligibilityQuery.isFetched &&
       (depositEligibilityQuery.data?.eligible !== true ||
         depositAccountsQuery.isFetched));
-  const usdFundingQuery = useQuery({
+  const usdFundingListQuery = useQuery({
     queryKey: [
-      "usd-funding-account",
+      "usd-funding-accounts",
       bootstrapReady ? "boot" : "legacy",
       bootstrapReady
         ? bootstrapQuery.dataUpdatedAt
         : depositAccountsQuery.dataUpdatedAt,
     ],
     queryFn: () =>
-      resolveUsdFundingAccount({
+      resolveUsdFundingAccounts({
         depositAccounts: fundingDepositAccounts,
       }),
     enabled: cardTxnSurfaceOpen && usdFundingReady,
     retry: false,
     staleTime: 30_000,
   });
+  const usdFundingAccounts: UsdFundingAccount[] = usdFundingListQuery.data ?? [];
+  // The primary USD account (first in the list) keeps the single-account
+  // behaviour the rest of the Cards page was built around.
+  const usdFundingQuery = {
+    data: usdFundingListQuery.data ? (usdFundingListQuery.data[0] ?? null) : undefined,
+    isLoading: usdFundingListQuery.isLoading,
+    isError: usdFundingListQuery.isError,
+    error: usdFundingListQuery.error,
+  };
 
-  const issuedCardsQuery = useQuery({
+  // One query per USD account, keyed exactly like before so live SSE patches
+  // (useCardTransactionsLive) still land on the primary account's list.
+  const issuedCardsQueries = useQueries({
+    queries: usdFundingAccounts.map((funding) => ({
     queryKey: [
       "issued-cards",
-      usdFundingQuery.data?.entityId,
-      usdFundingQuery.data?.accountId,
+      funding.entityId,
+      funding.accountId,
     ],
     queryFn: async () => {
-      const entityId = usdFundingQuery.data!.entityId;
-      const accountId = usdFundingQuery.data!.accountId;
+      const entityId = funding.entityId;
+      const accountId = funding.accountId;
       const fetchStartedAt = Date.now();
       const fetched = await cardsApi.list(entityId, accountId);
       const live = queryClient.getQueryData<IssuedCardsList>([
@@ -1159,14 +1281,32 @@ export default function DashboardApp(props: Props = {}) {
       // Server list owns membership; only in-flight SSE patches overlay status.
       return reconcileIssuedCardsList(fetched, live, fetchStartedAt);
     },
-    enabled: Boolean(
-      cardsSurfaceOpen &&
-        usdFundingQuery.data?.entityId &&
-        usdFundingQuery.data?.accountId,
-    ),
+    enabled: cardsSurfaceOpen,
     retry: false,
     staleTime: 15_000,
+    })),
   });
+  // Only the primary account fails the page closed; an extra USD account the
+  // card API rejects just drops out of the list.
+  const issuedCardsFailed = issuedCardsQueries[0]?.isError ? issuedCardsQueries[0] : undefined;
+  const issuedCardsQuery = {
+    data:
+      issuedCardsQueries[0]?.data
+        ? {
+            cards: issuedCardsQueries.flatMap((q, i) =>
+              (q.data?.cards ?? []).map((card) => ({
+                ...card,
+                // Older payloads may omit the owning pair; card actions need it.
+                entity_id: card.entity_id || usdFundingAccounts[i].entityId,
+                account_id: card.account_id || usdFundingAccounts[i].accountId,
+              })),
+            ),
+          }
+        : undefined,
+    isLoading: issuedCardsQueries[0]?.isLoading ?? false,
+    isError: Boolean(issuedCardsFailed),
+    error: issuedCardsFailed?.error ?? null,
+  };
 
   // Card colours are cosmetic and owned by this dashboard (see app/api/card-colors).
   const cardColorsQuery = useQuery({
@@ -1328,17 +1468,14 @@ export default function DashboardApp(props: Props = {}) {
     let cancelled = false;
 
     const pollFund = async (fundId: string) => {
-      for (let i = 0; i < 36 && !cancelled; i++) {
+      // Bridged Stellar USDC converts cross CCTP and can take several minutes.
+      for (let i = 0; i < 90 && !cancelled; i++) {
         const fund = await fundsApi.get(fundId);
         if (cancelled) return;
         const terminal = isAfricaFundTerminal(fund.status);
         setState({
           africaFundStatus: fund.status,
-          fundConvertStatus: terminal
-            ? fund.status === "completed"
-              ? "completed"
-              : `failed: ${fund.failure_reason || fund.status}`
-            : `processing: ${fund.status}`,
+          fundConvertStatus: fundConvertStatusLabel(fund.status),
           fundConvertError: fund.failure_reason || "",
           ...(terminal
             ? {
@@ -1366,6 +1503,9 @@ export default function DashboardApp(props: Props = {}) {
           await pollFund(existingFundId);
           return;
         }
+        // Server created the fund at accept (FIAT_DIRECT_DEPOSIT_ENABLED); the
+        // browser registration below is only the flag-off fallback.
+        if (state.depositAccept?.fund?.id) return;
 
         if (!targetFiat || !fiatAccountId || !stableAccountId) return;
         if (
@@ -1386,28 +1526,41 @@ export default function DashboardApp(props: Props = {}) {
         const stableCcy = String(stableRow?.currency || state.depositAsset || "USDT")
           .trim()
           .toUpperCase();
-        const registered = await fundsApi.registerAfricaToFiat({
-          destination_account_id: fiatAccountId,
-          stable_account_id: stableAccountId,
-          onramp_merchant_order_id: merchantOrderId,
-          source_currency: order?.currency_code || undefined,
-          source_amount: order?.amount_crypto || order?.amount_fiat || state.depositAmount || undefined,
-          stable_currency: stableCcy === "USDC" ? "USDC" : "USDT",
-        });
+        let registered: Awaited<ReturnType<typeof fundsApi.registerAfricaToFiat>> | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            registered = await fundsApi.registerAfricaToFiat({
+              destination_account_id: fiatAccountId,
+              stable_account_id: stableAccountId,
+              onramp_merchant_order_id: merchantOrderId,
+              source_currency: order?.currency_code || undefined,
+              source_amount: order?.amount_crypto || order?.amount_fiat || state.depositAmount || undefined,
+              stable_currency: stableCcy === "USDC" ? "USDC" : "USDT",
+            });
+            break;
+          } catch (err) {
+            const limited = err instanceof ApiRequestError && err.status === 429;
+            if (!limited || attempt === 3) throw err;
+            await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+          }
+        }
+        if (!registered) throw new Error("The conversion could not start.");
         if (cancelled) return;
         setState({
           africaFundId: registered.id,
           africaFundStatus: registered.status,
-          fundConvertStatus: `processing: ${registered.status}`,
+          fundConvertStatus: "Waiting for payment",
           fundConvertError: "",
         });
         await pollFund(registered.id);
       } catch (err) {
         if (cancelled) return;
         setState({
-          fundConvertStatus: "failed: could not start background convert",
+          fundConvertStatus: "Could not start the conversion",
           fundConvertError:
-            err instanceof ApiRequestError ? err.message : "Background fund failed to register.",
+            err instanceof ApiRequestError
+              ? err.message
+              : "The payment was received, but the conversion could not start. Try again shortly.",
         });
       }
     };
@@ -1453,6 +1606,7 @@ export default function DashboardApp(props: Props = {}) {
       await authApi.logout();
     } finally {
       queryClient.clear();
+      clearAllLocalKybDrafts();
       router.push("/login");
     }
   };
@@ -1472,7 +1626,7 @@ export default function DashboardApp(props: Props = {}) {
   const moneyFlowReset = {
     sendStep: 1, sendDone: false, sendRecipient: "", sendRecipientTyped: "", sendRecipientName: "", sendRecipientDetails: {}, sendReference: "", sendMemo: "", sendAmount: "", sendAmountCurrency: "USD", sendCountryIdx: 0, sendRailIdx: 0, sendProviderIdx: 0, sendGroup: "country", sendMethod: null,
     sendQuote: null, sendUnifiedQuote: null, sendUnified: null, sendQuoteLoading: false, sendQuoteError: "", sendAccept: null, sendAccepting: false, sendAcceptError: "",
-    sendPreview: null, sendConfirm: null, sendAccountId: "", sendAsset: "usdc", sendChain: "stellar",
+    sendPreview: null, sendConfirm: null, sendAccountId: "", sendOrigin: null, sendAsset: "usdc", sendChain: "stellar",
     bulkLoaded: false, bulkDone: false, depositStep: 1, depositPromptSent: false, depositCountryIdx: -1, depositRailIdx: -1, depositProviderIdx: -1, depositProviderName: "", depositGroup: "country", depositSub: "country",
     depositAmount: "", depositAmountLock: "local", depositQuote: null, depositQuoteLoading: false, depositQuoteError: "", depositAccept: null, depositAccepting: false, depositAcceptError: "", depositDone: false, depositIdempotencyKey: "",
     receiveGroup: "fiat", receiveAcctIdx: 0, receiveAsset: "usdc", receiveNetwork: "base", copiedKey: "",
@@ -1549,9 +1703,16 @@ export default function DashboardApp(props: Props = {}) {
     retry: false,
     staleTime: 60_000,
   });
+  // Send options name each saved route's provider; cached with the composer's own copy.
+  const loadSendOptionsForSaved = () =>
+    queryClient.fetchQuery({
+      queryKey: [QK.sendOptions],
+      queryFn: unifiedSendsApi.options,
+      staleTime: 5 * 60 * 1000,
+    });
   const savedRecipientsQuery = useQuery({
     queryKey: [QK.savedRecipients],
-    queryFn: listSavedRecipients,
+    queryFn: () => listSavedRecipients(loadSendOptionsForSaved),
     enabled: state.modal === "send",
     retry: false,
     staleTime: 30_000,
@@ -1586,7 +1747,8 @@ export default function DashboardApp(props: Props = {}) {
         state.sendProviderIdx,
       );
       if (payoutCtx) {
-        // Paid from the held balance: no provider id and no stablecoin wallet.
+        // Paid from a fiat balance (converted first when it is another
+        // currency): no provider id and no stablecoin wallet.
         const patch = {
           sendStep: 2,
           sendQuoteError: payoutCtx.source
@@ -1650,7 +1812,7 @@ export default function DashboardApp(props: Props = {}) {
         sendStep: 2,
         sendQuoteError: preferred
           ? ""
-          : "No ready stablecoin wallet to refund from. Open a USDT account on Polygon and wait until it is active.",
+          : "No ready stablecoin account to refund from. Open a USDT account on Polygon and wait until it is active.",
         sendAccountId: preferred?.id || "",
         sendChain: preferred ? toUiNetworkKey(preferred.network) || state.sendChain : state.sendChain,
         sendAsset: preferred
@@ -1767,30 +1929,37 @@ export default function DashboardApp(props: Props = {}) {
             throw new Error(`Enter the ${missing.label.toLowerCase()} to continue.`);
           }
           const invalid = invalidExtraField(payoutCtx.fields, state.sendRecipientDetails);
-          const accountError = accountBoxError(payoutCtx.fields, state.sendRecipient);
+          const accountError =
+            walletAccountError(payoutCtx.destination, state.sendRecipient) ||
+            accountBoxError(payoutCtx.fields, state.sendRecipient);
           if (invalid || accountError) {
             throw new Error(invalid?.message || accountError || "Check the bank details.");
           }
-          // A rail pays out the currency it is funded in, so the amount is
-          // that currency as typed — never a converted figure.
-          const typedCcy = amountRate ? state.sendAmountCurrency : "USD";
-          const payoutAmount =
-            payCcy === "USD" ? usdAmount : typedCcy === payCcy ? state.sendAmount.trim() : null;
-          if (!payoutAmount) {
+          // Quoted in the rail's currency or the paying balance's, as typed —
+          // never a figure converted here.
+          const sourceCcy = payoutCtx.source.currency.toUpperCase();
+          const payout = payoutQuoteAmount({
+            typedAmount: state.sendAmount.replace(/,/g, ""),
+            typedCurrency: typedAmountCcy,
+            usdAmount,
+            payCurrency: payCcy,
+            sourceCurrency: sourceCcy,
+          });
+          if (!payout) {
             throw new Error(`Enter the amount in ${payCcy}.`);
           }
-          if (payoutCtx.source.available != null) {
+          if (payoutCtx.source.available != null && payout.currency === sourceCcy) {
             assertSufficientBalance({
-              amount: payoutAmount,
-              balance: { available: payoutCtx.source.available, currency: payCcy },
-              currency: payCcy,
+              amount: payout.amount,
+              balance: { available: payoutCtx.source.available, currency: sourceCcy },
+              currency: sourceCcy,
             });
           }
           const unifiedQuote = await unifiedSendsApi.quote({
             destination_id: payoutCtx.destination.id,
             source_account_id: payoutCtx.source.account_id,
-            amount: payoutAmount,
-            amount_currency: payCcy,
+            amount: payout.amount,
+            amount_currency: payout.currency,
             recipient: {
               name: state.sendRecipientName.trim(),
               account: state.sendRecipient.trim(),
@@ -1992,7 +2161,7 @@ export default function DashboardApp(props: Props = {}) {
           // One contract for every method: the backend picks the route and
           // returns a single combined price.
           if (!refundWallet) {
-            throw new Error("Choose a wallet to pay from, then try again.");
+            throw new Error("Choose an account to pay from, then try again.");
           }
           const sendOptions = await queryClient.fetchQuery({
             queryKey: [QK.sendOptions],
@@ -2205,11 +2374,20 @@ export default function DashboardApp(props: Props = {}) {
       };
     });
   const depositNext = async () => {
+    // Funding a EUR/USD/GBP account: the quote names it and the server picks
+    // the stable wallet, so a missing client-side wallet is not a blocker.
+    const fiatDestinationId =
+      state.fundFiatAccountId &&
+      (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+        String(state.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+      )
+        ? String(state.fundFiatAccountId)
+        : null;
     if (state.depositGroup === "crypto") {
       if (!state.fundTargetAccountId) {
         setState({
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+            "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
         });
         return;
       }
@@ -2222,34 +2400,36 @@ export default function DashboardApp(props: Props = {}) {
     ) {
       return;
     }
-    if (state.depositStep === 1 && !state.fundTargetAccountId) {
+    if (state.depositStep === 1 && !state.fundTargetAccountId && !fiatDestinationId) {
       setState({
         depositQuoteError:
-          "Select a ready stablecoin wallet to top up. Open a USDC account under Accounts if you do not have one yet.",
+          "Select a ready stablecoin account to top up. Open a USDC account under Accounts if you do not have one yet.",
       });
       return;
     }
     if (state.depositStep === 2) {
       if (!state.depositPhone.trim() || !state.depositAmount.trim()) return;
-      if (!state.fundTargetAccountId) {
+      if (!state.fundTargetAccountId && !fiatDestinationId) {
         setState({
           depositQuoteLoading: false,
           depositQuoteError:
-            "Select a ready stablecoin wallet to top up before requesting a quote.",
+            "Select a ready stablecoin account to top up before requesting a quote.",
         });
         return;
       }
       setState({ depositQuoteLoading: true, depositQuoteError: "" });
       try {
-        const rampDest = resolveOnRampDestination({
-          accounts: resolvedStablecoinAccounts,
-          selectedAccountId: state.fundTargetAccountId,
-          depositNetworkKey: state.depositNetwork,
-          depositAsset: state.depositAsset,
-          fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
-          summaryWallet: summaryQuery.data?.totals.wallet_address,
-        });
-        if (!rampDest) {
+        const rampDest = state.fundTargetAccountId
+          ? resolveOnRampDestination({
+              accounts: resolvedStablecoinAccounts,
+              selectedAccountId: state.fundTargetAccountId,
+              depositNetworkKey: state.depositNetwork,
+              depositAsset: state.depositAsset,
+              fundAfricanTargetCurrency: state.fundAfricanTargetCurrency,
+              summaryWallet: summaryQuery.data?.totals.wallet_address,
+            })
+          : null;
+        if (!rampDest && !fiatDestinationId) {
           throw new Error(
             describeMissingOnRampDestination({
               selectedAccountId: state.fundTargetAccountId,
@@ -2257,7 +2437,7 @@ export default function DashboardApp(props: Props = {}) {
             }),
           );
         }
-        const walletAddress = rampDest.walletAddress;
+        const walletAddress = rampDest?.walletAddress ?? null;
         const country = depositCountries[state.depositCountryIdx];
         if (!country) {
           throw new Error("Supported corridors are still loading. Try again in a moment.");
@@ -2289,7 +2469,7 @@ export default function DashboardApp(props: Props = {}) {
         }
         const payerName =
           meQuery.data?.business?.legal_name ||
-          meQuery.data?.business?.name ||
+          meQuery.data?.business?.legal_name || meQuery.data?.business?.name ||
           "Business account";
         const idempotencyKey = newIdempotencyKey();
         const payload = buildDepositQuotePayload({
@@ -2300,7 +2480,8 @@ export default function DashboardApp(props: Props = {}) {
           payerName,
           amount: state.depositAmount.trim(),
           walletAddress,
-          asset: rampDest.asset,
+          asset: rampDest?.asset,
+          destinationAccountId: fiatDestinationId,
           dialCode: country.dialCode,
           networkId,
           networkName: providerName?.trim() || undefined,
@@ -2375,6 +2556,18 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [key] });
     }
   };
+  // A unified send settles after confirm, so balances refresh again once its
+  // status is final (the order path does this in useOrderStatus). Once per send.
+  const refreshedUnifiedSendRef = useRef<string | null>(null);
+  const unifiedSendData = unifiedSendQuery.data;
+  useEffect(() => {
+    const id = unifiedSendData?.send_id;
+    if (!id || refreshedUnifiedSendRef.current === id || !isFinalSend(unifiedSendData)) return;
+    refreshedUnifiedSendRef.current = id;
+    refreshMoneyViews();
+    queryClient.invalidateQueries({ queryKey: [QK.sendOptions] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshMoneyViews is recreated each render; keyed on the send.
+  }, [unifiedSendData]);
 
   const closeModal = () => {
     // Escape reaches every open modal through this shared function — block
@@ -2505,15 +2698,10 @@ export default function DashboardApp(props: Props = {}) {
     // are disabled once bootstrap succeeds.
     const fiatList = fundingDepositAccounts;
     const stableList = resolvedStablecoinAccounts;
-    const currencyKey = fiat
-      ? fiat.currency.toUpperCase()
-      : state.selectedAcctKind === "fiat" && state.selectedAcctKey.startsWith("fiat:")
-        ? state.selectedAcctKey.slice("fiat:".length)
-        : "";
     const selectedFiat = fiat
       ? fiatList.find((a) => String(a.id) === fiat.id) ?? null
       : state.selectedAcctKind === "fiat"
-        ? fiatList.find((a) => a.currency.toUpperCase() === currencyKey) ?? null
+        ? findFiatAccountByKey(fiatList, state.selectedAcctKey)
         : null;
     const selectedStablecoin =
       !fiat && state.selectedAcctKind === "stablecoin" && state.selectedAcctKey.startsWith("stablecoin:")
@@ -2538,7 +2726,7 @@ export default function DashboardApp(props: Props = {}) {
       null;
     const intent = resolveAfricanFundOpenIntent({
       selectedKind: fiat ? "fiat" : state.selectedAcctKind,
-      selectedFiatCurrency: selectedFiat?.currency || currencyKey || "EUR",
+      selectedFiatCurrency: selectedFiat?.currency || fiat?.currency.toUpperCase() || "EUR",
       selectedStablecoin: selectedStablecoin
         ? {
             id: selectedStablecoin.id,
@@ -2589,6 +2777,8 @@ export default function DashboardApp(props: Props = {}) {
       selectedCardId: cardId,
       cardFreezeBusy: false,
       cardFreezeError: "",
+      cardDeleteBusy: false,
+      cardDeleteError: "",
       cardSecrets: null,
       cardSecretsBusy: false,
       cardSecretsError: "",
@@ -2615,6 +2805,8 @@ export default function DashboardApp(props: Props = {}) {
     setState({
       modal: "newCard",
       newCardLabel: "",
+      newCardAccountId: usdFundingQuery.data?.accountId ?? "",
+      newCardType: "virtual",
       newCardColor: nextColorForNewCard(),
       newCardHolderOpen: !holderComplete,
       newCardDone: false,
@@ -2629,6 +2821,7 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const goVerification = () => setState({ screen: "verification", sidebarOpen: false, moreOpen: false });
+  const goAccountFees = () => setState({ modal: null, screen: "billing", sidebarOpen: false, moreOpen: false });
   const openModalKyb = () => {
     if (meQuery.isLoading || meQuery.isPending) return;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
@@ -2639,21 +2832,23 @@ export default function DashboardApp(props: Props = {}) {
     }
     setState({ modal: "kyb" });
   };
-  const guardMoneyModal = (name: string) => () => {
+  /** Returns whether the modal opened (false while /auth/me loads or KYB is pending). */
+  const guardMoneyModal = (name: string) => (): boolean => {
     // Wait for /auth/me before treating KYB as pending — otherwise approved
     // businesses get bounced to verification while the profile is still loading.
-    if (meQuery.isLoading || meQuery.isPending) return;
+    if (meQuery.isLoading || meQuery.isPending) return false;
     const status = (meQuery.data?.kyb_summary?.profile?.kyb_status as string | undefined) ?? "pending";
     if (!isKybApproved(status)) {
       goVerification();
       if (canOpenKybWizard(status)) openModalKyb();
-      return;
+      return false;
     }
     if (name === "send" || name === "deposit" || name === "receive" || name === "convert") {
       openMoneyFlow(name)();
-      return;
+      return true;
     }
     openModal(name)();
+    return true;
   };
   /** Same KYB gate as guardMoneyModal, but navigates to a screen instead of
    * opening a modal/money-flow overlay. */
@@ -2674,28 +2869,44 @@ export default function DashboardApp(props: Props = {}) {
         guardScreenNav("payouts")();
       }
     : guardMoneyModal("bulk");
+  /** Account screen Send: the global Send flow with this account paying. */
   const openSelectedAccountSend = () => {
-    guardMoneyModal("send")();
     if (
-      state.selectedAcctKind === "stablecoin" &&
-      state.selectedAcctKey.startsWith("stablecoin:")
+      state.selectedAcctKind !== "stablecoin" ||
+      !state.selectedAcctKey.startsWith("stablecoin:")
     ) {
-      const accountId = state.selectedAcctKey.slice("stablecoin:".length);
-      const account =
-        resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
-        (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
-      if (account) {
-        setState({
-          sendAsset: account.currency.trim().toLowerCase(),
-          sendChain: toUiNetworkKey(account.network),
-          sendAccountId: account.id,
-          sendGroup: "crypto",
-          sendMethod: "crypto",
-          sendStep: 2,
-        });
-      }
+      guardMoneyModal("send")();
+      return;
     }
+    const accountId = state.selectedAcctKey.slice("stablecoin:".length);
+    const account =
+      resolvedStablecoinAccounts.find((row) => row.id === accountId) ||
+      (stablecoinAccountsQuery.data ?? []).find((row) => row.id === accountId);
+    if (!guardMoneyModal("send")() || !account) return;
+    const asset = account.currency.trim().toLowerCase();
+    const chain = toUiNetworkKey(account.network);
+    setState({
+      sendOrigin: { accountId: account.id, kind: "stablecoin", currency: asset, chain },
+      sendAccountId: account.id,
+      sendAsset: asset,
+      sendChain: chain,
+    });
   };
+
+  const openFiatAccountSend =
+    (account: { id?: string | number | null; currency?: string | null }) => () => {
+      if (!guardMoneyModal("send")()) return;
+      const accountId = String(account.id ?? "");
+      if (!accountId) return;
+      setState({
+        sendOrigin: {
+          accountId,
+          kind: "fiat",
+          currency: String(account.currency || "").trim().toUpperCase(),
+        },
+        sendAccountId: accountId,
+      });
+    };
 
   /** Changing country keeps the rail the chosen method implies, so a "Mobile
    *  money" send does not silently become a bank transfer when the user picks
@@ -2725,7 +2936,7 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      sendAccountId: state.sendOrigin?.accountId || "",
     });
   };
   const openConvert = openMoneyFlow("convert");
@@ -2735,19 +2946,10 @@ export default function DashboardApp(props: Props = {}) {
   const setSendRecipientValue = (value: string) => setState({ sendRecipient: value, sendRecipientTyped: value });
   const setSendRecipientName = (e) => setState({ sendRecipientName: e.target.value });
   const setSendMemo = (e) => setState({ sendMemo: e.target.value });
-  // Blocks typing past whichever cap is known (corridor max, wallet balance —
-  // sendMaxAmount is already the smaller of the two, in the box's currency).
-  // Never blocks below the minimum: reaching "150" means typing through "1"
-  // and "15" first, both under it.
-  const setSendAmount = (e) => {
-    const next = e.target.value;
-    const cap = sendMaxAmount ? Number(sendMaxAmount) : null;
-    if (cap != null) {
-      const n = Number(next.replace(/,/g, ""));
-      if (Number.isFinite(n) && n > cap) return;
-    }
-    setState({ sendAmount: next });
-  };
+  // Keeps every digit typed, even past the max (M-17): dropping the last key
+  // turned "200" into "20" with no word why. Over the balance or the corridor
+  // max, sendLimitError / sendBalanceError say so and hold Continue.
+  const setSendAmount = (e) => setState({ sendAmount: e.target.value });
   /** Mobile money: rewrite local numbers (07…) to E.164 (+254…) in the field. */
   const normalizeSendRecipientPhone = (e?: React.FocusEvent<HTMLInputElement>) => {
     setState((prev: any) => {
@@ -2765,8 +2967,29 @@ export default function DashboardApp(props: Props = {}) {
     });
   };
   const pickSendProvider = (index: number) => setState({ sendProviderIdx: index });
-  const applySavedRecipient = (r: SavedRecipient) => {
+  // Recipients → Send money: the method the flow opens with (read once by SendFlow).
+  const [sendPreselect, setSendPreselect] = useState<SavedRecipient | null>(null);
+  const clearSendPreselect = useCallback(() => setSendPreselect(null), []);
+  const sendToRecipient = (recipient: Recipient, route: RecipientRoute) => {
+    const options = queryClient.getQueryData([QK.sendOptions]) as Parameters<typeof savedRecipientsFromApi>[1];
+    const row =
+      savedRecipientsFromApi([{ ...recipient, routes: [route] }], options).find(
+        (r) => r.routeId === route.route_id,
+      ) ?? null;
+    if (guardMoneyModal("send")()) setSendPreselect(row);
+  };
+  const applySavedRecipient = async (row: SavedRecipient) => {
     setSaveRecipientMessage("");
+    // The list only holds masked accounts; fetch the full one for this route.
+    let r: SavedRecipient;
+    try {
+      r = await revealSavedRecipient(row);
+    } catch (err) {
+      setSaveRecipientMessage(
+        err instanceof Error ? err.message : "Couldn't load that saved recipient. Try again.",
+      );
+      return;
+    }
     const patch: Record<string, unknown> = {
       sendRecipientName: r.label,
       sendRecipient: r.accountNumber,
@@ -2800,25 +3023,33 @@ export default function DashboardApp(props: Props = {}) {
       patch.sendRecipient = toE164(String(r.accountNumber || ""), country.dialCode);
     }
     if (r.provider && state.sendGroup === "country") {
-      const catalogProviders = offRampProvidersForRail(
-        sendCatalogQuery.data,
-        country.iso,
-        rail.type,
-        country.code,
-      );
-      const options = providerNamesFromCatalog(catalogProviders);
-      const idx = options.findIndex(
-        (name) => name.toLowerCase() === String(r.provider).toLowerCase(),
-      );
+      const payoutCtx = sendPayoutContext(countryIdx, railIdx, 0);
+      const options = payoutCtx
+        ? payoutCtx.rails.map((d) => d.name)
+        : providerNamesFromCatalog(
+            offRampProvidersForRail(sendCatalogQuery.data, country.iso, rail.type, country.code),
+          );
+      const wanted = String(r.provider).toLowerCase();
+      let idx = options.findIndex((name) => name.toLowerCase() === wanted);
+      // Saved routes are named by the send destination, which can differ
+      // slightly from the catalog name ("M-PESA" vs "M-Pesa Kenya").
+      const bare = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "");
+      if (idx < 0 && bare(wanted)) {
+        idx = options.findIndex(
+          (name) => bare(name).includes(bare(wanted)) || bare(wanted).includes(bare(name)),
+        );
+      }
       if (idx >= 0) patch.sendProviderIdx = idx;
     }
+    // Saved rail details (SWIFT/BIC, ID type …); an ID number is never saved.
+    patch.sendRecipientDetails = { ...(r.details ?? {}) };
     setState(patch);
   };
   const saveCurrentRecipientDetails = async () => {
     const name = state.sendRecipientName.trim();
     let account = state.sendRecipient.trim();
-    if (!account || (state.sendGroup === "country" && !name)) return;
-    const rail: SavedRecipientRail =
+    if (!account) return;
+    const rail =
       state.sendGroup === "crypto"
         ? "crypto"
         : state.sendMethod === "mobile"
@@ -2853,15 +3084,37 @@ export default function DashboardApp(props: Props = {}) {
     setSaveRecipientBusy(true);
     setSaveRecipientMessage("");
     try {
+      // Saved recipients live in Mboka, keyed by the send destination.
+      const options = await loadSendOptionsForSaved().catch(() => null);
+      const destination =
+        savePayoutCtx?.destination ??
+        (state.sendGroup === "crypto"
+          ? findWalletDestination(options, {
+              asset: state.sendAsset,
+              network: state.sendChain,
+            })
+          : findPayoutDestination(options, {
+              countryIso: country.iso,
+              railType: countryRail.type,
+              providerName: provider || "",
+            }));
+      if (!destination) {
+        throw new Error("This payment method can't be saved as a recipient yet.");
+      }
+      // Same name → another route for the same person, not a duplicate.
+      const label = (name || account).trim();
+      const existing = (savedRecipientsQuery.data ?? []).find(
+        (r) => r.recipientId && r.label.trim().toLowerCase() === label.toLowerCase(),
+      );
       await createSavedRecipient({
-        name: name || account,
+        name: label,
         account,
-        rail,
-        countryCode: state.sendGroup === "country" ? country.iso.toUpperCase() : undefined,
-        countryName: state.sendGroup === "country" ? country.name : undefined,
-        currency: state.sendGroup === "country" ? country.code : state.sendAsset.toUpperCase(),
-        provider,
-        network: state.sendGroup === "crypto" ? state.sendChain : undefined,
+        destinationId: destination.id,
+        recipientId: existing?.recipientId,
+        // The client keeps only saveable keys, so an ID number is never sent.
+        details: savePayoutCtx
+          ? recipientDetails(savePayoutCtx.fields, state.sendRecipientDetails)
+          : undefined,
       });
       await queryClient.invalidateQueries({ queryKey: [QK.savedRecipients] });
       setSaveRecipientMessage("Recipient saved. You can pick them next time from saved details.");
@@ -3029,11 +3282,21 @@ export default function DashboardApp(props: Props = {}) {
       queryClient.invalidateQueries({ queryKey: [QK.transactions] });
       queryClient.invalidateQueries({ queryKey: [QK.dashboardSummary] });
       const isMobile = rail.type === "mobile";
+      // Server-owned convert: follow its fund instead of registering one.
+      const serverFund = accepted.fund?.id ? accepted.fund : null;
       setState((s: any) => ({
         depositAccepting: false,
         depositAccept: accepted,
         depositDone: true,
         depositPromptSent: isMobile,
+        ...(serverFund
+          ? {
+              africaFundId: serverFund.id,
+              africaFundStatus: serverFund.status,
+              fundConvertStatus: fundConvertStatusLabel(serverFund.status),
+              fundConvertError: "",
+            }
+          : {}),
         watchedOrderIds: addWatchedOrderId(
           s.watchedOrderIds ?? [],
           accepted.merchant_order_id,
@@ -3550,10 +3813,15 @@ export default function DashboardApp(props: Props = {}) {
     preferredCurrency?: string,
   ) => () => {
     const slots = occupiedStablecoinSlots(resolvedStablecoinAccounts);
-    const fiatOccupied = occupiedFiatCurrencyCodes(
-      bootstrapReady
-        ? (bootstrapQuery.data?.fiatAccounts ?? [])
-        : (depositAccountsQuery.data?.accounts ?? []),
+    // A currency is unavailable once it holds the provider's limit, not as
+    // soon as it holds one account.
+    const fiatFull = fullFiatCurrencyCodes(
+      listedDepositAccounts(
+        bootstrapReady
+          ? (bootstrapQuery.data?.fiatAccounts ?? [])
+          : (depositAccountsQuery.data?.accounts ?? []),
+      ),
+      maxFiatAccountsPerCurrency,
     );
     if (kind === "stablecoin") {
       const preferredAsset = (preferredCurrency || "USDC").trim().toUpperCase() || "USDC";
@@ -3584,6 +3852,7 @@ export default function DashboardApp(props: Props = {}) {
         createAccountNetwork:
           preferredOk ||
           (availableForPreferred.length === 1 ? availableForPreferred[0] : ""),
+        createAccountErrorCode: null,
         createAccountError: anyOpen
           ? ""
           : "You already have a stablecoin account on every available asset and network.",
@@ -3591,7 +3860,7 @@ export default function DashboardApp(props: Props = {}) {
       return;
     }
     const availableFiat = supportedFiatCurrencies.filter(
-      (code) => !fiatOccupied.has(code),
+      (code) => !fiatFull.has(code),
     );
     setState({
       modal: "createAccount",
@@ -3601,9 +3870,10 @@ export default function DashboardApp(props: Props = {}) {
       createAccountCurrency: availableFiat.length === 1 ? availableFiat[0] : "",
       createAccountStablecoin: "",
       createAccountNetwork: "",
+      createAccountErrorCode: null,
       createAccountError:
         availableFiat.length === 0
-          ? "You already have fiat accounts for USD and EUR."
+          ? "You already have the maximum number of accounts in every supported currency."
           : "",
     });
   };
@@ -3648,8 +3918,10 @@ export default function DashboardApp(props: Props = {}) {
   const setNewCardEmail = (e) => setState({ newCardEmail: e.target.value, newCardError: "" });
   const setNewCardPhone = (e) => setState({ newCardPhone: e.target.value, newCardError: "" });
   const issueCard = async () => {
-    const label = state.newCardLabel.trim();
-    const funding = usdFundingQuery.data;
+    const label = state.newCardLabel.trim() || defaultCardName(state.newCardType);
+    const funding =
+      usdFundingAccounts.find((a) => a.accountId === state.newCardAccountId) ??
+      usdFundingQuery.data;
     const firstName = state.newCardFirstName.trim();
     const lastName = state.newCardLastName.trim();
     const email = state.newCardEmail.trim();
@@ -3659,10 +3931,6 @@ export default function DashboardApp(props: Props = {}) {
         newCardError:
           "Open an active USD deposit account first — every card must be linked to USD.",
       });
-      return;
-    }
-    if (!label) {
-      setState({ newCardError: "Enter a card label." });
       return;
     }
     if (!firstName || !lastName) {
@@ -3680,10 +3948,19 @@ export default function DashboardApp(props: Props = {}) {
       });
       return;
     }
+    const disposable = state.newCardType === "disposable";
+    // Expiry is ours to set, not the customer's (see defaultDisposableExpiry).
+    const disposableExpiry = defaultDisposableExpiry();
     setState({ newCardIssuing: true, newCardError: "" });
     try {
       const issued = await cardsApi.create(funding.entityId, funding.accountId, {
-        type: "virtual",
+        type: state.newCardType,
+        ...(disposable
+          ? {
+              expiration_month: disposableExpiry.month,
+              expiration_year: disposableExpiry.year,
+            }
+          : {}),
         reference: newCardReference(label),
         card_name: label,
         cardholder: {
@@ -3694,12 +3971,30 @@ export default function DashboardApp(props: Props = {}) {
         },
       });
       persistCardColor(issued.id, state.newCardColor);
-      await queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+      const shown = stripCardSecrets({
+        ...issued,
+        entity_id: issued.entity_id || funding.entityId,
+        account_id: issued.account_id || funding.accountId,
+        card_name: issued.card_name || label,
+        type: issued.type || state.newCardType,
+      });
+      // Put the new card in the list now so its detail view can open at once;
+      // the refetch below then replaces it with the server's copy.
+      queryClient.setQueryData<IssuedCardsList>(
+        [QK.issuedCards, funding.entityId, funding.accountId],
+        (prev) =>
+          prev && !prev.cards.some((c) => c.id === shown.id)
+            ? { ...prev, cards: [shown, ...prev.cards] }
+            : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+      setState({ newCardIssuing: false, newCardDone: false, newlyIssuedCard: shown });
+      openCardDetail(shown.id)();
       setState({
-        newCardIssuing: false,
-        newCardDone: true,
-        newlyIssuedCard: issued,
-        selectedCardId: issued.id,
+        toast: {
+          title: "Card created",
+          description: `${shown.card_name}${shown.last_four ? ` ···· ${shown.last_four}` : ""}`,
+        },
       });
     } catch (err) {
       setState({
@@ -3726,9 +4021,62 @@ export default function DashboardApp(props: Props = {}) {
       .then((map) => queryClient.setQueryData([QK.cardColors], map))
       .catch(() => undefined);
   };
-  const toggleFreezeCard = async (cardId: string = state.selectedCardId) => {
-    const funding = usdFundingQuery.data;
+  /** The entity/account a card lives on (cards can sit on any USD account). */
+  const cardFunding = (card: Pick<IssuedCard, "entity_id" | "account_id">) => {
+    const fallback = usdFundingQuery.data;
+    const entityId = card.entity_id || fallback?.entityId;
+    const accountId = card.account_id || fallback?.accountId;
+    return entityId && accountId ? { entityId, accountId } : null;
+  };
+  const cardFundingById = (cardId: string) => {
     const card = (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === cardId);
+    return card ? cardFunding(card) : null;
+  };
+  const removeFailedCard = async (cardId: string) => {
+    const funding = cardFundingById(cardId);
+    if (!funding) return;
+    setState({ cardRemoveBusyId: cardId, cardRemoveError: "" });
+    try {
+      await cardsApi.remove(funding.entityId, funding.accountId, cardId);
+      queryClient.setQueryData<IssuedCardsList>(
+        [QK.issuedCards, funding.entityId, funding.accountId],
+        (prev) => (prev ? { ...prev, cards: prev.cards.filter((c) => c.id !== cardId) } : prev),
+      );
+      await queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+      setState({ cardRemoveBusyId: "", cardRemoveConfirmId: "", cardRemoveError: "" });
+    } catch (err) {
+      setState({
+        cardRemoveBusyId: "",
+        cardRemoveError: err instanceof Error ? err.message : "Couldn't remove this card.",
+      });
+    }
+  };
+  /** Delete the open card; throws so the confirm dialog stays up on failure. */
+  const deleteSelectedCard = async () => {
+    const cardId = state.selectedCardId;
+    const funding = cardFundingById(cardId);
+    if (!funding || !cardId) return;
+    setState({ cardDeleteBusy: true, cardDeleteError: "" });
+    try {
+      await cardsApi.remove(funding.entityId, funding.accountId, cardId);
+    } catch (err) {
+      setState({
+        cardDeleteBusy: false,
+        cardDeleteError: err instanceof Error ? err.message : "Couldn't delete this card. Try again.",
+      });
+      throw err;
+    }
+    queryClient.setQueryData<IssuedCardsList>(
+      [QK.issuedCards, funding.entityId, funding.accountId],
+      (prev) => (prev ? { ...prev, cards: prev.cards.filter((c) => c.id !== cardId) } : prev),
+    );
+    setState({ cardDeleteBusy: false, cardDeleteError: "", selectedCardId: "" });
+    closeModal();
+    void queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
+  };
+  const toggleFreezeCard = async (cardId: string = state.selectedCardId) => {
+    const card = (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === cardId);
+    const funding = card ? cardFunding(card) : null;
     if (!funding || !card) return;
     setState({ cardFreezeBusy: true, cardFreezeError: "", selectedCardId: cardId });
     try {
@@ -3736,19 +4084,17 @@ export default function DashboardApp(props: Props = {}) {
       const updated = frozen
         ? await cardsApi.unfreeze(funding.entityId, funding.accountId, card.id)
         : await cardsApi.freeze(funding.entityId, funding.accountId, card.id);
-      const patched = {
-        ...(issuedCardsQuery.data || {
-          entity_id: funding.entityId,
-          account_id: funding.accountId,
-          cards: [] as IssuedCard[],
-        }),
-        cards: (issuedCardsQuery.data?.cards ?? []).map((row) =>
-          row.id === updated.id ? { ...row, ...updated, number: null, cvv: null } : row,
-        ),
-      };
-      queryClient.setQueryData(
+      queryClient.setQueryData<IssuedCardsList>(
         [QK.issuedCards, funding.entityId, funding.accountId],
-        patched,
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                cards: prev.cards.map((row) =>
+                  row.id === updated.id ? { ...row, ...updated, number: null, cvv: null } : row,
+                ),
+              }
+            : prev,
       );
       await queryClient.invalidateQueries({ queryKey: [QK.issuedCards] });
       await queryClient.invalidateQueries({ queryKey: [QK.cardTransactions] });
@@ -3768,8 +4114,8 @@ export default function DashboardApp(props: Props = {}) {
     }
   };
   const revealCardSecrets = async () => {
-    const funding = usdFundingQuery.data;
     const cardId = state.selectedCardId;
+    const funding = cardFundingById(cardId);
     if (!funding || !cardId) return;
     const abandoned = revealGuard.begin(MODAL_REVEAL_KEY);
     setState({ cardSecretsBusy: true, cardSecretsError: "", copiedField: "" });
@@ -3824,7 +4170,7 @@ export default function DashboardApp(props: Props = {}) {
     void revealCardSecrets();
   };
   const revealCardTileSecrets = async (cardId: string) => {
-    const funding = usdFundingQuery.data;
+    const funding = cardFundingById(cardId);
     if (!funding) return;
     const abandoned = revealGuard.begin(cardId);
     setState((s: any) => ({
@@ -4102,18 +4448,26 @@ export default function DashboardApp(props: Props = {}) {
       setState({ apiKeyCreating: false, apiKeyError: err instanceof ApiRequestError ? err.message : "Couldn't create the key." });
     }
   };
-  const submitCreateAccount = async () => {
+  // A fee error code, and a fresh eligibility read when the server wants a
+  // consent we had no figure (or a stale one) for.
+  const onCreateAccountFeeError = (err: unknown) => {
+    const code = accountFeeErrorCode(err);
+    if (code === ACCOUNT_FEE_ACK_REQUIRED) void depositEligibilityQuery.refetch();
+    return code;
+  };
+  const submitCreateAccount = async (feeConsent: AccountFeeConsent | null = null) => {
     if (!depositEligible) {
       return setState({
+        createAccountErrorCode: null,
         createAccountError: "Complete business verification before issuing currency accounts.",
       });
     }
     if (!state.createAccountName.trim()) {
-      return setState({ createAccountError: "Give the account a name." });
+      return setState({ createAccountErrorCode: null, createAccountError: "Give the account a name." });
     }
     if (state.createAccountKind === "stablecoin") {
       if (!state.createAccountStablecoin || !state.createAccountNetwork) {
-        return setState({ createAccountError: "Choose a stablecoin and a network." });
+        return setState({ createAccountErrorCode: null, createAccountError: "Choose a stablecoin and a network." });
       }
       const currency = state.createAccountStablecoin.trim().toUpperCase();
       const occupied = occupiedStablecoinNetworkCodes(
@@ -4128,56 +4482,135 @@ export default function DashboardApp(props: Props = {}) {
             `You already have a ${currency} account on this network.`,
         });
       }
-      setState({ createAccountSaving: true, createAccountError: "" });
+      setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
       try {
         const payload = buildStablecoinOpenPayload({
           currency: state.createAccountStablecoin,
           network: state.createAccountNetwork,
           displayName: state.createAccountName.trim(),
         });
+        Object.assign(payload, feeConsentFields(feeConsent));
         const entityId = await resolvePrimaryEntityId();
         await entitiesApi.openAccount(entityId, payload);
         queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
         queryClient.invalidateQueries({ queryKey: [QK.stablecoinAccounts] });
         queryClient.invalidateQueries({ queryKey: [QK.sendableStablecoinAccounts] });
+        queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
         setState({ createAccountSaving: false, modal: null });
       } catch (err) {
         setState({
           createAccountSaving: false,
           createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
+          createAccountErrorCode: onCreateAccountFeeError(err),
         });
       }
       return;
     }
     if (!state.createAccountCurrency) {
-      return setState({ createAccountError: "Choose a currency." });
+      return setState({ createAccountErrorCode: null, createAccountError: "Choose a currency." });
     }
-    const occupiedFiat = occupiedFiatCurrencyCodes(
-      depositAccountsQuery.data?.accounts ?? [],
+    const createCurrency = state.createAccountCurrency.trim().toUpperCase();
+    const openFiat = listedDepositAccounts(
+      bootstrapReady
+        ? (bootstrapQuery.data?.fiatAccounts ?? [])
+        : (depositAccountsQuery.data?.accounts ?? []),
     );
-    if (occupiedFiat.has(state.createAccountCurrency.trim().toUpperCase())) {
+    const heldInCurrency = fiatAccountCounts(openFiat)[createCurrency] ?? 0;
+    if (heldInCurrency >= maxFiatAccountsPerCurrency) {
       return setState({
-        createAccountError: `You already have a ${state.createAccountCurrency.toUpperCase()} account.`,
+        createAccountErrorCode: null,
+        createAccountError:
+          maxFiatAccountsPerCurrency > 1
+            ? `You already have the maximum of ${maxFiatAccountsPerCurrency} ${createCurrency} accounts.`
+            : `You already have a ${createCurrency} account.`,
       });
     }
-    setState({ createAccountSaving: true, createAccountError: "" });
+    if (
+      isFiatAccountNameTaken(
+        fiatAccountNamesByCurrency(openFiat),
+        createCurrency,
+        state.createAccountName,
+      )
+    ) {
+      return setState({
+        createAccountErrorCode: null,
+        createAccountError: `You already have a ${createCurrency} account called "${state.createAccountName.trim()}". Choose a different name.`,
+      });
+    }
+    setState({ createAccountSaving: true, createAccountError: "", createAccountErrorCode: null });
     try {
-      await depositAccountsApi.create(
+      const created = await depositAccountsApi.create(
         {
           currency: state.createAccountCurrency,
           accountName: state.createAccountName.trim(),
+          // Already held: ask for another account rather than the existing one.
+          additional: heldInCurrency > 0,
+          feeConsent,
         },
         supportedFiatCurrencies,
       );
+      // Put the new account in the caches now. The refetch below takes a
+      // moment, and a create started before it lands must already count this
+      // account, or it would be sent as a first account and return this one.
+      const createdId = String(created.id ?? "").trim();
+      if (createdId) {
+        queryClient.setQueryData<DashboardBootstrap | undefined>(
+          [QK.dashboardBootstrap],
+          (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  fiatAccounts: applySyncedDepositAccount(prev.fiatAccounts, createdId, created),
+                }
+              : prev,
+        );
+        queryClient.setQueryData<DepositAccountListResult | undefined>(
+          [QK.depositAccounts],
+          (prev) =>
+            prev
+              ? { ...prev, accounts: applySyncedDepositAccount(prev.accounts, createdId, created) }
+              : prev,
+        );
+      }
       queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
       queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
-      setState({ createAccountSaving: false, modal: null });
+      queryClient.invalidateQueries({ queryKey: [QK.accountFees] });
+      setState({
+        createAccountSaving: false,
+        modal: null,
+        createAccountNotice: `${state.createAccountName.trim() || state.createAccountCurrency} account created. It stays pending until the bank details are issued.`,
+      });
     } catch (err) {
       setState({
         createAccountSaving: false,
         createAccountError: err instanceof Error ? err.message : "Couldn't create the account.",
+        createAccountErrorCode: onCreateAccountFeeError(err),
       });
     }
+  };
+  /** Explicit, charged request to the banking provider: never call this on load. */
+  const generateBankDetails = async (accountId: string): Promise<boolean> => {
+    const account = await depositAccountsApi.requestBankDetails(accountId);
+    queryClient.setQueryData<DashboardBootstrap | undefined>(
+      [QK.dashboardBootstrap],
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              fiatAccounts: applySyncedDepositAccount(prev.fiatAccounts, accountId, account),
+            }
+          : prev,
+    );
+    queryClient.setQueryData<DepositAccountListResult | undefined>(
+      [QK.depositAccounts],
+      (prev) =>
+        prev
+          ? { ...prev, accounts: applySyncedDepositAccount(prev.accounts, accountId, account) }
+          : prev,
+    );
+    queryClient.invalidateQueries({ queryKey: [QK.dashboardBootstrap] });
+    queryClient.invalidateQueries({ queryKey: [QK.depositAccounts] });
+    return account.status === "active";
   };
   const refreshDepositAccount = async (accountId: string) => {
     const synced = await depositAccountsApi.sync(accountId);
@@ -4200,21 +4633,21 @@ export default function DashboardApp(props: Props = {}) {
         accounts: applySyncedDepositAccount(prev?.accounts, accountId, synced),
       }),
     );
+    return synced.status === "active";
   };
   useEffect(() => {
     if (state.modal !== "acctDetail") return;
     if (state.selectedAcctKind !== "fiat") return;
     if (!state.selectedAcctKey.startsWith("fiat:")) return;
-    const currency = state.selectedAcctKey.slice("fiat:".length).trim();
-    if (!currency) return;
-    const stub =
-      (bootstrapQuery.data?.fiatAccounts ?? []).find(
-        (row) => (row.currency || "").trim().toUpperCase() === currency.toUpperCase(),
-      ) ?? null;
-    const overlay =
-      (depositAccountsQuery.data?.accounts ?? []).find(
-        (row) => (row.currency || "").trim().toUpperCase() === currency.toUpperCase(),
-      ) ?? null;
+    // Resolve both copies of the *same* account: a currency can hold several.
+    const stub = findFiatAccountByKey(
+      bootstrapQuery.data?.fiatAccounts ?? [],
+      state.selectedAcctKey,
+    );
+    const overlayRows = depositAccountsQuery.data?.accounts ?? [];
+    const overlay = stub?.id
+      ? overlayRows.find((row) => String(row.id ?? "") === String(stub.id)) ?? null
+      : findFiatAccountByKey(overlayRows, state.selectedAcctKey);
     const account = mergeDepositAccount(stub, overlay);
     if (!account || !needsDepositInstructionsSync(account)) return;
     const id = String(account.id ?? "").trim();
@@ -4294,6 +4727,7 @@ export default function DashboardApp(props: Props = {}) {
       openInternalTransfer();
       return;
     }
+    const origin = state.sendOrigin;
     const common = {
       sendMethod: m,
       sendStep: 1,
@@ -4309,16 +4743,23 @@ export default function DashboardApp(props: Props = {}) {
       sendAcceptError: "",
       sendPreview: null,
       sendConfirm: null,
-      sendAccountId: "",
+      sendAccountId: origin?.accountId || "",
       sendAsset: "usdc",
     };
     if (m === "crypto") {
-      setState({ ...common, sendGroup: "crypto" });
+      const fromWallet = origin?.kind === "stablecoin" ? origin : null;
+      setState({
+        ...common,
+        sendGroup: "crypto",
+        ...(fromWallet ? { sendAsset: fromWallet.currency, sendChain: fromWallet.chain } : {}),
+      });
       return;
     }
-    const prefer = m === "mobile" ? "mobile" : "bank";
-    const countryIdx = sendCountries.findIndex((c) => c.rails.some((r) => r.type === prefer));
-    const idx = countryIdx >= 0 ? countryIdx : 0;
+    const idx = countryIndexForMethod(
+      sendCountries,
+      m === "mobile" ? "mobile" : "bank",
+      origin?.kind === "fiat" ? origin.currency : null,
+    );
     setState({
       ...common,
       sendGroup: "country",
@@ -4338,10 +4779,14 @@ export default function DashboardApp(props: Props = {}) {
       cards: ["Cards", "Virtual USD cards for team spend"],
       transactions: ["Transactions", "Every payout, deposit, and swap across rails"],
       invoices: ["Invoices", "Create and manage payment requests across every payment method"],
-      reports: ["Statements", "Download period statements for reconcile and books"],
+      reports: ["Reports", "Download period statements for reconcile and books"],
       verification: ["Verification", "Submit once — then track compliance feedback"],
       team: ["Team", "Invite teammates and manage their access"],
-      developer: ["Developer", "API keys and webhooks"],
+      billing: ["Account fees", "Monthly fees for your currency accounts"],
+      developer: ["Developers", "API keys and webhooks"],
+      payouts: ["Payouts", "Pay many people at once, each in their own currency"],
+      paymentLinks: ["Payment links", "Share a link and get paid into your account"],
+      recipients: ["Recipients", "People and businesses you pay, and how to pay them"],
       send: ["Send money", "Pay a bank account, mobile money wallet or stablecoin wallet"],
       deposit: [
         s.fundAfricanTargetCurrency
@@ -4428,6 +4873,7 @@ export default function DashboardApp(props: Props = {}) {
     );
     const depositProviderIdx = indexOfProviderName(depositProviderOptions, s.depositProviderName);
     const depositCountryRows = depositCountries.map((c, i) => {
+      const providersByRail: Partial<Record<"mobile" | "bank", string[]>> = {};
       const extraNames = c.rails.flatMap((rail) => {
         const catalog = onRampProvidersForRail(
           sendCatalogQuery.data,
@@ -4435,6 +4881,9 @@ export default function DashboardApp(props: Props = {}) {
           rail.type,
           c.code,
         );
+        const names = catalog ? catalog.map((p) => p.name) : rail.options;
+        const key = isMobileMoneyRail(rail.type) ? "mobile" : "bank";
+        providersByRail[key] = Array.from(new Set([...(providersByRail[key] ?? []), ...names]));
         return catalog ? catalog.map((p) => p.name) : [];
       });
       return {
@@ -4450,6 +4899,7 @@ export default function DashboardApp(props: Props = {}) {
         providerNames: Array.from(
           new Set(extraNames.length ? extraNames : c.rails.flatMap((rail) => rail.options)),
         ),
+        providersByRail,
         select: selectDepositCountry(i),
       };
     });
@@ -4513,18 +4963,13 @@ export default function DashboardApp(props: Props = {}) {
       });
     })();
     const decoratedAll = feedTransactions.map(decorateTx);
-    const txUsesLatestFifty =
-      s.txFilter === "incoming" ||
-      s.txFilter === "outgoing" ||
-      Boolean(s.txSearch.trim()) ||
+    // Every filter and search now runs on the server over the full history
+    // (M-03). The unpaginated feed only backs the unfiltered first page.
+    const txHasFilters =
+      s.txFilter !== "all" ||
       s.txCurrency !== "all" ||
-      s.txDateRange !== "all";
-    const latestFiftyMatches = searchTransactions(feedTransactions, {
-      primary: s.txFilter,
-      query: s.txSearch,
-      currency: s.txCurrency,
-      dateRange: s.txDateRange,
-    }).map(decorateTx);
+      s.txDateRange !== "all" ||
+      s.txSearch.trim() !== "";
     const pageTransactions = applyCollectEventTimes(
       transactionsPageQuery.items,
       collectEventTimes,
@@ -4550,22 +4995,27 @@ export default function DashboardApp(props: Props = {}) {
         ? (bootstrapQuery.data?.stablecoinAccounts ?? [])
         : (stablecoinAccountsQuery.data ?? []),
     );
-    const occupiedFiatCodes = occupiedFiatCurrencyCodes(depositAccountsList);
+    const fullFiatCodes = fullFiatCurrencyCodes(depositAccountsList, maxFiatAccountsPerCurrency);
     const occupiedStablecoinSlotKeys = occupiedStablecoinSlots(stablecoinAccountsList);
-    const selectedFiatCurrency =
-      s.selectedAcctKind === "fiat" && s.selectedAcctKey.startsWith("fiat:")
-        ? s.selectedAcctKey.slice("fiat:".length)
+    // By account id (legacy `fiat:USD` keys resolve to the first USD account),
+    // and the overlay must be the same account, not just the same currency.
+    const selectedFiatStub =
+      s.selectedAcctKind === "fiat"
+        ? findFiatAccountByKey(depositAccountsList, s.selectedAcctKey)
         : null;
-    const selectedDepositAccount = selectedFiatCurrency
-      ? mergeDepositAccount(
-          depositAccountsList.find(
-            (a) => a.currency.toUpperCase() === selectedFiatCurrency,
-          ) ?? null,
-          (depositAccountsQuery.data?.accounts ?? []).find(
-            (a) => a.currency.toUpperCase() === selectedFiatCurrency,
-          ) ?? null,
-        )
-      : null;
+    const selectedFiatOverlayRows = depositAccountsQuery.data?.accounts ?? [];
+    const selectedFiatOverlay =
+      s.selectedAcctKind !== "fiat"
+        ? null
+        : selectedFiatStub?.id
+          ? selectedFiatOverlayRows.find(
+              (a) => String(a.id ?? "") === String(selectedFiatStub.id),
+            ) ?? null
+          : findFiatAccountByKey(selectedFiatOverlayRows, s.selectedAcctKey);
+    const selectedDepositAccount =
+      selectedFiatStub || selectedFiatOverlay
+        ? mergeDepositAccount(selectedFiatStub, selectedFiatOverlay)
+        : null;
     const selectedStablecoinAccount =
       s.selectedAcctKind === "stablecoin" && s.selectedAcctKey.startsWith("stablecoin:")
         ? stablecoinAccountsList.find(
@@ -4632,14 +5082,15 @@ export default function DashboardApp(props: Props = {}) {
     // Pending/Failed pages stay ElementPay-only. Local filters merge into latest-50 mode.
     // Prefer the /v1/transactions feed (includes payment backfill) over the
     // paginated /v1/orders page when both cover the same first-page rows.
-    const filteredTransactions = txUsesLatestFifty
-      ? mergePresentedActivityRows(latestFiftyMatches, filteredOnchainRows)
-      : s.txFilter === "all" && transactionsPageQuery.pageNumber === 1
-        ? mergePresentedActivityRows(
-            decoratedAll.length ? decoratedAll : pageTransactions,
-            unmatchedOnchainRows,
-          )
-        : pageTransactions;
+    const filteredTransactions =
+      transactionsPageQuery.pageNumber !== 1
+        ? pageTransactions
+        : txHasFilters
+          ? mergePresentedActivityRows(pageTransactions, filteredOnchainRows)
+          : mergePresentedActivityRows(
+              decoratedAll.length ? decoratedAll : pageTransactions,
+              unmatchedOnchainRows,
+            );
     // Fetched by id (txDetailQuery), independent of the list above — see
     // openTxDetail. Falls back to the list's cached copy while the detail
     // fetch is in flight so the modal isn't blank on first open.
@@ -4652,15 +5103,14 @@ export default function DashboardApp(props: Props = {}) {
       : null;
     const txDetailBase = apiTxDetail ?? listTxDetail;
     const txLiveStatus =
-      s.modal === "txDetail" &&
-      txDetailBase &&
-      selectedTxIsMerchantOrder &&
-      !txStatusQuery.isTerminal
-        ? {
-            label: txStatusQuery.isFrozen ? "Frozen — needs review" : "Tracking live — updates automatically",
+      s.modal === "txDetail" && txDetailBase && selectedTxIsMerchantOrder
+        ? txLiveStatusFor({
+            detailStatus: txDetailBase.status,
+            polledStatus: txStatusQuery.data?.status,
             isFetching: txStatusQuery.isFetching,
-          }
+          })
         : null;
+    const txFailure = selectedTxIsMerchantOrder ? (txStatusQuery.data?.failure ?? null) : null;
     const acctDetail = selectedDepositAccount
       ? (() => {
           const view = mapDepositAccountToCardView(selectedDepositAccount);
@@ -4684,10 +5134,12 @@ export default function DashboardApp(props: Props = {}) {
             deposit_reference_required:
               selectedDepositAccount.deposit_reference_required === true,
             deposit_disclaimer: resolveDepositDisclaimer(selectedDepositAccount),
-            railLabel: fiatRailForCurrency(view.currency),
+            railLabel: fiatRailLabel(view.currency),
             showConvert: true,
-            showDownloadLetter: rows.length > 0,
+            // A pending account has no bank details to put in a letter yet.
+            showDownloadLetter: rows.length > 0 && view.status !== "pending",
             accountId: selectedDepositAccount.id ? String(selectedDepositAccount.id) : null,
+            pendingUsable: isPendingButUsable(selectedDepositAccount),
           };
         })()
       : selectedStablecoinAccount
@@ -4721,6 +5173,19 @@ export default function DashboardApp(props: Props = {}) {
             };
           })()
       : null;
+    // Accounts still arriving: a deep-linked account isn't "not found" yet.
+    const acctListLoading =
+      bootstrapQuery.isLoading ||
+      (!bootstrapReady && (depositAccountsQuery.isLoading || stablecoinAccountsQuery.isLoading));
+    // A direct load of /dashboard/accounts/<id> whose account doesn't exist
+    // (closed, someone else's, mistyped) lands on the Accounts list instead.
+    useAccountDeepLinkFallback({
+      startedOnAccount: props.startScreen === "accountDetail",
+      onAccountScreen: s.screen === "accountDetail",
+      loading: acctListLoading,
+      found: Boolean(acctDetail),
+      onMissing: () => setState({ screen: "wallets", modal: null }),
+    });
     // The hero already shows the balance and the identity line the rail and
     // status, so the summary strip only carries rows that add something.
     const repeatsHero = (label: string) => /balance|^rail$|^status$/i.test(label.trim());
@@ -4731,12 +5196,23 @@ export default function DashboardApp(props: Props = {}) {
     const issuedCardsList = issuedCardsQuery.data?.cards ?? [];
     const cardColorKeys = resolveCardColors(issuedCardsList, cardColorsQuery.data ?? {});
     const cardSel =
-      issuedCardsList.find((c) => c.id === s.selectedCardId) || null;
+      issuedCardsList.find((c) => c.id === s.selectedCardId) ||
+      // Just created: show it even if the refetched list hasn't caught up yet.
+      ((s.newlyIssuedCard as IssuedCard | null)?.id === s.selectedCardId
+        ? (s.newlyIssuedCard as IssuedCard)
+        : null);
     const usdFunding: UsdFundingAccount | null = usdFundingQuery.data ?? null;
     const usdSpendLabel =
       usdFunding && usdFunding.balanceLabel !== "—"
         ? `$${usdFunding.balanceLabel}`
         : "—";
+    // A card spends from its own USD account, which is not always the first one.
+    const cardSpendLabel = (accountId: string | null | undefined): string => {
+      const own = accountId
+        ? usdFundingAccounts.find((a) => a.accountId === String(accountId))
+        : null;
+      return own && own.balanceLabel !== "—" ? `$${own.balanceLabel}` : usdSpendLabel;
+    };
   const rootStyle: React.CSSProperties = { minHeight: "100vh", position: "relative", background: "var(--bg)", color: "var(--ink)", fontFamily: "'DM Sans',sans-serif", ...vars };
   const themeIcon = s.theme === "dark" ? "☀" : "☾";
   const isHome = s.screen === "home";
@@ -4746,9 +5222,12 @@ export default function DashboardApp(props: Props = {}) {
   const isTransactions = s.screen === "transactions";
   const isInvoices = s.screen === "invoices";
   const isPayouts = s.screen === "payouts";
+  const isPaymentLinks = s.screen === "paymentLinks";
+  const isRecipients = s.screen === "recipients";
   const isReports = s.screen === "reports";
   const isVerification = s.screen === "verification";
   const isTeam = s.screen === "team";
+  const isBilling = s.screen === "billing";
   const isDeveloper = s.screen === "developer";
   const balanceViewTabs = ["all","fiat","stablecoin"].map(v => ({ key: v, label: v === "all" ? "All" : v === "fiat" ? "Fiat" : "Stablecoin", select: setBalanceView(v), bg: s.balanceView === v ? "#fff" : "transparent", color: s.balanceView === v ? "var(--indigo)" : "#fff" }));
   const fiatLedgerItems = depositAccountsList.map((a) => ({
@@ -4835,8 +5314,8 @@ export default function DashboardApp(props: Props = {}) {
   );
   const quickActionTiles = [
         { label: "Send money", icon: "↗", desc: "Pay anyone by bank, mobile money or stablecoin.", open: guardMoneyModal("send"), iconBg: "var(--indigo)", iconColor: "var(--indigo-on)" },
-        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV disbursements from your Stellar wallet.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
-        { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardScreenNav("wallets"), iconBg: "var(--amber)", iconColor: "#fff" },
+        { label: "Bulk payout", icon: "⇉", desc: SEND_TO_MANY_ENABLED ? "Pay many people at once, each in their own currency." : (MIXED_RAIL_BULK_PAYOUTS_ENABLED || STELLAR_BULK_PAYOUTS_ENABLED) ? (MIXED_RAIL_BULK_PAYOUTS_ENABLED ? "Pay many recipients at once from one file." : "CSV payouts from your USDC account.") : "Coming soon — join the waitlist.", open: openBulkPayouts, iconBg: "var(--ink-panel)", iconColor: "#fff" },
+        { label: "Get paid", icon: "↙", desc: "Share account details to receive local currency or USDC.", open: guardMoneyModal("getPaid"), iconBg: "var(--amber)", iconColor: "#fff" },
         { label: "Add money", icon: "＋", desc: "Top up by bank, mobile money or stablecoin.", open: guardMoneyModal("deposit"), iconBg: "var(--indigo-tint)", iconColor: "var(--indigo-text)" },
       ];
   const liveRates = liveRateRowsFromSummary(homeFxRates);
@@ -4891,20 +5370,20 @@ export default function DashboardApp(props: Props = {}) {
   const homeBalanceSub = !homeCurrencyChips.length
     ? "Balance not yet available"
     : homeDisplayTotal.excluded.length
-      ? `Across all wallets and accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
-      : "Across all wallets and accounts";
+      ? `Across all accounts · excludes ${homeDisplayTotal.excluded.join(", ")}`
+      : "Across all accounts";
   const homeRecent = mergePresentedActivityRows(decoratedAll, unmatchedOnchainRows, 4);
   const fiatAccountCards = depositAccountsList.map((a) => {
     const view = mapDepositAccountToCardView(a);
     const [statusColor, statusSoft] = depositStatusColors(view.status);
-    const key = `fiat:${view.currency.toUpperCase()}`;
+    const key = fiatAccountKey(a);
     return {
       key,
       currency: view.currency,
       name: view.name,
       label: view.name,
       flagUrl: view.iso ? flagUrl(view.iso) : null,
-      rail: fiatRailForCurrency(view.currency),
+      rail: fiatRailLabel(view.currency),
       balance: view.balance,
       detail: view.primaryDetail,
       statusLabel: view.statusLabel,
@@ -5070,17 +5549,32 @@ export default function DashboardApp(props: Props = {}) {
     return formatted;
   };
   const cardsSpendItems: CardSpendItem[] = cardsSpendAll.slice(0, 20).map((row) => {
+    const issuedCard = row.cardId
+      ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === row.cardId)
+      : undefined;
     const last4 =
       String(row.accountNumber || "")
         .replace(/[^\d]/g, "")
-        .slice(-4) || "";
+        .slice(-4) ||
+      issuedCard?.last_four ||
+      "";
     const settled = row.statusLabel === "Settled";
+    const spendCard =
+      issuedCard ??
+      (last4 ? (issuedCardsQuery.data?.cards ?? []).find((c) => c.last_four === last4) : undefined);
     return {
       id: String(row.id),
       merchant: row.client || "Card spend",
       merchantLogoUrl: row.merchantLogoUrl,
-      meta: `${row.type} · ${formatCardSpendWhen(String(row.created_at || ""))}`,
+      // Time alone, like a statement; refunds say so.
+      meta:
+        row.direction === "in"
+          ? `Refund · ${formatCardSpendWhen(String(row.created_at || ""))}`
+          : formatCardSpendWhen(String(row.created_at || "")),
       cardLast4: last4 ? `···· ${last4}` : "",
+      cardName: spendCard?.card_name?.trim() || null,
+      cardBrand: spendCard ? resolveCardBrand(spendCard) : undefined,
+      category: row.merchantCategory,
       statusLabel: row.statusLabel,
       statusColor: settled ? "var(--indigo-text)" : row.statusColor,
       statusSoft: settled ? "var(--indigo-tint)" : row.statusSoft,
@@ -5110,12 +5604,15 @@ export default function DashboardApp(props: Props = {}) {
       last4Short: c.last_four ? `···· ${c.last_four}` : "···· ····",
       exp: formatCardExpiry(c.expiration_month, c.expiration_year),
       brand,
-      balance: usdSpendLabel,
+      balance: cardSpendLabel(c.account_id),
       color: cardColor(cardColorKeys[c.id]),
       status: (failed ? "failed" : frozen ? "frozen" : "active") as "failed" | "frozen" | "active",
       statusLabel: closed ? "Closed" : failed ? "Failed" : describeCardStatus(c.status),
       actionDisabled: failed,
-      actionDisabledReason: closed ? "This card is closed." : "This card is unavailable.",
+      actionDisabledReason: closed
+        ? "This card is closed."
+        : "This card couldn't be issued. Remove it and create a new one.",
+      removable: isCardRemovable(c),
       manage: openCardDetail(c.id),
     };
   });
@@ -5128,7 +5625,7 @@ export default function DashboardApp(props: Props = {}) {
         cards.length
           ? `${activeCardCount} active card${activeCardCount === 1 ? "" : "s"}`
           : "No cards yet",
-        `USD${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
+        `USD account${usdFunding.accountMask ? ` ${usdFunding.accountMask}` : ""}`,
       ].join(" · ")
     : "Cards spend from your active USD deposit account balance.";
   const cardsLoading = usdFundingQuery.isLoading || issuedCardsQuery.isLoading;
@@ -5309,7 +5806,7 @@ export default function DashboardApp(props: Props = {}) {
   const teamConfirm = s.teamConfirm as null | { kind: "revoke" | "remove"; id: number; label: string };
   const teamConfirmBusy = !!s.teamConfirmBusy;
   const modalOpen = !!s.modal;
-  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move between accounts", payout: "Bank payout", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create virtual card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
+  const modalTitle = { send: "Send money", deposit: s.fundAfricanTargetCurrency ? `Fund ${s.fundAfricanTargetCurrency}` : "Top up balance", receive: "Receive globally", getPaid: "Get paid", convert: "Convert", bulk: "Bulk payout", swap: "Convert", txDetail: "Transaction", acctDetail: s.acctDetailIntent === "fund" ? "Fund via bank transfer" : "Account details", fundChooser: "Fund account", fundStablecoin: "Fund account", fundPaymentRequest: "Fund via remittance", bookTransfer: "Move or send to Mboka", closeAccount: "Close account", cardDetail: (issuedCardsQuery.data?.cards ?? []).find((c) => c.id === s.selectedCardId)?.card_name || "Card", newCard: "Create card", kyb: "Business verification", fundCard: "Fund card", apiKey: "Create API key",
     support: "Help",
     mfaSetup: "Set up 2FA",
     invoiceDetail: "Invoice",
@@ -5404,7 +5901,6 @@ export default function DashboardApp(props: Props = {}) {
   const isModalFundStablecoin = s.modal === "fundStablecoin";
   const isModalFundPaymentRequest = s.modal === "fundPaymentRequest";
   const isModalBookTransfer = s.modal === "bookTransfer";
-  const isModalPayout = s.modal === "payout";
   const isModalCloseAccount = s.modal === "closeAccount";
   const isModalCardDetail = s.modal === "cardDetail";
   const isModalNewCard = s.modal === "newCard";
@@ -5516,13 +6012,21 @@ export default function DashboardApp(props: Props = {}) {
     : s.sendAccept?.merchant_order_id != null
       ? String(s.sendAccept.merchant_order_id)
       : null;
-  const sendRecipientLabel = s.sendGroup === "crypto" ? "Recipient wallet address" : sendRail.field;
+  const sendPayoutCtx = sendIsCountry
+    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+    : null;
+  // Wallet rails (Alipay, Zelle …) take an email or phone in the account box.
+  const sendWalletCopy = payoutAccountCopy(sendPayoutCtx?.destination);
+  const sendRecipientLabel =
+    s.sendGroup === "crypto" ? "Recipient wallet address" : sendWalletCopy?.label ?? sendRail.field;
   const sendRecipientPlaceholder =
     s.sendGroup === "crypto"
       ? sendCryptoRecipientPlaceholder(s.sendChain)
-      : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
-        ? exampleMobileNumber(sendCountry.dialCode).slice(sendCountry.dialCode.length + 1)
-        : sendRail.placeholder;
+      : sendWalletCopy
+        ? sendWalletCopy.placeholder
+        : isMobileMoneyRail(sendRail.type) && sendCountry.dialCode
+          ? exampleMobileNumber(sendCountry.dialCode).slice(sendCountry.dialCode.length + 1)
+          : sendRail.placeholder;
   // USDC + USDT chips and Base/Polygon/Stellar chains come from live sendable
   // wallets (bootstrap + /entities accounts) — never mock Ethereum/Solana.
   const sendableAccountsForPicker = mergeSendableAccounts(
@@ -5794,19 +6298,22 @@ export default function DashboardApp(props: Props = {}) {
     String(sendPreview.total_debit).trim()
       ? `${String(sendPreview.total_debit).trim()} ${sendFeeCurrency}`
       : null;
-  const sendLimits = sendIsCountry ? providerLimits(sendCatalogProviders, sendProvider, sendCountry.code) : null;
   // Same wallet the submit handler settles from — resolved here too so the
   // balance check below reflects what Next would actually reject.
-  // Unified payout rails are paid from the held balance, so that balance is
+  // Unified payout rails are paid from a fiat balance, so that balance is
   // the source for the checks below; otherwise it is the stablecoin wallet.
-  const sendPayoutCtx = sendIsCountry
-    ? sendPayoutContext(s.sendCountryIdx, s.sendRailIdx, s.sendProviderIdx)
+  // A payout rail's own limits (CNY wire …) win over the corridor catalog's.
+  const sendLimits = sendIsCountry
+    ? destinationLimits(sendPayoutCtx?.destination) ??
+      providerLimits(sendCatalogProviders, sendProvider, sendCountry.code)
     : null;
   // Unified sends: the user chooses which account pays, from every account
-  // the business holds (a rail paid from a balance narrows it to that one).
+  // the business holds (a rail lists its own balance, then fiat to convert).
   const sendUnifiedCountry = unifiedSendsLive() && sendIsCountry;
   const sendEligibleSources = sendUnifiedCountry
-    ? eligibleSendSources(sendOptionsQuery.data, sendPayoutCtx?.destination ?? null)
+    ? sendPayoutCtx
+      ? sendPayoutCtx.sources
+      : eligibleSendSources(sendOptionsQuery.data, null)
     : [];
   const sendUnifiedSource = sendUnifiedCountry
     ? defaultSendSource(sendEligibleSources, s.sendAccountId)
@@ -5958,6 +6465,42 @@ export default function DashboardApp(props: Props = {}) {
         sendIndicativeRate,
       )
     : sendCryptoMaxAmount;
+  // The currency the Max figure is really in. The source wallet's balance is
+  // stablecoin (USDT/USDC), counted 1:1 as dollars — so when that balance is
+  // what limits the send, say USDT rather than relabel it USD (M-17). A max
+  // converted into the local currency, or set by the corridor limit, keeps
+  // the box's currency.
+  const sendMaxCurrency = (() => {
+    if (!sendMaxAmount) return null;
+    if (!sendIsCountry) {
+      return (
+        sendBalanceAccount?.balance?.currency ||
+        sendBalanceAccount?.currency ||
+        sendAssetCode
+      ).toUpperCase();
+    }
+    const balanceBinds =
+      sendBalanceUsd != null && (sendLimitMaxUsd == null || sendBalanceUsd <= sendLimitMaxUsd);
+    if (sendAmountCurrency.toUpperCase() === "USD" && balanceBinds && sendRefundWallet?.currency) {
+      return sendRefundWallet.currency.toUpperCase();
+    }
+    return sendAmountCurrency.toUpperCase();
+  })();
+  // Mboka to Mboka (M-15) is the account page's "Move or send to Mboka" book
+  // transfer. It pays out of a fiat account, so it needs one: the account
+  // Send was opened from, else the first active one. Gated like the account
+  // page — KYB via guardMoneyModal, and only with a fiat account to send from.
+  const mbokaTransferSource =
+    (s.sendOrigin?.kind === "fiat"
+      ? depositAccountsList.find((a) => String(a.id ?? "") === s.sendOrigin?.accountId)
+      : undefined) ??
+    depositAccountsList.find((a) => a.id && a.status === "active") ??
+    depositAccountsList.find((a) => a.id) ??
+    null;
+  const openMbokaTransfer = () => {
+    if (!mbokaTransferSource || !guardMoneyModal("bookTransfer")()) return;
+    setState({ selectedAcctKind: "fiat", selectedAcctKey: fiatAccountKey(mbokaTransferSource) });
+  };
   // Binding rate from the quote — exact, no "≈". Falls back to the indicative
   // line only before a quote exists, where the UI labels it as an estimate.
   // What actually leaves the account. Once quoted this is the aggregator's
@@ -5980,7 +6523,7 @@ export default function DashboardApp(props: Props = {}) {
       : "On-chain settlement · status via account.send.* webhooks")
     : sendQuote?.expires_at
       ? `Quote valid until ${new Date(sendQuote.expires_at).toLocaleTimeString()}`
-      : sendRail.arrival;
+      : payoutRailArrival(sendPayoutCtx?.destination) ?? sendRail.arrival;
   const sendQuoteRateText = s.sendGroup === "crypto"
     ? (sendPreview?.receive_amount != null ? `${sendPreview.receive_amount} ${sendPreview.currency || sendAssetCode}` : null)
     : sendQuote?.amounts.rate
@@ -6076,21 +6619,28 @@ export default function DashboardApp(props: Props = {}) {
   // Never estimate: before a quote exists the fee is "shown on review".
   const depositFeeText = depositQuote ? formatQuoteFees(depositQuote.amounts.fees) : "Shown on review";
   const depositLimits = depositIsCountry
-    ? providerLimits(depositCatalogProviders, depositProvider, depositCountry.code)
+    ? withMinDeposit(
+        providerLimits(depositCatalogProviders, depositProvider, depositCountry.code),
+        onRampMinDeposit(sendCatalogQuery.data, depositCountry.iso, depositCountry.code),
+        depositCountry.code,
+      )
     : null;
   const depositLimitsText = formatLimitsLine(depositLimits);
-  // Catalog limits are fiat — only gate when locking the local (you-pay) side.
+  const depositReceiveAssetCode = depositReceiveCode({
+    fiatTargetCurrency: s.fundFiatAccountId ? s.fundAfricanTargetCurrency : null,
+    stablecoinCurrency: resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency,
+    depositAsset: s.depositAsset,
+  });
+  const depositReceiveLimits = depositIsCountry
+    ? receiveMinDeposit(sendCatalogQuery.data?.min_deposit_usd, depositReceiveAssetCode)
+    : null;
+  // Provider limits are fiat, so the receive side only checks the minimum deposit.
   const depositLimitError =
-    s.depositAmountLock !== "crypto" &&
-    depositLimits &&
-    depositLimits.currency === depositCountry.code.toUpperCase()
-      ? limitViolation(s.depositAmount, depositLimits)
-      : null;
-  const depositReceiveAssetCode = (
-    resolvedStablecoinAccounts.find((a) => a.id === s.fundTargetAccountId)?.currency ||
-    s.depositAsset ||
-    "USDC"
-  ).toUpperCase();
+    s.depositAmountLock === "crypto"
+      ? limitViolation(s.depositAmount, depositReceiveLimits)
+      : depositLimits && depositLimits.currency === depositCountry.code.toUpperCase()
+        ? limitViolation(s.depositAmount, depositLimits)
+        : null;
   const depositRateLine = depositQuote
     ? formatRateLine(
         depositQuote.amounts.rate,
@@ -6100,7 +6650,74 @@ export default function DashboardApp(props: Props = {}) {
   const depositQuoteRateText = depositQuote?.amounts.rate
     ? `${depositQuote.amounts.user_receives.amount} ${depositQuote.amounts.user_receives.currency}`
     : null;
+  const depositFiatCurrency =
+    depositQuote?.fiat_destination?.destination_currency ||
+    (s.fundFiatAccountId &&
+    (AFRICAN_FUND_FIAT_CURRENCIES as readonly string[]).includes(
+      String(s.fundAfricanTargetCurrency || "").trim().toUpperCase(),
+    )
+      ? String(s.fundAfricanTargetCurrency).trim().toUpperCase()
+      : null);
+  const depositFiatReceive = depositFiatCurrency
+    ? {
+        currency: depositFiatCurrency,
+        estimate: depositQuote
+          ? estimateFiatFromStable(
+              depositQuote.amounts.user_receives.amount,
+              depositFiatCurrency,
+              homeFxRates,
+            )
+          : null,
+      }
+    : null;
   const depositLiveOrderStatus = s.depositAccept ? depositStatusQuery.data?.status ?? "processing" : null;
+  // Home → Get paid: every account, with the details a payer needs. Bank
+  // coordinates come from the full deposit-accounts list (bootstrap rows
+  // can be stubs), merged onto the listed account like the detail screen.
+  const getPaidAccounts: GetPaidAccount[] = s.modal !== "getPaid" ? [] : [
+    ...depositAccountsList.map((stub) => {
+      const overlay = stub.id
+        ? (depositAccountsQuery.data?.accounts ?? []).find((a) => String(a.id ?? "") === String(stub.id)) ?? null
+        : null;
+      const account = mergeDepositAccount(stub, overlay);
+      const view = mapDepositAccountToCardView(account);
+      const sections = buildDepositAccountDetailSections(account).map((section) => ({
+        title: section.title,
+        rows: section.rows.filter((r) => r.label !== "Settles to wallet"),
+      }));
+      return {
+        key: fiatAccountKey(stub),
+        label: view.name,
+        rail: fiatRailLabel(view.currency),
+        flagUrl: view.iso ? flagUrl(view.iso) : null,
+        sections,
+        ready: sections.some((section) => section.rows.some((r) => GET_PAID_BANK_ID_RE.test(r.label))),
+        note: resolveDepositDisclaimer(account),
+      };
+    }),
+    ...stablecoinAccountsList.map((a) => {
+      const networkLabel = formatNetworkLabel(a.network);
+      const address = a.walletAddress?.trim() ?? "";
+      return {
+        key: `stablecoin:${a.id}`,
+        label: `${a.currency} · ${networkLabel}`,
+        rail: `Stablecoin · ${networkLabel}`,
+        flagUrl: null,
+        sections: [{
+          title: "Stablecoin deposit",
+          rows: [
+            { label: "Asset", value: a.currency, copyValue: a.currency },
+            { label: "Network", value: networkLabel, copyValue: networkLabel },
+            ...(address ? [{ label: "Deposit address", value: address, copyValue: address }] : []),
+          ],
+        }],
+        ready: isFundableStablecoinAccount(a),
+        note:
+          a.chainDisclaimer ||
+          `Send only ${a.currency} on ${networkLabel}. Funds sent on the wrong network may be lost.`,
+      };
+    }),
+  ];
   const receiveGroups = ["fiat","crypto"].map(g => ({ key: g, label: g === "fiat" ? "Fiat account" : "Stablecoin", select: setReceiveGroup(g), bg: s.receiveGroup === g ? "var(--ink)" : "var(--surface2)", color: s.receiveGroup === g ? "var(--bg)" : "var(--muted)" }));
   const receiveIsFiat = s.receiveGroup === "fiat";
   const receiveIsCrypto = s.receiveGroup === "crypto";
@@ -6219,6 +6836,30 @@ export default function DashboardApp(props: Props = {}) {
       flagUrl: null as string | null,
     }));
   const convertSourceAccounts = [...fiatConvertAccounts, ...stableConvertAccounts];
+  // Cards "Funded from": every account, same names/flags/balances as Convert;
+  // only active fiat USD accounts are pickable (the rest say what to convert).
+  const cardFundingEligibleIds = new Set(usdFundingAccounts.map((a) => a.accountId));
+  const cardFundingAccounts: CardFundingAccount[] = [
+    ...convertSourceAccounts.map((a) => ({
+      id: a.id,
+      label: a.label,
+      currency: a.currency,
+      balanceAmount: a.balanceAmount,
+      flagUrl: a.flagUrl ?? null,
+      network: a.network ?? null,
+    })),
+    // A USD account the card API accepts but the deposit list didn't return.
+    ...usdFundingAccounts
+      .filter((a) => !convertSourceAccounts.some((c) => c.id === a.accountId))
+      .map((a) => ({
+        id: a.accountId,
+        label: describeUsdFundingOption(a).split(" · ")[0],
+        currency: "USD",
+        balanceAmount: a.balanceLabel === "—" ? null : Number(a.balanceLabel.replace(/,/g, "")),
+        flagUrl: flagUrl("us"),
+        network: null,
+      })),
+  ];
   // The destination list is the same set minus the chosen source — picking
   // the same account twice is the one pair that needs no explanation.
   const convertDestAccounts = convertSourceAccounts.filter(
@@ -6245,7 +6886,7 @@ export default function DashboardApp(props: Props = {}) {
         id: cardSel.id,
         label: cardSel.card_name || `Card ···· ${cardSel.last_four || ""}`,
         last4: cardSel.last_four || "",
-        balance: usdSpendLabel,
+        balance: cardSpendLabel(cardSel.account_id),
         color: cardColor(cardColorKeys[cardSel.id]),
         status: cardSel.status,
         freezeTrack: cardIsFrozen ? "var(--indigo)" : "var(--surface3)",
@@ -6263,6 +6904,10 @@ export default function DashboardApp(props: Props = {}) {
   const newCardNotDone = !s.newCardDone;
   const newCardDone = s.newCardDone;
   const newCardIssuing = s.newCardIssuing;
+  const newCardFunding: UsdFundingAccount | null =
+    usdFundingAccounts.find((a) => a.accountId === s.newCardAccountId) ??
+    usdFundingAccounts[0] ??
+    null;
   const newCardError = s.newCardError;
   const newlyIssuedCard = s.newlyIssuedCard as IssuedCard | null;
   const cardFreezeBusy = s.cardFreezeBusy;
@@ -6284,7 +6929,7 @@ export default function DashboardApp(props: Props = {}) {
   );
   const cardholderDisplay =
     meQuery.data?.business?.legal_name ||
-    meQuery.data?.business?.name ||
+    meQuery.data?.business?.legal_name || meQuery.data?.business?.name ||
     "—";
   // Fail closed: handle /me errors before cached data, and require success
   // so a non-session failure cannot keep painting a stale shell.
@@ -6326,7 +6971,7 @@ export default function DashboardApp(props: Props = {}) {
 {!isCompact ? (
 <DesktopSidebar
   screen={s.screen}
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   themeIcon={themeIcon}
   onHome={() => navigateToScreen("home")}
@@ -6361,7 +7006,7 @@ export default function DashboardApp(props: Props = {}) {
 <div data-screen-label="Home" className="ep-home">
 
 <HomeIdentity
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   kybApproved={kybApproved}
   kybLabel={describeKybStatus(kybStatus)}
@@ -6426,7 +7071,7 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 
 {!kybStatusLoading && !kybApproved ? (
-<KybGateBanner verificationStatus={kybStatus} reviewerNotes={kybReviewerNotes} showAction={canOpenKybWizard(kybStatus)} actionLabel={kybActionLabel} onStartVerification={() => { goVerification(); openModalKyb(); }} />
+<KybHomeBanner status={kybStatus} reviewFindings={kybReviewFindings} actionLabel={kybActionLabel} onStart={() => { goVerification(); openModalKyb(); }} onSeeChanges={goVerification} />
 ) : null}
 
 {mfaShouldRemind ? (
@@ -6484,9 +7129,10 @@ export default function DashboardApp(props: Props = {}) {
     (slot) => !occupiedStablecoinSlotKeys.has(`${slot.currency}:${slot.network}`),
   )}
   canCreateBank={supportedFiatCurrencies.some(
-    (code) => !occupiedFiatCodes.has(code),
+    (code) => !fullFiatCodes.has(code),
   )}
   accounts={accounts}
+  createAccountNotice={s.createAccountNotice}
   eligible={depositEligible}
   eligibilityLoading={
     bootstrapQuery.isLoading ||
@@ -6540,18 +7186,49 @@ export default function DashboardApp(props: Props = {}) {
   balanceSub={acctDetail.balanceSub ?? "Balance not yet available"}
   summaryLines={acctDetailLines}
   recent={accountDetailRecent}
-  canConvert={Boolean(acctDetail.showConvert)}
+  canConvert={
+    Boolean(acctDetail.showConvert) &&
+    (!selectedDepositAccount ||
+      selectedDepositAccount.status === "active" ||
+      isPendingButUsable(selectedDepositAccount))
+  }
   canFund={
     selectedDepositAccount
-      ? !selectedFiatUnavailable
+      ? (selectedDepositAccount.status === "active" ||
+          isPendingButUsable(selectedDepositAccount)) &&
+        !selectedFiatUnavailable
       : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
   }
   fundDisabledReason={
-    selectedDepositAccount && selectedFiatUnavailable
-      ? "Deposit rail unavailable for this account."
+    selectedDepositAccount &&
+    selectedDepositAccount.status === "pending" &&
+    !isPendingButUsable(selectedDepositAccount)
+      ? "This account is still being opened."
+      : selectedDepositAccount && selectedFiatUnavailable
+        ? "Deposit rail unavailable for this account."
+        : undefined
+  }
+  canSend={
+    selectedDepositAccount
+      ? selectedDepositAccount.status === "active" || isPendingButUsable(selectedDepositAccount)
+      : !selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)
+  }
+  heroExtra={
+    selectedDepositAccount && selectedDepositAccount.status === "pending" && selectedDepositAccount.id ? (
+      <BankDetailsOffer
+        key={String(selectedDepositAccount.id)}
+        currency={selectedDepositAccount.currency}
+        mbokaNumber={selectedDepositAccount.internal_account_number}
+        onGenerate={() => generateBankDetails(String(selectedDepositAccount.id))}
+        onCheck={() => refreshDepositAccount(String(selectedDepositAccount.id))}
+      />
+    ) : undefined
+  }
+  sendDisabledReason={
+    selectedDepositAccount && selectedDepositAccount.status === "pending"
+      ? "This account is still being opened."
       : undefined
   }
-  canSend={!selectedStablecoinAccount || !isClosedStatus(selectedStablecoinAccount.status)}
   canClose={
     selectedStablecoinAccount
       ? isCloseableStablecoinAccount(selectedStablecoinAccount)
@@ -6611,9 +7288,8 @@ export default function DashboardApp(props: Props = {}) {
     }
   }}
   onSend={
-    selectedDepositAccount &&
-    fiatSendOpensBankPayout(String(selectedDepositAccount.currency || ""))
-      ? guardMoneyModal("payout")
+    selectedDepositAccount
+      ? openFiatAccountSend(selectedDepositAccount)
       : openSelectedAccountSend
   }
   onConvert={openConvert}
@@ -6622,18 +7298,21 @@ export default function DashboardApp(props: Props = {}) {
       ? guardMoneyModal("bookTransfer")
       : undefined
   }
-  onPayout={
-    selectedDepositAccount
-      ? guardMoneyModal("payout")
-      : undefined
-  }
   onCloseAccount={
     selectedStablecoinAccount || selectedDepositAccount ? openCloseAccountChooser : undefined
   }
   onViewAllTx={goTransactions}
 />
 </>) : null}
-{(isAccountDetail && !acctDetail) ? (<>
+{(isAccountDetail && !acctDetail && acctListLoading) ? (<>
+<div className="ep-acct-detail" data-screen-label="Account detail">
+<button type="button" onClick={backToWallets} className="ep-acct-detail__back">← Accounts</button>
+<div className="ep-wallets__empty" role="status">
+<div className="ep-wallets__empty-body">Loading account…</div>
+</div>
+</div>
+</>) : null}
+{(isAccountDetail && !acctDetail && !acctListLoading) ? (<>
 <div className="ep-acct-detail" data-screen-label="Account detail">
 <button type="button" onClick={backToWallets} className="ep-acct-detail__back">← Accounts</button>
 <div className="ep-wallets__empty">
@@ -6649,7 +7328,7 @@ export default function DashboardApp(props: Props = {}) {
 {/* Every card spends one shared USD balance, so it — and topping it up —
     lives here once rather than repeated under each card. */}
 <div className="ep-cards__summary">
-<span className="ep-cards__summary-label">Card balance</span>
+<span className="ep-cards__summary-label">Funded from your USD account</span>
 <span className="ep-cards__summary-amount">{usdFunding ? usdSpendLabel : "—"}</span>
 <span className="ep-cards__summary-sub">{cardsSummarySub}</span>
 </div>
@@ -6667,7 +7346,7 @@ export default function DashboardApp(props: Props = {}) {
 {cardsLoading ? (
   <div className="ep-cards__empty">Loading cards…</div>
 ) : cards.length === 0 && !cardsError ? (
-  <div className="ep-cards__empty">No cards yet. Issue a virtual card linked to your USD account.</div>
+  <div className="ep-cards__empty">No cards yet. Issue a virtual or disposable card linked to your USD account.</div>
 ) : (
 <div className="ep-cards__grid">
 {(cards || []).map((c: any) => (
@@ -6692,7 +7371,16 @@ export default function DashboardApp(props: Props = {}) {
 />
 <div className="ep-cards__below">
 <span className="ep-cards__state" data-state={c.status}>{c.statusLabel}</span>
-{c.actionDisabled ? null : (
+{c.actionDisabled ? (c.removable ? (
+<div className="ep-cards__pills">
+{s.cardRemoveConfirmId === c.id ? (<>
+<button type="button" onClick={() => setState({ cardRemoveConfirmId: "", cardRemoveError: "" })} className="ep-cards__pill" disabled={s.cardRemoveBusyId === c.id}>Keep</button>
+<button type="button" onClick={() => void removeFailedCard(c.id)} className="ep-cards__pill ep-cards__pill--danger" disabled={s.cardRemoveBusyId === c.id} aria-describedby={s.cardRemoveError && s.cardRemoveConfirmId === c.id ? `card-remove-error-${c.id}` : undefined}>{s.cardRemoveBusyId === c.id ? "Removing…" : "Remove card"}</button>
+</>) : (
+<button type="button" onClick={() => setState({ cardRemoveConfirmId: c.id, cardRemoveError: "" })} className="ep-cards__pill">Remove</button>
+)}
+</div>
+) : null) : (
 <div className="ep-cards__pills">
 {c.status === "frozen" ? (
 <button type="button" onClick={() => void toggleFreezeCard(c.id)} className="ep-cards__pill" disabled={s.cardFreezeBusy && s.selectedCardId === c.id} title={s.cardFreezeError && s.selectedCardId === c.id ? s.cardFreezeError : undefined}>{s.cardFreezeBusy && s.selectedCardId === c.id ? "Unfreezing…" : "Unfreeze"}</button>
@@ -6703,6 +7391,11 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 )}
 </div>
+{c.removable && s.cardRemoveConfirmId === c.id ? (
+<p className="ep-cards__remove-note" id={`card-remove-error-${c.id}`} role={s.cardRemoveError ? "alert" : undefined}>
+{s.cardRemoveError || "This card was never issued, so no money is linked to it. Removing it only hides it from this page."}
+</p>
+) : null}
 </div>
 ))}
 </div>
@@ -6755,20 +7448,20 @@ export default function DashboardApp(props: Props = {}) {
   txFilters={txFilters}
   filteredTransactions={filteredTransactions}
   emptyLabel={
-    (txUsesLatestFifty ? transactionsQuery.isLoading : transactionsPageQuery.isLoading)
+    transactionsPageQuery.isLoading
       ? "Loading…"
-      : (txUsesLatestFifty ? transactionsQuery.isError : transactionsPageQuery.isError)
+      : transactionsPageQuery.isError
         ? "Couldn't load transactions"
         : "No transactions match this filter"
   }
-  pageNumber={txUsesLatestFifty ? 1 : transactionsPageQuery.pageNumber}
-  pageCount={txUsesLatestFifty ? 1 : transactionsPageQuery.pageCount}
-  total={txUsesLatestFifty ? filteredTransactions.length : transactionsPageQuery.total}
-  hasNext={!txUsesLatestFifty && transactionsPageQuery.hasNext}
-  hasPrev={!txUsesLatestFifty && transactionsPageQuery.hasPrev}
+  pageNumber={transactionsPageQuery.pageNumber}
+  pageCount={transactionsPageQuery.pageCount}
+  total={transactionsPageQuery.total}
+  hasNext={transactionsPageQuery.hasNext}
+  hasPrev={transactionsPageQuery.hasPrev}
   onNextPage={transactionsPageQuery.nextPage}
   onPrevPage={transactionsPageQuery.prevPage}
-  isFetching={txUsesLatestFifty ? transactionsQuery.isFetching : transactionsPageQuery.isFetching}
+  isFetching={transactionsPageQuery.isFetching}
   search={s.txSearch}
   onSearchChange={(value) => setState({ txSearch: value })}
   currency={s.txCurrency}
@@ -6776,7 +7469,6 @@ export default function DashboardApp(props: Props = {}) {
   onCurrencyChange={(value) => setState({ txCurrency: value })}
   dateRange={s.txDateRange}
   onDateRangeChange={(value) => setState({ txDateRange: value })}
-  usesLatestFifty={txUsesLatestFifty}
 />
 ) }
 </>) : null}
@@ -6799,6 +7491,50 @@ export default function DashboardApp(props: Props = {}) {
 </div>
 ) : null}
 
+{(isBilling) ? (
+<div data-screen-label="Account fees">
+<AccountFeesScreen />
+</div>
+) : null}
+
+{(isRecipients) ? (
+<div data-screen-label="Recipients">
+<RecipientsScreen
+  permissions={recipientPerms}
+  mfaEnabled={mfaEnabled}
+  onSendMoney={recipientPerms.canSend ? sendToRecipient : undefined}
+  onViewTransactions={goTransactions}
+/>
+</div>
+) : null}
+
+{(isPaymentLinks) ? (
+<div data-screen-label="Payment links">
+{kybApproved ? (
+<PaymentLinksScreen
+  accounts={linkAccountChoices(depositAccountsList, stablecoinAccountsList)}
+  accountsStatus={
+    bootstrapReady || depositAccountsQuery.isSuccess
+      ? "ready"
+      : bootstrapFailed && depositAccountsQuery.isError
+        ? "error"
+        : "loading"
+  }
+  onRetryAccounts={() => {
+    void bootstrapQuery.refetch();
+    void depositAccountsQuery.refetch();
+  }}
+/>
+) : (
+<EmptyState
+  title="Payment links"
+  description="Finish business verification to get paid by link."
+  action={<Button onClick={goVerification}>Continue verification</Button>}
+/>
+)}
+</div>
+) : null}
+
 {(isInvoices) ? (<>
 <div data-screen-label="Invoices" className="ep-invoices-shell">
 <InvoicesErrorBoundary>
@@ -6814,10 +7550,10 @@ export default function DashboardApp(props: Props = {}) {
 </>) : null}
 
 {(isVerification) ? (<>
-<VerificationScreen
+<KybStatusPanel
   status={kybStatus}
   loading={kybStatusLoading}
-  onStartKyb={openModalKyb}
+  onStart={canOpenKybWizard(kybStatus) ? openModalKyb : undefined}
   actionLabel={kybActionLabel}
   reviewerNotes={kybReviewerNotes}
   reviewFindings={kybReviewFindings}
@@ -7074,7 +7810,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <MoreSheet
   open={s.moreOpen}
   screen={s.screen}
-  businessName={meQuery.data?.business?.name || "Loading…"}
+  businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || "Loading…"}
   role={meQuery.data?.role}
   themeIcon={themeIcon}
   onClose={closeMore}
@@ -7088,6 +7824,13 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 />
 ) : null}
 
+{s.toast ? (
+  <Toast
+    title={s.toast.title}
+    description={s.toast.description}
+    onDismiss={() => setState({ toast: null })}
+  />
+) : null}
 {isSendFlow ? (
 <SendFlow
   interacSend={
@@ -7152,6 +7895,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   }
   sendIndicativeRateLine={sendIndicativeRateLine}
   sendQuotedRateLine={sendQuotedRateLine}
+  sendNewRecipientAccount={Boolean(s.sendUnifiedQuote?.new_recipient_account)}
   sendLimitError={sendLimitError}
   sendMaxAmount={sendMaxAmount}
   onMaxSendAmount={
@@ -7160,31 +7904,61 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setSendAmountToMax={
     !sendIsCountry && sendMaxAmount ? () => setState({ sendAmount: sendMaxAmount }) : undefined
   }
+  sendMaxCurrency={sendMaxCurrency}
   sendBalanceError={sendBalanceError}
+  onMbokaTransfer={openMbokaTransfer}
+  mbokaTransferDisabledReason={
+    mbokaTransferSource ? null : "Open a bank account first. Mboka transfers are paid from one."
+  }
   savedRecipients={savedRecipientsQuery.data ?? []}
   savedRecipientsLoading={savedRecipientsQuery.isLoading}
   onSelectSavedRecipient={applySavedRecipient}
+  preselectRecipient={sendPreselect}
+  onPreselectHandled={clearSendPreselect}
   onSaveRecipientDetails={saveCurrentRecipientDetails}
   saveRecipientBusy={saveRecipientBusy}
   saveRecipientMessage={saveRecipientMessage}
   sendRefundWalletOptions={sendUnifiedCountry
     ? sendEligibleSources.map((source) => ({
         value: source.account_id,
-        label: sendSourceLabel(source),
+        label: sourceConverts(sendPayoutCtx?.destination, source)
+          ? `${sendSourceLabel(source)} · converted to ${sendPayoutCtx?.destination.currency}`
+          : sendSourceLabel(source),
       }))
-    : fundableRefundWallets.map((a) => {
-    const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
-    const balPart =
-      bal !== "—" ? ` · Available ${bal} ${a.balance?.currency || a.currency}` : "";
-    return {
-      value: a.id,
-      label: `${a.currency} · ${formatNetworkLabel(a.network)}${balPart}${
-        a.walletAddress ? ` · ${a.walletAddress.slice(0, 6)}…${a.walletAddress.slice(-4)}` : ""
-      }`,
-    };
-  })}
+    : [
+        ...fundableRefundWallets.map((a) => {
+          const bal = formatAccountBalance(a.balance, { maximumFractionDigits: 2 });
+          const balPart =
+            bal !== "—" ? ` · Available ${bal} ${a.balance?.currency || a.currency}` : "";
+          return {
+            value: a.id,
+            label: `${a.currency} · ${formatNetworkLabel(a.network)}${balPart}${
+              a.walletAddress ? ` · ${a.walletAddress.slice(0, 6)}…${a.walletAddress.slice(-4)}` : ""
+            }`,
+          };
+        }),
+        ...bootstrapFiatAccounts
+          .filter((account) => account.status === "active" && account.id)
+          .map((account) => ({
+            value: `fiat:${account.id}`,
+            label: `${fiatAccountLabel(account)} · convert to a stablecoin wallet to pay mobile money`,
+          })),
+      ]}
   sendRefundWalletId={sendUnifiedCountry ? sendUnifiedSource?.account_id || "" : s.sendAccountId || ""}
+  sendRefundWalletLocked={
+    // Opened from an account: that account pays, so no picker. The row shows
+    // the account the send will actually use (sendRefundWalletId below).
+    Boolean(s.sendOrigin?.accountId) &&
+    Boolean(sendUnifiedCountry ? sendUnifiedSource?.account_id : s.sendAccountId)
+  }
   selectSendRefundWallet={(accountId) => {
+    if (String(accountId).startsWith("fiat:")) {
+      setState({
+        sendQuoteError:
+          "This payout is paid from a stablecoin wallet. Convert from the fiat account first, then send.",
+      });
+      return;
+    }
     if (sendUnifiedCountry) {
       setState({ sendAccountId: accountId, sendQuoteError: "", sendPreview: null });
       return;
@@ -7220,7 +7994,11 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     value: String(s.sendRecipientDetails?.[f.key] ?? ""),
     error: extraFieldError(f.key, s.sendRecipientDetails?.[f.key], f.country),
   }))}
-  sendRecipientError={accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)}
+  sendRecipientError={
+    walletAccountError(sendPayoutCtx?.destination, s.sendRecipient) ||
+    accountBoxError(sendPayoutCtx?.fields ?? [], s.sendRecipient)
+  }
+  sendRecipientHint={sendWalletCopy?.hint}
   setSendExtraField={(key, value) =>
     setState((prev: any) => ({
       sendRecipientDetails: { ...(prev.sendRecipientDetails || {}), [key]: value },
@@ -7340,7 +8118,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
       return {
         id: String(a.id),
         entityId: String(a.entity_id),
-        label: `${a.currency} account`,
+        label: fiatAccountLabel(a),
         flagUrl: currencyIso(a.currency) ? `https://flagcdn.com/w80/${currencyIso(a.currency)}.png` : null,
         balanceText: Number.isFinite(n)
           ? `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${a.currency}`
@@ -7365,7 +8143,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
         currency: a.currency,
         currencyName: currencyLabel(a.currency),
         flagUrl: currencyIso(a.currency) ? `https://flagcdn.com/w80/${currencyIso(a.currency)}.png` : null,
-        label: `${a.currency} account`,
+        label: fiatAccountLabel(a),
         balanceText: Number.isFinite(n)
           ? `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${a.currency}`
           : null,
@@ -7408,7 +8186,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     if (!account) return;
     setState({
       selectedAcctKind: "fiat",
-      selectedAcctKey: `fiat:${account.currency.toUpperCase()}`,
+      selectedAcctKey: fiatAccountKey(account),
       modal: "fundPaymentRequest",
       openBankingReturn: { fiatId: id, locked: s.fundFiatLockedId === id },
     });
@@ -7425,6 +8203,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     flagUrl: r.flagUrl,
     railTypes: r.railTypes,
     providerNames: r.providerNames,
+    providersByRail: r.providersByRail,
     select: r.select,
   }))}
   catalogLoading={sendCatalogLoading}
@@ -7456,12 +8235,14 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   setAmountLock={setDepositAmountLock}
   receiveAssetCode={depositReceiveAssetCode}
   limitsText={depositLimitsText}
+  receiveLimitsText={formatLimitsLine(depositReceiveLimits)}
   limitError={depositLimitError}
   quoteLoading={depositQuoteLoading}
   quoteError={depositQuoteError}
   feeText={depositQuote ? depositFeeText : ""}
   rateLine={depositRateLine}
   receiveText={depositQuoteRateText}
+  fiatReceive={depositFiatReceive}
   arrivalText={depositRail.arrival}
   quoteExpiresAt={depositQuote?.expires_at ?? null}
   acceptError={depositAcceptError}
@@ -7508,6 +8289,12 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     goTransactions();
   }}
   onHelp={() => openHelp({ category: "deposit" })}
+/>
+) : isModalKyb ? (
+<KybFlow
+  wizard={kybWizard}
+  onClose={closeModal}
+  changesRequested={kybStatus === "rejected" ? { notes: kybReviewerNotes, findings: kybReviewFindings } : null}
 />
 ) : isConvertFlow ? (
 <ConvertComposer
@@ -7596,6 +8383,16 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <div className="ep-modal__grabber" aria-hidden="true">
 <span className="ep-modal__grabber-bar" />
 </div>
+{/* L-08, L-10: Help and New account have no header of their own; every other
+    modal renders its own, so the title stays for screen readers only there. */}
+{modalTitle ? (
+  <h2
+    id="ep-modal-title"
+    className={MODALS_WITH_SHELL_TITLE.has(String(s.modal)) ? "ep-modal__title ep-modal__shell-title" : "sr-only"}
+  >
+    {modalTitle}
+  </h2>
+) : null}
 
 <div style={{ position: "absolute", top: "12px", right: "12px", zIndex: 1 }}>
 {isModalBulk ? (
@@ -7704,7 +8501,16 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 </>) : null}
 
 {(isModalTxDetail) ? (<>
-<TxDetailModal txDetail={txDetail} isLoading={txDetailQuery.isLoading} liveStatus={txLiveStatus} />
+<TxDetailModal
+  txDetail={txDetail}
+  isLoading={txDetailQuery.isLoading}
+  liveStatus={txLiveStatus}
+  failure={txFailure}
+  onRetry={txDetail?.direction === "out" ? openMoneyFlow("send") : undefined}
+  onContactSupport={() =>
+    openHelp({ category: "payout", referenceId: txDetail?.ref ? String(txDetail.ref) : undefined })
+  }
+/>
 </>) : null}
 
 {(isModalFundChooser && acctDetail) ? (<>
@@ -7804,6 +8610,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     currency: String(selectedDepositAccount.currency || acctDetail?.currency || ""),
     network: "",
     status: String(selectedDepositAccount.status || ""),
+    displayName: selectedDepositAccount.display_name ?? null,
   }}
   candidates={depositAccountsList.map((a) => ({
     id: String(a.id),
@@ -7812,6 +8619,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     currency: String(a.currency || ""),
     network: "",
     status: String(a.status || ""),
+    displayName: a.display_name ?? null,
   }))}
   onDone={() => {
     // The confirm already succeeded upstream; refresh before closing so
@@ -7819,22 +8627,6 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
     refreshMoneyViews();
     closeModal();
   }}
-  onCancel={closeModal}
-/>
-</>) : null}
-
-{(isModalPayout && selectedDepositAccount) ? (<>
-<PayoutModal
-  entityId={String(selectedDepositAccount.entity_id || "").trim()}
-  account={{
-    id: String(selectedDepositAccount.id),
-    entityId: String(selectedDepositAccount.entity_id || ""),
-    assetType: "fiat",
-    currency: String(selectedDepositAccount.currency || acctDetail?.currency || ""),
-    network: "",
-    status: String(selectedDepositAccount.status || ""),
-  }}
-  onDone={closeModal}
   onCancel={closeModal}
 />
 </>) : null}
@@ -7895,6 +8687,14 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 />
 </>) : null}
 
+{(s.modal === "getPaid") ? (<>
+<GetPaidModal
+  accounts={getPaidAccounts}
+  onCreatePaymentLink={() => setState({ modal: null, screen: "paymentLinks", sidebarOpen: false, moreOpen: false })}
+  onOpenAccounts={() => setState({ modal: null, screen: "wallets", sidebarOpen: false, moreOpen: false })}
+/>
+</>) : null}
+
 {(isModalAcctDetail) ? (<>
 <AccountDetailModal
   acctDetail={acctDetail}
@@ -7902,6 +8702,7 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   copiedField={s.copiedField}
   copyField={copyField}
   onRefreshAccount={refreshDepositAccount}
+  onRequestBankDetails={generateBankDetails}
 />
 </>) : null}
 
@@ -7909,15 +8710,13 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
 <CardDetailModal
   card={cardSel}
   cardholderName={cardholderDisplay}
-  accountLabel={cardSel.card_name || `···· ${cardSel.last_four || ""}`}
+  accountLabel={
+    cardFundingAccounts.find((a) => a.id === String(cardSel.account_id || ""))?.label ||
+    (usdFunding ? describeUsdFundingOption(usdFunding).split(" · ")[0] : "—")
+  }
   balance={cardDetail.balance || usdSpendLabel}
   color={cardDetail.color}
   billing={cardBilling}
-  recent={cardsSpendAll
-    .filter(
-      (row) => String((row as { card_id?: string | null }).card_id || "") === cardSel.id,
-    )
-    .slice(0, 20)}
   secrets={cardSecrets}
   secretsBusy={cardSecretsBusy}
   secretsError={cardSecretsError}
@@ -7927,6 +8726,9 @@ We&apos;ll email them a sign-in link and, if they&apos;re new, a temporary passw
   onCopy={copyField}
   onToggleReveal={toggleCardSecrets}
   onToggleFreeze={() => void toggleFreezeCard()}
+  onDelete={deleteSelectedCard}
+  deleteBusy={s.cardDeleteBusy}
+  deleteError={s.cardDeleteError}
 />
 </>) : null}
 
@@ -7955,9 +8757,36 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   disabled={newCardIssuing}
 />
 <label className="ep-card-create__name">
-<span className="ep-sr-only">Card name</span>
-<input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
+<span className="ep-sr-only">Card name (optional)</span>
+<input value={newCardLabel} onChange={setNewCardLabel} placeholder="Card name (optional)" maxLength={40} className="ep-cards__input" autoComplete="off" autoFocus />
 </label>
+<div role="radiogroup" aria-label="Card type" className="ep-card-create__type">
+{(["virtual", "disposable"] as const).map((kind) => (
+  <button
+    key={kind}
+    type="button"
+    role="radio"
+    aria-checked={s.newCardType === kind}
+    className="ep-card-create__type-option"
+    disabled={newCardIssuing}
+    onClick={() => setState({ newCardType: kind, newCardError: "" })}
+  >
+    <span className="ep-card-create__type-title">{CARD_TYPE_COPY[kind].title}</span>
+    <span className="ep-card-create__type-desc">
+      {kind === "disposable" && s.newCardType === "disposable"
+        ? `Ends ${formatCardExpiryMonth(defaultDisposableExpiry())}`
+        : CARD_TYPE_COPY[kind].desc}
+    </span>
+  </button>
+))}
+</div>
+<CardFundingPicker
+  accounts={cardFundingAccounts}
+  eligibleIds={cardFundingEligibleIds}
+  value={newCardFunding?.accountId ?? ""}
+  onChange={(accountId) => setState({ newCardAccountId: accountId, newCardError: "" })}
+  disabled={newCardIssuing}
+/>
 {s.newCardHolderOpen ? (
 <fieldset className="ep-card-create__holder">
 <legend className="ep-card-create__holder-title">Cardholder</legend>
@@ -7992,14 +8821,12 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 {newCardError ? (
   <div className="ep-cards__note" role="alert" style={{color: "var(--red)"}}>{newCardError}</div>
 ) : null}
-<button type="submit" className="ep-cards__modal-primary ep-card-create__submit" disabled={!usdFunding || newCardIssuing || !newCardLabel.trim()}>
-{newCardIssuing ? "Issuing…" : "Issue card"}
+<button type="submit" className="ep-cards__modal-primary ep-card-create__submit" disabled={!newCardFunding || newCardIssuing}>
+{newCardIssuing ? "Creating card…" : s.newCardType === "disposable" ? "Create disposable card" : "Create virtual card"}
 </button>
-<p className="ep-card-create__funding" role={!usdFunding ? "alert" : undefined}>
-{usdFunding
-  ? describeUsdFundingIssueNote(usdFunding)
-  : "Open an active USD deposit account before issuing cards. Every card must be linked to USD."}
-</p>
+{newCardFunding ? null : (
+<p className="ep-card-create__funding" role="alert">Open an active USD account before creating cards. Every card spends from USD.</p>
+)}
 </form>
 </>) : null}
 {(newCardDone) ? (<>
@@ -8007,7 +8834,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 <span className="ep-cards__success-icon" aria-hidden>✓</span>
 <span className="ep-cards__success-title">Card issued</span>
 <span className="ep-cards__success-text">
-{newlyIssuedCard?.card_name || "Virtual card"}
+{newlyIssuedCard?.card_name || (newlyIssuedCard?.type === "disposable" ? "Disposable card" : "Virtual card")}
 {newlyIssuedCard?.last_four ? ` ···· ${newlyIssuedCard.last_four}` : ""}
 </span>
 {newlyIssuedCard?.number ? (
@@ -8059,32 +8886,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 </>) : null}
 </>) : null}
 
-{(isModalKyb) ? (<>
-<KybWizardModal
-  step={kybWizard.step}
-  stepDots={kybWizard.stepDots}
-  stepLabels={kybWizard.stepLabels}
-  draft={kybWizard.draft}
-  patchDraft={kybWizard.patchDraft}
-  patchAssociate={kybWizard.patchAssociate}
-  setUboCount={kybWizard.setUboCount}
-  error={kybWizard.error}
-  busy={kybWizard.busy}
-  docRows={kybWizard.docRows}
-  setDocumentFile={kybWizard.setDocumentFile}
-  uploadDocumentRow={kybWizard.uploadDocumentRow}
-  openDocument={kybWizard.openDocument}
-  replaceDocumentRow={kybWizard.replaceDocumentRow}
-  docsComplete={kybWizard.docsComplete}
-  docsUploading={kybWizard.docsUploading}
-  submitted={kybWizard.submitted}
-  submitOutcome={kybWizard.submitOutcome}
-  registeredPostalRequired={kybWizard.registeredPostalRequired}
-  nextStep={kybWizard.nextStep}
-  backStep={kybWizard.backStep}
-  closeModal={closeModal}
-/>
-</>) : null}
+
 
 {(isModalMfaSetup) ? (
   <TotpEnrollment onComplete={onMfaSetupComplete} onCancel={closeModal} />
@@ -8142,8 +8944,24 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
   createAccountSaving={s.createAccountSaving}
   occupiedSlots={[...occupiedStablecoinSlots(stablecoinAccountsList)]}
   occupiedCurrencies={[...occupiedFiatCurrencyCodes(depositAccountsList)]}
+  currencyAccountCounts={fiatAccountCounts(depositAccountsList)}
+  maxAccountsPerCurrency={maxFiatAccountsPerCurrency}
+  accountNamesByCurrency={fiatAccountNamesByCurrency(depositAccountsList)}
   supportedCurrencies={supportedFiatCurrencies}
-  supportedAccounts={supportedAccountDescriptors}
+  supportedAccounts={depositEligibilityQuery.data?.supported_accounts ?? supportedAccountDescriptors}
+  feeScheduleVersion={depositEligibilityQuery.data?.fee_schedule_version ?? null}
+  feeInfoStatus={
+    depositEligibilityQuery.isFetching
+      ? "loading"
+      : depositEligibilityQuery.isSuccess
+        ? "ready"
+        : depositEligibilityQuery.isError
+          ? "error"
+          : "loading"
+  }
+  onRefreshFeeInfo={() => void depositEligibilityQuery.refetch()}
+  createAccountErrorCode={s.createAccountErrorCode}
+  onViewAccountFees={goAccountFees}
   closeModal={closeModal}
   submitCreateAccount={submitCreateAccount}
 />
@@ -8185,7 +9003,7 @@ Cards spend your linked USD deposit balance — there is no separate card wallet
 {(isModalSupport) ? (
   <SupportHelpModal
     key={`${s.supportCategory}:${s.supportReferenceId}`}
-    businessName={meQuery.data?.business?.name || ""}
+    businessName={meQuery.data?.business?.legal_name || meQuery.data?.business?.name || ""}
     userEmail={meQuery.data?.user?.email || ""}
     screen={s.screen}
     initialCategory={s.supportCategory}

@@ -129,3 +129,89 @@ describe("BookTransferModal", () => {
     expect(api.confirm).not.toHaveBeenCalled();
   });
 });
+
+const lookup = vi.hoisted(() => ({ findRecipient: vi.fn() }));
+vi.mock("@/lib/services/depositAccounts", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/services/depositAccounts")>(
+    "@/lib/services/depositAccounts",
+  );
+  return { ...actual, depositAccountsApi: { ...actual.depositAccountsApi, ...lookup } };
+});
+
+describe("BookTransferModal — send to another Mboka account", () => {
+  const usd = { id: "58", currency: "USD", assetType: "fiat", displayName: "Main" } as never;
+
+  function openTo(recipient: unknown) {
+    lookup.findRecipient.mockReset();
+    if (recipient instanceof Error) lookup.findRecipient.mockRejectedValue(recipient);
+    else lookup.findRecipient.mockResolvedValue(recipient);
+    api.preview.mockReset().mockResolvedValue({ preview_token: "tok_1", amount: "25.00", fee: "0" });
+    api.confirm.mockReset().mockResolvedValue({ id: "bt_1", status: "completed" });
+    render(
+      <BookTransferModal entityId="ent_1" source={usd} candidates={[usd]} onDone={vi.fn()} onCancel={vi.fn()} />,
+    );
+  }
+
+  it("starts on the Mboka number when there is no other account of mine", () => {
+    openTo({});
+    expect((screen.getByLabelText("Send to") as HTMLSelectElement).value).toBe("mboka");
+    expect(screen.getByLabelText("Mboka number")).toBeInTheDocument();
+    // Nothing to review until a recipient is found.
+    expect(screen.getByRole("button", { name: "Review transfer" })).toBeDisabled();
+  });
+
+  it("finds the recipient, names them, and sends to their account", async () => {
+    openTo({ account_id: "91", currency: "USD", holder_name: "Acme Trading Ltd", is_own: false });
+
+    fireEvent.change(screen.getByLabelText("Mboka number"), { target: { value: " 8800 112233 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Find account" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Acme Trading Ltd"));
+    expect(lookup.findRecipient).toHaveBeenCalledWith("8800112233", "USD");
+
+    fireEvent.change(screen.getByPlaceholderText("0.00"), { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review transfer" }));
+    await waitFor(() => expect(api.preview).toHaveBeenCalled());
+    expect(api.preview.mock.calls[0][2]).toMatchObject({ destination_account_id: "91", amount: "25" });
+
+    const summary = await screen.findByRole("group", { name: "Move summary" });
+    expect(summary.textContent).toContain("Acme Trading Ltd · 8800112233");
+    expect(screen.getByRole("note").textContent).toMatch(/can't be undone/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and send" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalled());
+    expect(api.confirm.mock.calls[0][2]).toMatchObject({ destination_account_id: "91" });
+  });
+
+  it("forgets the recipient when the number is edited", async () => {
+    openTo({ account_id: "91", currency: "USD", holder_name: "Acme Trading Ltd", is_own: false });
+    fireEvent.change(screen.getByLabelText("Mboka number"), { target: { value: "8800112233" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find account" }));
+    await screen.findByRole("status");
+
+    fireEvent.change(screen.getByLabelText("Mboka number"), { target: { value: "8800112234" } });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review transfer" })).toBeDisabled();
+  });
+
+  it("shows the backend's message when no account has that number", async () => {
+    const { ApiRequestError } = await import("@/lib/apiClient");
+    const notFound = Object.assign(Object.create(ApiRequestError.prototype), {
+      message: "We couldn't find a Mboka account with that number. Check it and try again.",
+    });
+    openTo(notFound);
+    fireEvent.change(screen.getByLabelText("Mboka number"), { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find account" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("couldn't find a Mboka account"),
+    );
+    expect(api.preview).not.toHaveBeenCalled();
+  });
+
+  it("refuses this account's own number", async () => {
+    openTo({ account_id: "58", currency: "USD", holder_name: "Me", is_own: true });
+    fireEvent.change(screen.getByLabelText("Mboka number"), { target: { value: "8800112233" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find account" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("own Mboka number"));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});

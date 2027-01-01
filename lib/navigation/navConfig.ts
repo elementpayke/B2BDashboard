@@ -6,11 +6,14 @@ export type DashboardScreen =
   | "accountDetail"
   | "transactions"
   | "payouts"
+  | "recipients"
   | "invoices"
+  | "paymentLinks"
   | "reports"
   | "cards"
   | "verification"
   | "team"
+  | "billing"
   | "developer";
 
 export type NavigationItem = {
@@ -32,13 +35,16 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
     group: "Money",
     mobilePrimary: true,
   },
+  { key: "recipients", label: "Recipients", icon: "☺", group: "Money" },
   ...(SEND_TO_MANY_ENABLED
     ? [{ key: "payouts", label: "Payouts", icon: "⇉", group: "Money" } satisfies NavigationItem]
     : []),
   { key: "invoices", label: "Invoices", icon: "▤", group: "Commerce" },
+  { key: "paymentLinks", label: "Payment links", icon: "⇗", group: "Commerce" },
   { key: "reports", label: "Reports", icon: "↗", group: "Insights" },
   { key: "verification", label: "Verification", icon: "✓", group: "Workspace" },
   { key: "team", label: "Team", icon: "◉", group: "Workspace" },
+  { key: "billing", label: "Account fees", icon: "¤", group: "Workspace" },
   { key: "developer", label: "Developers", icon: "⌘", group: "Workspace" },
 ];
 

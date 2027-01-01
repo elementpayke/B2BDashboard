@@ -33,10 +33,11 @@ import DepositStatus from "./DepositStatus";
 import FiatAccountDetails from "./FiatAccountDetails";
 import InteracFund from "./InteracFund";
 import StablecoinAddress from "./StablecoinAddress";
+import { depositStepCounter, type DepositScreen } from "./stepCounter";
 import type { DepositFlowProps, DepositMethod } from "./types";
 
 type View = "account" | "method" | "country" | "provider" | "network" | "interac" | "fiat";
-type Screen = View | "amount" | "review" | "address";
+type Screen = DepositScreen;
 
 const TITLE_ID = "deposit-flow-title";
 /** More rows than this and the account or network step gets a search box. */
@@ -80,7 +81,9 @@ function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [expiresAt]);
-  const end = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
+  const rawExpiry = expiresAt?.trim() || "";
+  const zonedExpiry = /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawExpiry) ? rawExpiry : `${rawExpiry}Z`;
+  const end = rawExpiry ? new Date(zonedExpiry).getTime() : Number.NaN;
   if (Number.isNaN(end)) return null;
   const left = Math.max(0, Math.round((end - now) / 1000));
   return (
@@ -100,7 +103,9 @@ function RateHeld({ expiresAt }: { expiresAt: string | null | undefined }) {
 }
 
 function useExpired(expiresAt: string | null | undefined): boolean {
-  const end = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
+  const rawExpiry = expiresAt?.trim() || "";
+  const zonedExpiry = /([zZ]|[+-]\d{2}:?\d{2})$/.test(rawExpiry) ? rawExpiry : `${rawExpiry}Z`;
+  const end = rawExpiry ? new Date(zonedExpiry).getTime() : Number.NaN;
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     if (Number.isNaN(end)) return undefined;
@@ -201,20 +206,17 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
         : view;
 
   const fiatConverting = Boolean(fiatAccount && (method === "mobile" || method === "bank"));
-  const path: Screen[] = fiatAccount && !fiatConverting ? [
-    ...(locked ? [] : (["account"] as Screen[])),
-    "method",
-    "fiat",
-  ] : [
-    ...(locked ? [] : (["account"] as Screen[])),
-    "method",
-    ...((method === "crypto" || (method === null && p.group === "crypto" && p.stepIs2)
-      ? ["network", "address"]
-      : method === "interac"
-        ? ["interac"]
-        : ["country", "provider", "amount", "review"]) as Screen[]),
-  ];
-  const position = Math.max(1, path.indexOf(screen) + 1);
+  const { position, total } = depositStepCounter({
+    locked,
+    fiatAccount: Boolean(fiatAccount),
+    fiatConverting,
+    method,
+    screen,
+    group: p.group,
+    stepIs2: p.stepIs2,
+  });
+  // Bar length before the method is known: the longest way through.
+  const barTotal = total ?? (locked ? 5 : 6);
 
   const go = (next: View) => {
     setQuery("");
@@ -318,7 +320,17 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             </span>
             <div className="min-w-0 text-right">
               <p className="text-dense text-muted-foreground">You get</p>
-              <MoneyText text={p.receiveText} size="lg" className="text-link" />
+              <MoneyText
+                text={
+                  p.fiatReceive
+                    ? p.fiatReceive.estimate
+                      ? `≈ ${p.fiatReceive.estimate} ${p.fiatReceive.currency}`
+                      : p.fiatReceive.currency
+                    : p.receiveText
+                }
+                size="lg"
+                className="text-link"
+              />
               <p className="truncate text-dense text-muted-foreground">into {intoLabel}</p>
             </div>
           </div>
@@ -331,6 +343,16 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
               <span className="block font-mono text-muted-foreground">{payerText}</span>
             </DetailRow>
             <DetailRow label="Into">{intoLabel}</DetailRow>
+            {p.fiatReceive && p.receiveText ? (
+              <DetailRow label={`Converted to ${p.fiatReceive.currency}`}>
+                <span className="block">
+                  From <span className="font-mono">{p.receiveText}</span> when it lands
+                </span>
+                <span className="block text-muted-foreground">
+                  Final amount uses the rate at conversion.
+                </span>
+              </DetailRow>
+            ) : null}
             <DetailRow label="Fees · paid by you">
               <span className="font-mono">{p.feeText || "—"}</span>
             </DetailRow>
@@ -454,6 +476,9 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             </Field>
             {p.amountLock === "local" && p.limitsText ? (
               <p className="text-body text-muted-foreground">{p.limitsText}</p>
+            ) : null}
+            {p.amountLock === "crypto" && p.receiveLimitsText ? (
+              <p className="text-body text-muted-foreground">{p.receiveLimitsText}</p>
             ) : null}
             {p.amountLock === "crypto" ? (
               <p className="text-center text-dense text-muted-foreground">
@@ -685,7 +710,9 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
                     key={r.idx}
                     leading={<Flag url={r.flagUrl} className="size-8" />}
                     title={r.name}
-                    meta={[r.code, r.providerNames.slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
+                    meta={[r.code, (r.providersByRail?.[want] ?? r.providerNames).slice(0, 3).join(", ")]
+                      .filter(Boolean)
+                      .join(" · ")}
                     selected={p.countryName === r.name}
                     onClick={() => {
                       r.select();
@@ -913,7 +940,7 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
           <header className="flex items-center justify-between px-3 py-2.5 desktop:px-6 desktop:py-4">
             <MbokaLogo size={28} />
             <span className="text-dense font-semibold text-muted-foreground">
-              Step {position} of {path.length}
+              {total ? `Step ${position} of ${total}` : `Step ${position}`}
             </span>
             <button
               type="button"
@@ -928,13 +955,13 @@ export default function DepositFlow({ containerRef, ...p }: DepositFlowProps) {
             role="progressbar"
             aria-label="Add money progress"
             aria-valuemin={1}
-            aria-valuemax={path.length}
+            aria-valuemax={barTotal}
             aria-valuenow={position}
             className="h-0.75 shrink-0 bg-muted"
           >
             <div
               className="h-full bg-primary transition-[width] duration-250 ease-standard"
-              style={{ width: `${Math.round((position / path.length) * 100)}%` }}
+              style={{ width: `${Math.round((Math.min(position, barTotal) / barTotal) * 100)}%` }}
             />
           </div>
         </>

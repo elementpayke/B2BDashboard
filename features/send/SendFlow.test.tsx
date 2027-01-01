@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
+import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { savedRecipientsFromApi } from "@/lib/clients/savedRecipientsApi";
 import { extraFieldError } from "@/lib/services/unifiedSends";
 import SendFlow from "./SendFlow";
 import { baseProps, cryptoProps } from "./SendFlow.fixtures";
@@ -116,6 +118,34 @@ describe("SendFlow — who are you paying", () => {
     expect(internal).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the Mboka book transfer from Mboka to Mboka, with no coming-soon badge", () => {
+    const onMbokaTransfer = vi.fn();
+    render(<SendFlow {...baseProps({ sendMethodChosen: false, sendMethodKey: null, onMbokaTransfer })} />);
+    const row = screen.getByRole("button", { name: /Mboka to Mboka/ });
+    expect(row).toBeEnabled();
+    expect(row).not.toHaveTextContent(/soon/i);
+    fireEvent.click(row);
+    expect(onMbokaTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables Mboka to Mboka with the reason when there is no account to pay from", () => {
+    const onMbokaTransfer = vi.fn();
+    render(
+      <SendFlow
+        {...baseProps({
+          sendMethodChosen: false,
+          sendMethodKey: null,
+          onMbokaTransfer,
+          mbokaTransferDisabledReason: "Open a bank account first.",
+        })}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /Mboka to Mboka/ });
+    expect(row).toBeDisabled();
+    expect(row).toHaveAttribute("title", "Open a bank account first.");
+    expect(row).not.toHaveTextContent(/soon/i);
+  });
+
   it("selects the method and moves to the country step", () => {
     const selectBank = vi.fn();
     const options = baseProps().sendMethodOptions.map((m) => (m.key === "bank" ? { ...m, select: selectBank } : m));
@@ -136,6 +166,38 @@ describe("SendFlow — who are you paying", () => {
     expect(screen.getByRole("button", { name: /Ade Okafor/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Kito Logistics/ })).toBeNull();
     expect(screen.getByRole("button", { name: "See all 1 matches" })).toBeInTheDocument();
+  });
+
+  it("lists recipients saved in Mboka under Pay again, masked, and picks the route (M-13)", () => {
+    const apply = vi.fn();
+    const rows = savedRecipientsFromApi([
+      {
+        id: "rcp_test1",
+        name: "Test Payee One",
+        send_count: 2,
+        type: "individual",
+        status: "active",
+        source: "send",
+        routes: [
+          {
+            route_id: "rte_test1",
+            destination_id: "dst_ke_bank_test",
+            account_masked: "•••• 1111",
+            last_sent: { amount: { value: "500.00", currency: "KES" }, at: "2026-12-01T10:00:00Z" },
+            name_check: "unavailable",
+            is_default: true,
+          },
+        ],
+      },
+    ]);
+    render(<SendFlow {...baseProps({ savedRecipients: rows, onSelectSavedRecipient: apply })} />);
+    expect(screen.queryByText(/No saved recipients yet/)).toBeNull();
+    const row = screen.getByRole("button", { name: /Test Payee One/ });
+    expect(row).toHaveTextContent("1111");
+    fireEvent.click(row);
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientId: "rcp_test1", routeId: "rte_test1", railType: "bank" }),
+    );
   });
 
   it("says so when there are no saved recipients, and hides the list link", () => {
@@ -180,25 +242,30 @@ describe("SendFlow — saved recipients list", () => {
   const all = [jane, janeMobile, kito, ade];
   const open = () => {
     render(<SendFlow {...baseProps({ savedRecipients: all })} />);
-    click("All 4 recipients");
+    click("All 3 recipients");
   };
+  // One group per recipient, each with a list of its ways to pay.
   const names = () =>
     screen
-      .getAllByRole("listitem")
-      .map((li) => li.textContent || "")
-      .map((text) => (text.startsWith("JM") ? "Jane" : text.startsWith("KL") ? "Kito" : "Ade"));
+      .getAllByRole("list", { name: /^Ways to pay / })
+      .map((list) => (list.getAttribute("aria-label") || "").replace("Ways to pay ", "").split(" ")[0]);
 
-  it("lists every recipient, most recent first", () => {
+  it("lists every recipient once, most recent first, with their methods under them", () => {
     open();
     expect(heading("Saved recipients")).toBeInTheDocument();
-    expect(screen.getByText("4 recipients")).toBeInTheDocument();
-    expect(names()).toEqual(["Kito", "Jane", "Jane", "Ade"]);
+    expect(screen.getByText("3 recipients")).toBeInTheDocument();
+    expect(names()).toEqual(["Kito", "Jane", "Ade"]);
+    const janes = within(screen.getByRole("list", { name: "Ways to pay Jane Mukami" })).getAllByRole("button");
+    expect(janes.map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/M-Pesa.*5678.*Mobile money/),
+      expect.stringMatching(/KCB Bank.*7890.*Bank/),
+    ]);
   });
 
   it("filters by method and counts what is left", () => {
     open();
     click("Stablecoin");
-    expect(screen.getByText("1 of 4 recipients")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 recipients")).toBeInTheDocument();
     expect(names()).toEqual(["Kito"]);
     expect(screen.getByRole("button", { name: "Stablecoin" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -207,7 +274,7 @@ describe("SendFlow — saved recipients list", () => {
     open();
     click("Sorted by recent");
     expect(screen.getByRole("button", { name: "Sorted A to Z" })).toBeInTheDocument();
-    expect(names()).toEqual(["Ade", "Jane", "Jane", "Kito"]);
+    expect(names()).toEqual(["Ade", "Jane", "Kito"]);
   });
 
   it("searches by account number and explains an empty result", () => {
@@ -222,21 +289,54 @@ describe("SendFlow — saved recipients list", () => {
   it("carries the search typed on step 1 into the list", () => {
     render(<SendFlow {...baseProps({ savedRecipients: all })} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search recipients" }), { target: { value: "jane" } });
-    click("See all 2 matches");
+    click("See all 1 matches");
     expect(screen.getByRole("searchbox", { name: "Search saved recipients" })).toHaveValue("jane");
-    expect(screen.getByText("2 of 4 recipients")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 recipients")).toBeInTheDocument();
   });
 
   it("picks a recipient from the list and goes back with Back", () => {
     const apply = vi.fn();
     render(<SendFlow {...baseProps({ savedRecipients: all, onSelectSavedRecipient: apply })} />);
-    click("All 4 recipients");
+    click("All 3 recipients");
     click(/Back/);
     expect(heading("Send money")).toBeInTheDocument();
-    click("All 4 recipients");
+    click("All 3 recipients");
     click(/Ade Okafor/);
     expect(apply).toHaveBeenCalledWith(ade);
     expect(heading("How much?")).toBeInTheDocument();
+  });
+});
+
+describe("SendFlow — opened from Recipients", () => {
+  it("starts on the amount with the chosen method applied", () => {
+    const apply = vi.fn();
+    const handled = vi.fn();
+    render(
+      <SendFlow
+        {...baseProps({ savedRecipients: [], onSelectSavedRecipient: apply, preselectRecipient: jane, onPreselectHandled: handled })}
+      />,
+    );
+    expect(heading("How much?")).toBeInTheDocument();
+    expect(apply).toHaveBeenCalledWith(jane);
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the country catalog before applying a bank recipient", () => {
+    const apply = vi.fn();
+    const props = baseProps({ onSelectSavedRecipient: apply, preselectRecipient: jane, sendCatalogLoading: true });
+    const { rerender } = render(<SendFlow {...props} />);
+    expect(apply).not.toHaveBeenCalled();
+    rerender(<SendFlow {...props} sendCatalogLoading={false} />);
+    expect(apply).toHaveBeenCalledWith(jane);
+  });
+});
+
+describe("SendFlow — first payment to an account", () => {
+  it("warns on review when the quote says the account is new", () => {
+    const { rerender } = render(<SendFlow {...baseProps({ sendStepIs3: true, sendStepIs2: false, sendStepIs1: false })} />);
+    expect(screen.queryByText(/First payment to this account/)).toBeNull();
+    rerender(<SendFlow {...baseProps({ sendStepIs3: true, sendStepIs2: false, sendStepIs1: false, sendNewRecipientAccount: true })} />);
+    expect(screen.getByText("First payment to this account. Check the details with the recipient.")).toBeInTheDocument();
   });
 });
 
@@ -380,6 +480,19 @@ describe("SendFlow — amount", () => {
     expect(review).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the account Send was opened from as a fixed Pay from, with no picker", () => {
+    render(<SendFlow {...baseProps({ sendRefundWalletLocked: true })} />);
+    toBankAmount();
+    expect(screen.getByText("USDT · Polygon · Available 900.00 USDT")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pay from/ })).toBeNull();
+  });
+
+  it("keeps the Pay from picker when the account was not chosen from the account screen", () => {
+    render(<SendFlow {...baseProps()} />);
+    toBankAmount();
+    expect(screen.getByRole("button", { name: /Pay from/ })).toBeInTheDocument();
+  });
+
   it("disables Continue with no amount", () => {
     render(<SendFlow {...baseProps({ sendAmount: "" })} />);
     toBankAmount();
@@ -397,9 +510,48 @@ describe("SendFlow — amount", () => {
     expect(screen.getByText("You have 900.00 USDT.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     const button = screen.getByRole("button", { name: "Send the maximum of 900.00 USD" });
-    expect(button).toHaveTextContent("Send 900.00 instead");
+    expect(button).toHaveTextContent("Send 900.00 USD instead");
     fireEvent.click(button);
     expect(max).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every digit typed past the max, says why and holds Continue", () => {
+    const max = "0.55";
+    function Harness() {
+      const [amount, setAmount] = React.useState("");
+      const over = Number(amount) > Number(max);
+      return (
+        <SendFlow
+          {...baseProps({
+            sendAmount: amount,
+            setSendAmount: (e: React.ChangeEvent<HTMLInputElement>) => setAmount(e.target.value),
+            sendMaxAmount: max,
+            sendMaxCurrency: "USDT",
+            onMaxSendAmount: () => setAmount(max),
+            sendLimitError: over ? "You have 0.55 USDT available." : null,
+          })}
+        />
+      );
+    }
+    render(<Harness />);
+    toBankAmount();
+    const box = screen.getByLabelText("Amount (USD)");
+    for (const typed of ["2", "20", "200"]) fireEvent.change(box, { target: { value: typed } });
+    expect(box).toHaveValue("200");
+    expect(screen.getByText("You have 0.55 USDT available.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("labels Max in the funding wallet's asset, not the box's currency", () => {
+    render(
+      <SendFlow
+        {...baseProps({ sendMaxAmount: "0.55", sendMaxCurrency: "USDT", onMaxSendAmount: vi.fn() })}
+      />,
+    );
+    toBankAmount();
+    const button = screen.getByRole("button", { name: "Send the maximum of 0.55 USDT" });
+    expect(button).toHaveTextContent("Use max · 0.55 USDT");
+    expect(button).not.toHaveTextContent("USD ");
   });
 
   it("hides the maximum when there is no handler for it", () => {
@@ -437,8 +589,8 @@ describe("SendFlow — amount", () => {
   it("offers the other saved ways to pay the same recipient", () => {
     const apply = vi.fn();
     render(<SendFlow {...baseProps({ savedRecipients: [jane, janeMobile, ade], onSelectSavedRecipient: apply })} />);
-    click("All 3 recipients");
-    click(/Bank · KCB Bank/);
+    click("All 2 recipients");
+    click(/Jane Mukami,\s*KCB Bank/);
     expect(apply).toHaveBeenLastCalledWith(jane);
     click(/^Pay to:/);
     expect(screen.getAllByRole("option")).toHaveLength(2);
@@ -1000,5 +1152,55 @@ describe("Interac", () => {
     expect(screen.getByLabelText(/Security question/)).toBeInTheDocument();
     click(/Back/);
     expect(heading("Send money")).toBeInTheDocument();
+  });
+});
+
+describe("SendFlow — China rails", () => {
+  const idFields = [
+    {
+      key: "identification_type",
+      label: "Recipient ID type",
+      value: "",
+      options: [
+        { value: "L", label: "Business licence (company)" },
+        { value: "P", label: "Passport" },
+      ],
+    },
+    { key: "identification_number", label: "Recipient ID number", value: "" },
+  ];
+
+  it("picks the recipient's ID type from a list", () => {
+    const setExtra = vi.fn();
+    render(<SendFlow {...baseProps({ sendExtraFields: idFields, setSendExtraField: setExtra })} />);
+    toBankAccount();
+    choose(/^Recipient ID type:/, "Business licence (company)");
+    expect(setExtra).toHaveBeenCalledWith("identification_type", "L");
+    expect(screen.getByLabelText("Recipient ID number")).toBeInTheDocument();
+  });
+
+  it("shows the ID type's error and the ID number's hint", () => {
+    const fields = [
+      { ...idFields[0], error: "Choose the recipient’s ID type." },
+      { ...idFields[1], hint: "As printed on the ID or business licence" },
+    ];
+    render(<SendFlow {...baseProps({ sendExtraFields: fields })} />);
+    toBankAccount();
+    expect(screen.getByText("Choose the recipient’s ID type.")).toBeInTheDocument();
+    expect(screen.getByText("As printed on the ID or business licence")).toBeInTheDocument();
+  });
+
+  it("takes an Alipay email or phone with the wallet's own hint and a text keypad", () => {
+    render(
+      <SendFlow
+        {...baseProps({
+          sendRecipientLabel: "Alipay email or mobile number",
+          sendRecipientHint: "Use the email or mobile number on the recipient’s Alipay account.",
+        })}
+      />,
+    );
+    toBankAccount();
+    const box = screen.getByLabelText("Alipay email or mobile number");
+    expect(box).not.toHaveAttribute("inputmode", "tel");
+    expect(screen.getByText("Use the email or mobile number on the recipient’s Alipay account.")).toBeInTheDocument();
   });
 });

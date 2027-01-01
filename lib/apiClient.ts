@@ -5,6 +5,8 @@
 // Tokens never touch this layer — they live in httpOnly cookies handled
 // entirely server-side by the proxy (including refresh-on-401).
 
+import { friendlyStatusMessage } from "@/lib/httpMessages";
+
 export class ApiRequestError extends Error {
   readonly status: number;
   /** Optional envelope `data` from Mboka (field hints, expected dial code, …). */
@@ -139,11 +141,11 @@ async function envelopeFromResponse<T>(res: Response): Promise<T> {
       sessionLostHandler?.();
       throw new SessionExpiredError();
     }
-    throw new ApiRequestError(`HTTP ${res.status}`, res.status);
+    throw new ApiRequestError(friendlyStatusMessage(res.status), res.status);
   }
 
   if (!res.ok || json.status !== "success") {
-    const message = json.message ?? `Request failed (${res.status})`;
+    const message = json.message?.trim() || friendlyStatusMessage(res.status);
     if (isAuthFailure(res.status, message, json.data)) {
       sessionLostHandler?.();
       throw new SessionExpiredError();
@@ -154,7 +156,7 @@ async function envelopeFromResponse<T>(res: Response): Promise<T> {
   // Successful envelopes may intentionally return `data: null` (e.g. DELETE).
   // Only reject when the `data` field is missing entirely.
   if (!Object.prototype.hasOwnProperty.call(json, "data") || json.data === undefined) {
-    throw new ApiRequestError(json.message ?? `Request failed (${res.status})`, res.status);
+    throw new ApiRequestError(json.message?.trim() || friendlyStatusMessage(res.status), res.status);
   }
 
   return json.data as T;

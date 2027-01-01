@@ -13,7 +13,9 @@ import {
   MBOKA_SIGNATURE_HEADER,
   MBOKA_SIGNATURE_TIMESTAMP_HEADER,
   buildMbokaSignatureHeaders,
+  clientIpFrom,
 } from "./mbokaSignature";
+import { isBlockedClientIp } from "./authDenylist";
 
 // Headers a client could use to try to impersonate a different session or
 // bypass our cookie-derived auth. Stripped from every proxied request —
@@ -59,7 +61,10 @@ function buildForwardHeaders(request: NextRequest, accessToken: string | null): 
 
 export type RefreshResult = { access_token: string; refresh_token: string } | null;
 
-export async function refreshTokens(refreshToken: string): Promise<RefreshResult> {
+export async function refreshTokens(
+  refreshToken: string,
+  clientIp?: string | null,
+): Promise<RefreshResult> {
   try {
     const path = "/api/auth/refresh";
     const body = JSON.stringify({ refresh_token: refreshToken });
@@ -67,7 +72,7 @@ export async function refreshTokens(refreshToken: string): Promise<RefreshResult
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(buildMbokaSignatureHeaders("POST", path, body) ?? {}),
+        ...(buildMbokaSignatureHeaders("POST", path, body, clientIp) ?? {}),
       },
       body,
       signal: AbortSignal.timeout(MBOKA_FETCH_TIMEOUT_MS),
@@ -107,6 +112,7 @@ async function doFetch(
     request.method,
     backendPathWithQuery,
     bodyBuffer,
+    clientIpFrom(request.headers),
   );
   if (signatureHeaders) {
     for (const [key, value] of Object.entries(signatureHeaders)) {
@@ -229,6 +235,9 @@ export async function proxyWithBearerToken(
 ): Promise<NextResponse> {
   const blocked = proxySigningUnavailable();
   if (blocked) return blocked;
+  if (isBlockedClientIp(clientIpFrom(request.headers))) {
+    return NextResponse.json({ status: "error", message: "Forbidden.", data: null }, { status: 403 });
+  }
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const bodyBuffer = hasBody ? await request.arrayBuffer() : null;
   try {
@@ -245,6 +254,10 @@ export async function proxyRequest(
 ): Promise<NextResponse> {
   const blocked = proxySigningUnavailable();
   if (blocked) return blocked;
+  const remoteip = clientIpFrom(request.headers);
+  if (isBlockedClientIp(remoteip)) {
+    return NextResponse.json({ status: "error", message: "Forbidden.", data: null }, { status: 403 });
+  }
   const accessToken = request.cookies.get(ACCESS_COOKIE)?.value ?? null;
   const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value ?? null;
 
@@ -274,7 +287,7 @@ export async function proxyRequest(
     // where the shorter-lived access cookie has already expired and the browser
     // stopped sending it.
     if (refreshToken) {
-      const refreshed = await refreshTokens(refreshToken);
+      const refreshed = await refreshTokens(refreshToken, remoteip);
       if (!refreshed) {
         const res = toNextResponse(upstream, upstreamBody);
         clearSessionCookies(res);
