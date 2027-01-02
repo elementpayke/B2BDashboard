@@ -43,6 +43,8 @@ vi.mock("@/lib/services/kyb", async (importOriginal) => {
 });
 
 import { useKybWizard } from "./useKybWizard";
+import { loadLocalKybDraft, saveLocalKybDraft } from "@/lib/services/kybDraftStore";
+import { profileDraftFromSummary } from "@/lib/services/kyb";
 import { ApiRequestError } from "@/lib/apiClient";
 
 const completePendingProfile = {
@@ -102,6 +104,7 @@ function emptyRequirements() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
   pollVerifierStatus.mockResolvedValue({ kyb_status: "submitted", profile_exists: true });
   submitForReview.mockResolvedValue({});
   deleteDocument.mockResolvedValue({});
@@ -392,7 +395,12 @@ describe("useKybWizard restore + submit poll", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.error).toMatch(/identity.*tax_id/i);
+      // The missing document is pointed at its card (and the wizard goes back to Documents),
+      // the missing field at its input.
+      expect(result.current.error).toBe("Tax ID: This is required. One document still needs to be uploaded.");
+      expect(result.current.serverFieldErrors).toEqual({ taxId: "This is required." });
+      expect(result.current.step).toBe(3);
+      expect(result.current.docRows.find((r) => r.requirementType === "identity")?.error).toMatch(/Compliance needs this document/);
       expect(result.current.submitted).toBe(false);
     });
   });
@@ -628,5 +636,135 @@ describe("useKybWizard restore + submit poll", () => {
     expect(deleteDocument).toHaveBeenCalledWith(13, 7);
     expect(result.current.docRows[0]?.uploadedDocId).toBeNull();
     expect(result.current.docRows[0]?.submitted).toBe(false);
+  });
+});
+
+describe("useKybWizard keeps progress across reloads", () => {
+  const business = { legal_name: "Acme", country: "KE", registration_number: "R1" };
+
+  it("creates the profile from the first screen's answers when none exists yet", async () => {
+    summary.mockResolvedValue({ profile: null });
+    createProfile.mockResolvedValue({});
+    const { result } = renderHook(() => useKybWizard({ businessId: 3, enabled: true, kybSummary: null, business }));
+    await waitFor(() => expect(summary).toHaveBeenCalled());
+    act(() => {
+      result.current.patchDraft({ businessType: "LimitedCompany", incorporationDate: "2020-01-15" });
+    });
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.saveProgress("business");
+    });
+    expect(ok).toBe(true);
+    expect(createProfile).toHaveBeenCalledTimes(1);
+    const [, body] = createProfile.mock.calls[0];
+    expect(body).toMatchObject({ legal_name: "Acme", registration_number: "R1", business_type: "LimitedCompany", incorporation_date: "2020-01-15" });
+    expect(body).not.toHaveProperty("associates");
+    expect(body).not.toHaveProperty("registered_address");
+  });
+
+  it("patches only the address when the address screen is saved", async () => {
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    await act(async () => {
+      await result.current.saveProgress("address");
+    });
+    const [, body] = patchProfile.mock.calls.at(-1)!;
+    expect(Object.keys(body)).toEqual(["registered_address"]);
+    expect(body.registered_address).toMatchObject({ street: "1 Main", city: "Nairobi", country: "KE" });
+  });
+
+  it("saves activity before leaving step 1", async () => {
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    act(() => {
+      result.current.backStep();
+    });
+    await act(async () => {
+      await result.current.nextStep();
+    });
+    expect(patchProfile).toHaveBeenCalledWith(1, expect.objectContaining({ industry: "Fintech", source_of_funds: "Revenue" }));
+    expect(result.current.step).toBe(2);
+  });
+
+  it("stays put and shows the backend's message when a save fails", async () => {
+    patchProfile.mockRejectedValue(new ApiRequestError("Registration number 'R1' is already registered to another business.", 409));
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.saveProgress("business");
+    });
+    expect(ok).toBe(false);
+    expect(result.current.error).toMatch(/already registered/);
+  });
+
+  it("puts the backend's field reasons on the fields, and clears one when it's edited", async () => {
+    patchProfile.mockRejectedValueOnce(
+      new ApiRequestError("Validation error", 422, {
+        errors: [{ loc: "body.website", msg: "Value error, Website must be a full URL, e.g. https://company.com." }],
+      }),
+    );
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    await act(async () => {
+      await result.current.saveProgress("activity");
+    });
+    expect(result.current.error).toBe("Website: Website must be a full URL, e.g. https://company.com.");
+    expect(result.current.serverFieldErrors).toEqual({ website: "Website must be a full URL, e.g. https://company.com." });
+    act(() => {
+      result.current.patchDraft({ website: "https://acme.co.ke" });
+    });
+    expect(result.current.serverFieldErrors).toEqual({});
+  });
+
+  it("restores answers typed before a reload, without storing ID numbers", async () => {
+    const saved = profileDraftFromSummary({ profile: completePendingProfile as never }, business);
+    saveLocalKybDraft(1, {
+      ...saved,
+      industry: "Freight forwarding",
+      associates: [{ ...saved.associates[0], firstName: "Janet", idNumber: "SHOULD-NOT-STORE" }],
+    });
+    expect(window.sessionStorage.getItem("mboka:kyb-draft:1")).not.toContain("SHOULD-NOT-STORE");
+
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    expect(result.current.draft.industry).toBe("Freight forwarding");
+    expect(result.current.draft.associates[0].firstName).toBe("Janet");
+    // The ID number comes back from the backend, never from the browser copy.
+    expect(result.current.draft.associates[0].idNumber).toBe("A1234567");
+  });
+
+  it("forgets the browser copy once submitted", async () => {
+    const { result } = renderHook(() =>
+      useKybWizard({ businessId: 1, enabled: true, kybSummary: { profile: completePendingProfile }, business }),
+    );
+    await waitFor(() => expect(result.current.resumeVersion).toBeGreaterThan(0));
+    await waitFor(() => expect(loadLocalKybDraft(1)).not.toBeNull());
+    act(() => {
+      result.current.patchDraft({ attestedAccurate: true });
+    });
+    // Jump to the submit step: restore lands on 2, so move through docs quickly.
+    await act(async () => {
+      await result.current.nextStep(); // 2 → 3 (saves profile, prepares docs)
+    });
+    await act(async () => {
+      await result.current.nextStep(); // 3 → 4 (no documents required here)
+    });
+    await act(async () => {
+      await result.current.nextStep(); // submit
+    });
+    expect(submitForReview).toHaveBeenCalled();
+    expect(result.current.submitted).toBe(true);
+    expect(loadLocalKybDraft(1)).toBeNull();
   });
 });

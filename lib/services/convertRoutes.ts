@@ -11,8 +11,14 @@
  * So the pair is the input and the rail is the output:
  *
  *   1. same currency, different account          → book transfer (free)
- *   2. EUR/GBP/USD ↔ USDC/USDT, no Stellar leg    → ramp
- *   3. every other pair of different currencies  → ledger conversion
+ *   2. any other pair of different currencies    → ledger conversion
+ *
+ * Own-account EUR/GBP/USD ↔ USDC/USDT used to go through Mboka's ramp
+ * (`POST /v1/conversions/quote` → aggregator orders). That path returns
+ * order-router errors ("Missing requirements for selected route") and
+ * hardcodes USDC on OnRamp, so Polygon USDT never got the credit. Own-account
+ * Convert always uses customer ledger FX now (Nuvion FX quote + book-transfer),
+ * matching partner-docs/customers/conversions.mdx.
  *
  * The ledger conversion endpoint picks its own sub-route — `direct` when both
  * accounts are Nuvion ledger accounts, `bridged` (CCTP via a Nuvion Base USDC
@@ -26,9 +32,6 @@
  * 422 carrying `data.supported`, which the UI renders.
  */
 
-import {
-  isRampFiatCurrency,
-} from "@/lib/services/conversions";
 import { isStellarNetwork } from "@/lib/stellar/network";
 
 /** The only stablecoins any convert rail accepts. */
@@ -73,6 +76,7 @@ export type ConvertRouteKind =
   /** One or both legs not chosen yet. Not an error. */
   | "incomplete"
   | "book_transfer"
+  /** @deprecated Own-account Convert no longer selects this; kept for quote UI typing. */
   | "ramp"
   | "ledger_fx"
   | "unsupported";
@@ -170,30 +174,9 @@ export function resolveConvertRoute(
     );
   }
 
-  // ── Route 2: EUR/GBP/USD ↔ stablecoin, no Stellar leg → ramp ────────────
-  //
-  // Mboka `POST /v1/conversions/quote`, whose `resolve_pair` accepts only
-  // EUR/GBP/USD against USDC|USDT. Anything the ramp can't price — another
-  // fiat, or an Element Stellar account (the ramp has no bridge) — falls
-  // through to the ledger conversion, which can.
   const stellar = isStellarLeg(src) || isStellarLeg(dst);
-  if (srcKind !== dstKind && !stellar) {
-    const fiat = srcKind === "fiat" ? src : dst;
-    const stable = srcKind === "fiat" ? dst : src;
-    if (isRampFiatCurrency(fiat.currency)) {
-      const onRamp = srcKind === "fiat";
-      return {
-        kind: "ramp",
-        summary: onRamp
-          ? `On-ramp — buys ${stable.currency} with your ${fiat.currency} balance.`
-          : `Off-ramp — sells ${stable.currency} into your ${fiat.currency} balance.`,
-        settlesVia: `Conversion order · ${src.currency} → ${dst.currency}`,
-        reason: "",
-      };
-    }
-  }
 
-  // ── Route 3: a Stellar leg → bridged ledger conversion ──────────────────
+  // ── Route 2: a Stellar leg → bridged ledger conversion ───────────────────
   //
   // An Element Stellar account isn't a Nuvion ledger account, so the
   // aggregator bridges it over CCTP via a Nuvion Base USDC account and
@@ -208,22 +191,18 @@ export function resolveConvertRoute(
     };
   }
 
-  // ── Route 3: every other pair → direct ledger conversion ───────────────
+  // ── Route 3: every other cross-currency pair → direct ledger conversion ─
   //
-  // Fiat ↔ fiat, stablecoin ↔ stablecoin, and fiat ↔ stablecoin the ramp
-  // won't price all go to the aggregator's customer conversions
-  // (`/v1/entities/{entity_id}/accounts/{account_id}/conversions/preview`),
-  // whose only pair rule is `from != to` once both currencies are in
-  // `_ALLOWED_CURRENCIES`. That is what makes USDC ↔ USDT work — and why it
-  // must NOT go through Mboka's `/v1/conversions/quote`, whose `resolve_pair`
-  // explicitly raises "stablecoin-to-stablecoin conversions are not
-  // supported".
+  // Fiat ↔ fiat, fiat ↔ stablecoin (including EUR/GBP/USD ↔ USDC/USDT), and
+  // stablecoin ↔ stablecoin all go to the aggregator's customer conversions
+  // (`…/accounts/{account_id}/conversions/preview`). That is Nuvion FX +
+  // book-transfer — not Mboka `/v1/conversions/quote` / corridor orders.
+  //
   // No currency gate here on purpose. The aggregator accepts any currency the
   // customer can hold, and every leg above came from their own accounts, so a
   // client-side list could only ever be wrong in one direction: refusing a
-  // pair the backend would have quoted. That is exactly what happened to
-  // KES → USD. An unquotable pair now returns a 422 naming both currencies,
-  // which is a better answer than a guess made here.
+  // pair the backend would have quoted. An unquotable pair returns a 422
+  // naming both currencies.
 
   return {
     kind: "ledger_fx",

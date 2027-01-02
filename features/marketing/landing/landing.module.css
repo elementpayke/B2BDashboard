@@ -3162,6 +3162,30 @@ html:has(.root) {
   text-decoration: none;
 }
 
+/* Self-serve signup tile (not in the design export): marigold, the band's warmest tile. */
+.talkToUs_open {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: var(--brand-marigold);
+  color: var(--brand-ink);
+  text-decoration: none;
+}
+
+.talkToUs_openIcon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--brand-indigo);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .talkToUs_338 {
   width: 46px;
   height: 46px;

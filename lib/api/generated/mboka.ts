@@ -323,7 +323,7 @@ export interface paths {
          * Update KYB profile
          * @description Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.
          *
-         *     Returns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one.
+         *     Returns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one, and `409` once the profile is submitted or approved.
          *
          *     **Enum values** (only include fields you are changing):
          *     - `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`
@@ -448,7 +448,7 @@ export interface paths {
          * Submit KYB for review
          * @description Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.
          *
-         *     Mboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ "payload": { ... } }`` only to merge optional overrides.
+         *     Mboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ "payload": { ... } }`` only to override descriptive fields; any other key returns 422.
          *
          *     **Required role:** `admin` or `operator`.
          */
@@ -1527,6 +1527,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Payout Batch
+         * @description Statement for one payout batch: a branded PDF or a clean CSV.
+         */
+        get: operations["export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/items/{item_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Payout Batch Item Receipt
+         * @description PDF receipt for one payout in a batch (proof of payment once paid).
+         */
+        get: operations["payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/sync": {
         parameters: {
             query?: never;
@@ -1661,6 +1701,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/payment-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Payment Links */
+        get: operations["list_payment_links_api_v1_entities__entity_id__payment_links_get"];
+        put?: never;
+        /** Create Payment Link */
+        post: operations["create_payment_link_api_v1_entities__entity_id__payment_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/entities/{entity_id}/payment-links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Payment Link */
+        get: operations["get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Payment Link */
+        patch: operations["update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch"];
         trace?: never;
     };
     "/v1/entities/{entity_id}/submit": {
@@ -3769,6 +3845,30 @@ export interface components {
             message: string;
             data?: components["schemas"]["OrderQuoteOut"] | null;
         };
+        /** ApiResponse[PaymentLinkDetailOut] */
+        ApiResponse_PaymentLinkDetailOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkDetailOut"] | null;
+        };
+        /** ApiResponse[PaymentLinkListOut] */
+        ApiResponse_PaymentLinkListOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkListOut"] | null;
+        };
+        /** ApiResponse[PaymentLinkOut] */
+        ApiResponse_PaymentLinkOut_: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            data?: components["schemas"]["PaymentLinkOut"] | null;
+        };
         /** ApiResponse[PublicLinkOut] */
         ApiResponse_PublicLinkOut_: {
             /** Status */
@@ -5126,7 +5226,7 @@ export interface components {
             role: components["schemas"]["MembershipRole"];
             /**
              * Accept Url
-             * @description Optional frontend URL for the invite email button (token appended as query).
+             * @description Optional frontend URL for the invite email button (token appended as query). Must be on PUBLIC_BASE_URL or a CORS_ALLOW_ORIGINS origin; otherwise ignored.
              */
             accept_url?: string | null;
         };
@@ -6025,16 +6125,22 @@ export interface components {
          *     they must already be submitted via ``POST …/documents/submit`` and
          *     ``POST …/shareholders/documents``.
          *
-         *     Pass ``payload`` only to merge extra or override keys for the upstream verifier.
+         *     ``payload`` may only override the descriptive keys in
+         *     ``SUBMIT_OVERRIDE_KEYS`` (controller); any other key is rejected.
          */
         KybSubmitIn: {
             /**
              * Payload
-             * @description Optional keys merged on top of the auto-built business payload.
+             * @description Optional descriptive keys merged on top of the auto-built business payload.
              */
             payload?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Captcha Token
+             * @description Cloudflare Turnstile token. Required only when the server has TURNSTILE_KYB_ENABLED.
+             */
+            captcha_token?: string | null;
         };
         /**
          * KybSummaryOut
@@ -6345,6 +6451,8 @@ export interface components {
             fees?: {
                 [key: string]: unknown;
             } | null;
+            /** @description OffRamp only: how the crypto leg is funded. Null for OnRamp. */
+            funding?: components["schemas"]["OrderFundingOut"] | null;
         };
         /**
          * OrderFailureOut
@@ -6368,6 +6476,40 @@ export interface components {
              * @description `edit_recipient`, `retry` or `contact_support`.
              */
             fix: string;
+        };
+        /**
+         * OrderFundingOut
+         * @description How the OffRamp crypto leg is being funded (accept response).
+         *
+         *     ``state``:
+         *     - ``manual`` — no custodial wallet; the payer sends to ``payment_instructions``.
+         *     - ``auto_funded`` — the aggregator sent from the custodial wallet during accept.
+         *     - ``submitted`` — Mboka sent from the custodial wallet (``tx_hash`` set).
+         *     - ``pending`` — custodial send not confirmed yet; Mboka retries automatically.
+         *       The user must NOT be asked to deposit manually.
+         */
+        OrderFundingOut: {
+            /**
+             * State
+             * @description Funding state for the OffRamp crypto leg.
+             * @enum {string}
+             */
+            state: "manual" | "pending" | "submitted" | "auto_funded";
+            /**
+             * Custodial
+             * @description True when Mboka (not the user) is responsible for sending the crypto.
+             */
+            custodial: boolean;
+            /**
+             * Tx Hash
+             * @description On-chain hash or `partner_send:{id}` reference once sent.
+             */
+            tx_hash?: string | null;
+            /**
+             * Next Attempt At
+             * @description When state='pending': next automatic retry time.
+             */
+            next_attempt_at?: string | null;
         };
         /**
          * OrderListOut
@@ -6551,7 +6693,7 @@ export interface components {
             country: string;
             /**
              * Local Amount
-             * @description Fiat amount. Required for OnRamp. On Stellar OffRamp, may be sent instead of (or with) ``crypto_amount`` to quote in KES.
+             * @description Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``).
              */
             local_amount?: number | string | null;
             /**
@@ -6565,7 +6707,7 @@ export interface components {
             recipient?: components["schemas"]["PIIBlock"] | null;
             /**
              * Crypto Amount
-             * @description OffRamp crypto amount. Required for EVM OffRamps. On Stellar OffRamp, provide this or ``local_amount``.
+             * @description Crypto amount. OffRamp: you-send lock (XOR with ``local_amount``). OnRamp: you-receive lock — crypto landed after rate/fee (XOR with ``local_amount``).
              */
             crypto_amount?: number | string | null;
             /**
@@ -6810,6 +6952,136 @@ export interface components {
              */
             expires_at?: string | null;
         };
+        /** PaymentLinkCreateIn */
+        PaymentLinkCreateIn: {
+            /**
+             * Account Id
+             * @description CAD, EUR or GBP account that receives the money.
+             */
+            account_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Amount
+             * @description Fixed amount in the account currency, e.g. 250.00.
+             */
+            amount: string;
+            /**
+             * Kind
+             * @default reusable
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /** Description */
+            description?: string | null;
+        };
+        /** PaymentLinkDetailOut */
+        PaymentLinkDetailOut: {
+            /** Id */
+            id: string;
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "paid";
+            /** Methods */
+            methods: string[];
+            /** Account Id */
+            account_id: string;
+            /** Paid Count */
+            paid_count: number;
+            /** Paid Total */
+            paid_total: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Payments */
+            payments: components["schemas"]["PaymentLinkPaymentOut"][];
+        };
+        /** PaymentLinkListOut */
+        PaymentLinkListOut: {
+            /** Payment Links */
+            payment_links: components["schemas"]["PaymentLinkOut"][];
+        };
+        /** PaymentLinkOut */
+        PaymentLinkOut: {
+            /** Id */
+            id: string;
+            /** Url */
+            url: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "one_time" | "reusable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "paid";
+            /** Methods */
+            methods: string[];
+            /** Account Id */
+            account_id: string;
+            /** Paid Count */
+            paid_count: number;
+            /** Paid Total */
+            paid_total: string;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /** PaymentLinkPaymentOut */
+        PaymentLinkPaymentOut: {
+            /** Id */
+            id: string;
+            /** Method */
+            method: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "paid" | "failed" | "expired";
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Payer Name */
+            payer_name?: string | null;
+            /** Payer Email */
+            payer_email?: string | null;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /** PaymentLinkUpdateIn */
+        PaymentLinkUpdateIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused";
+        };
         /** PaymentRequestCreateIn */
         PaymentRequestCreateIn: {
             /**
@@ -6855,6 +7127,13 @@ export interface components {
             rows: components["schemas"]["PayoutBatchRowIn"][];
             /** Idempotency Key */
             idempotency_key?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Allow Partial
+             * @default false
+             */
+            allow_partial: boolean;
         };
         /** PayoutBatchRowIn */
         PayoutBatchRowIn: {
@@ -6881,6 +7160,8 @@ export interface components {
             memo?: string | null;
             /** Reference */
             reference?: string | null;
+            /** Network */
+            network?: string | null;
         };
         /**
          * PayoutIn
@@ -11148,6 +11429,79 @@ export interface operations {
             };
         };
     };
+    export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "csv";
+            };
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                account_id: string;
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                account_id: string;
+                batch_id: number;
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sync_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__sync_post: {
         parameters: {
             query?: never;
@@ -11426,6 +11780,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_payment_links_api_v1_entities__entity_id__payment_links_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkListOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_payment_link_api_v1_entities__entity_id__payment_links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentLinkCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentLinkUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaymentLinkOut_"];
                 };
             };
             /** @description Validation Error */

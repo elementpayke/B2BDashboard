@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -114,6 +115,34 @@ describe("SendFlow — who are you paying", () => {
     expect(screen.getByRole("button", { name: /Interac.*Coming soon/ })).toBeDisabled();
     click(/Between my accounts/);
     expect(internal).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the Mboka book transfer from Mboka to Mboka, with no coming-soon badge", () => {
+    const onMbokaTransfer = vi.fn();
+    render(<SendFlow {...baseProps({ sendMethodChosen: false, sendMethodKey: null, onMbokaTransfer })} />);
+    const row = screen.getByRole("button", { name: /Mboka to Mboka/ });
+    expect(row).toBeEnabled();
+    expect(row).not.toHaveTextContent(/soon/i);
+    fireEvent.click(row);
+    expect(onMbokaTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables Mboka to Mboka with the reason when there is no account to pay from", () => {
+    const onMbokaTransfer = vi.fn();
+    render(
+      <SendFlow
+        {...baseProps({
+          sendMethodChosen: false,
+          sendMethodKey: null,
+          onMbokaTransfer,
+          mbokaTransferDisabledReason: "Open a bank account first.",
+        })}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /Mboka to Mboka/ });
+    expect(row).toBeDisabled();
+    expect(row).toHaveAttribute("title", "Open a bank account first.");
+    expect(row).not.toHaveTextContent(/soon/i);
   });
 
   it("selects the method and moves to the country step", () => {
@@ -397,9 +426,48 @@ describe("SendFlow — amount", () => {
     expect(screen.getByText("You have 900.00 USDT.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     const button = screen.getByRole("button", { name: "Send the maximum of 900.00 USD" });
-    expect(button).toHaveTextContent("Send 900.00 instead");
+    expect(button).toHaveTextContent("Send 900.00 USD instead");
     fireEvent.click(button);
     expect(max).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every digit typed past the max, says why and holds Continue", () => {
+    const max = "0.55";
+    function Harness() {
+      const [amount, setAmount] = React.useState("");
+      const over = Number(amount) > Number(max);
+      return (
+        <SendFlow
+          {...baseProps({
+            sendAmount: amount,
+            setSendAmount: (e: React.ChangeEvent<HTMLInputElement>) => setAmount(e.target.value),
+            sendMaxAmount: max,
+            sendMaxCurrency: "USDT",
+            onMaxSendAmount: () => setAmount(max),
+            sendLimitError: over ? "You have 0.55 USDT available." : null,
+          })}
+        />
+      );
+    }
+    render(<Harness />);
+    toBankAmount();
+    const box = screen.getByLabelText("Amount (USD)");
+    for (const typed of ["2", "20", "200"]) fireEvent.change(box, { target: { value: typed } });
+    expect(box).toHaveValue("200");
+    expect(screen.getByText("You have 0.55 USDT available.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("labels Max in the funding wallet's asset, not the box's currency", () => {
+    render(
+      <SendFlow
+        {...baseProps({ sendMaxAmount: "0.55", sendMaxCurrency: "USDT", onMaxSendAmount: vi.fn() })}
+      />,
+    );
+    toBankAmount();
+    const button = screen.getByRole("button", { name: "Send the maximum of 0.55 USDT" });
+    expect(button).toHaveTextContent("Use max · 0.55 USDT");
+    expect(button).not.toHaveTextContent("USD ");
   });
 
   it("hides the maximum when there is no handler for it", () => {
@@ -1000,5 +1068,55 @@ describe("Interac", () => {
     expect(screen.getByLabelText(/Security question/)).toBeInTheDocument();
     click(/Back/);
     expect(heading("Send money")).toBeInTheDocument();
+  });
+});
+
+describe("SendFlow — China rails", () => {
+  const idFields = [
+    {
+      key: "identification_type",
+      label: "Recipient ID type",
+      value: "",
+      options: [
+        { value: "L", label: "Business licence (company)" },
+        { value: "P", label: "Passport" },
+      ],
+    },
+    { key: "identification_number", label: "Recipient ID number", value: "" },
+  ];
+
+  it("picks the recipient's ID type from a list", () => {
+    const setExtra = vi.fn();
+    render(<SendFlow {...baseProps({ sendExtraFields: idFields, setSendExtraField: setExtra })} />);
+    toBankAccount();
+    choose(/^Recipient ID type:/, "Business licence (company)");
+    expect(setExtra).toHaveBeenCalledWith("identification_type", "L");
+    expect(screen.getByLabelText("Recipient ID number")).toBeInTheDocument();
+  });
+
+  it("shows the ID type's error and the ID number's hint", () => {
+    const fields = [
+      { ...idFields[0], error: "Choose the recipient’s ID type." },
+      { ...idFields[1], hint: "As printed on the ID or business licence" },
+    ];
+    render(<SendFlow {...baseProps({ sendExtraFields: fields })} />);
+    toBankAccount();
+    expect(screen.getByText("Choose the recipient’s ID type.")).toBeInTheDocument();
+    expect(screen.getByText("As printed on the ID or business licence")).toBeInTheDocument();
+  });
+
+  it("takes an Alipay email or phone with the wallet's own hint and a text keypad", () => {
+    render(
+      <SendFlow
+        {...baseProps({
+          sendRecipientLabel: "Alipay email or mobile number",
+          sendRecipientHint: "Use the email or mobile number on the recipient’s Alipay account.",
+        })}
+      />,
+    );
+    toBankAccount();
+    const box = screen.getByLabelText("Alipay email or mobile number");
+    expect(box).not.toHaveAttribute("inputmode", "tel");
+    expect(screen.getByText("Use the email or mobile number on the recipient’s Alipay account.")).toBeInTheDocument();
   });
 });

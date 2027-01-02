@@ -57,7 +57,7 @@ rejects string-literal keys.
 | Order status lifecycle | `GET /v1/orders/{merchant_order_id}` | Post-accept, `lib/hooks/useOrderStatus.ts` polls with exponential backoff (2s → 30s cap) until the order reaches a terminal status (`completed`/`failed`/`refunded`/`canceled`) or freezes (`frozen`, needs manual review — not terminal, see `app/services/orders/status.py` `_ALLOWED_TRANSITIONS`). On terminal, it invalidates `["transactions"]`, `["transactions-page"]`, `["transaction", id]`, and `["dashboard-summary"]` so the rest of the app reflects the settled order without a manual refresh. Wired into the tx detail modal and the send-modal success step. |
 | Reports | derived from `dashboard summary` + `transactions` | Volume-by-day and success-rate are computed client-side from fetched transactions, not hardcoded. |
 | Invoices | `GET /v1/invoices/summary`, `GET/POST /v1/invoices/drafts`, `POST /v1/invoices`, `GET /v1/invoices`, `GET /v1/invoices/{id}`, `GET /v1/invoices/{id}/payments`, `POST /v1/invoices/{id}/payments/manual`, `POST /v1/invoices/{id}/pdf`, `POST /v1/invoices/{id}/send`, `POST /v1/invoices/{id}/send-reminder`, `POST /v1/invoices/{id}/cancel`, `POST /v1/invoices/{id}/duplicate`, `POST /v1/invoices/{id}/mark-paid` | Full handoff UI on the Invoices screen (list, detail, 3-step create, share sheet). **No hosted payment links** in the UI — customers pay via PDF instructions. Invoice customers (create-flow picker) are dashboard BFF-only: `GET/POST /api/invoice-customers`. **Stellar USDC** auto-reconciles on inbound credits; **USDT / M-Pesa / bank** show on the PDF and can be recorded via manual payment or mark-paid until automated matching ships. |
-| Verification | `GET /api/auth/me` → `kyb_summary.profile.kyb_status`; full KYB wizard via `GET/POST/PATCH /api/businesses/{id}/kyb/*` | **Customer-vault semantics (partner `/partner/customers*` upstream):** requirements → profile → docs → `POST …/kyb/submit` → poll. Status stays **`pending`** through initiate/profile/docs (vault `incomplete`); only final submit flips to **`submitted`** (vault `pending_review` / “In review”). After submit, FE calls `POST …/kyb/status/poll` (sync from vault) and may use `GET …/kyb/status` for cached reads. Money CTAs and deposit-account creation stay gated until `kyb_status === "approved"`. Multipart uploads go through `/api/mboka/...`. |
+| Verification | `GET /api/auth/me` → `kyb_summary.profile.kyb_status`; full KYB wizard via `GET/POST/PATCH /api/businesses/{id}/kyb/*` | **Customer-vault semantics (partner `/partner/customers*` upstream):** requirements → profile → docs → `POST …/kyb/submit` → poll. Status stays **`pending`** through initiate/profile/docs (vault `incomplete`); only final submit flips to **`submitted`** (vault `pending_review` / “In review”). After submit, FE calls `POST …/kyb/status/poll` (sync from vault) and may use `GET …/kyb/status` for cached reads. Money CTAs and deposit-account creation stay gated until `kyb_status === "approved"`. Multipart uploads go through `/api/mboka/...`. **Save as you go:** each Continue in the wizard saves that screen with `POST …/kyb/profile` (first save) or `PATCH …/kyb/profile` (after), sending only that screen's fields (`buildSectionPayload`: business details, activity, or `registered_address`). Owners are saved only at the end of their step, because PATCH replaces the whole `associates` list. Unsaved typing on the current screen is kept in `sessionStorage` (`lib/services/kybDraftStore.ts`, this tab only, never ID numbers/BVN/NIN, cleared on submit and sign-out) and merged over the saved profile on reload. Owner `residential_address` has no `street2` in `AssociateAddressIn`, so the apartment line is appended to `street`. **Changes requested:** a `rejected` profile carries `reviewer_notes` and `review_findings.items[]` (`key`, `label`, `result` pass/fail, `reason`) from the partner webhook; the Verification page lists failed items and resubmits through the same `POST …/kyb/submit`. **Errors:** a 422 arrives as `{message: "Validation error", data: {errors: [{loc: "body.website", msg: "Value error, …"}]}}`; `lib/services/kybErrors.ts` (`parseKybError`) maps each `loc` to its wizard field, shows the backend's reason under that field, and takes the user to that screen. Submit's `Missing: …` items are matched to document cards (marked and reopened on Documents) or to fields. 409 on `registration_number` goes on that field; 5xx/502/413 get plain messages. The UI never shows a bare "Validation error". `lib/services/kybFieldQuality.ts` runs the backend's KYB junk-input checks (`app/utils/kyb/field_quality.py` on main: business name, identifiers, website domain, E.164 phone) in the browser first. `lib/services/kyb.contract.test.ts` checks every payload against `lib/api/openapi.json`. |
 | Developer / API keys | `POST/GET/PATCH/DELETE /api-keys/*`, `POST /api-keys/{id}/revoke`, `POST /api-keys/{id}/rotate` | Keeps the original three-row design (secret key / webhook URL / webhook signing secret). The list endpoint (`ApiKeyListOut`) omits `webhook_url`/`webhook_secret`, so each key's detail is fetched via `GET /api-keys/{id}` to fill those rows. Full plaintext key exists only in the create/rotate response — that key's row auto-reveals with working Reveal/Copy; for every other key those two buttons render in place but disabled, with a title explaining the key is only shown once. |
 | Ops liquidity | `GET /v1/liquidity/stellar` | Admin-gated developer panel for the current Stellar stable swap book. Shows pairs plus `refreshed_at`; no trading UI on the merchant nav. |
 | Collect Fund (stablecoin) | `GET …/deposit-instructions` (entity account) + ready FinancialAccount rails | **USDC on Element EVM rails** process into Stellar USDC home (CCTP). **EURC/USDT on Stellar only** convert via Aquarius. Fund modal copy must not imply EURC on Base/EVM or instant cross-rail credit. Intermediate CCTP rows appear as `processing` on `GET /v1/transactions` (`cctp_*`). |
@@ -68,13 +68,14 @@ rejects string-literal keys.
 | Add money — fiat accounts (USD/EUR/GBP…) | bootstrap `fiatAccounts` / `GET …/deposit-accounts`, `POST /v1/iban/accounts/{id}/sync` | Active and pending non-Interac fiat accounts are listed on the Add money account step. Choosing one asks how the money comes in: **Bank transfer** shows its own bank details (`buildDepositAccountDetailSections` + `resolveDepositDisclaimer`, `features/deposit/FiatAccountDetails.tsx`), each copyable; pending accounts say the details aren’t ready. **Mobile money / African bank** (EUR/USD/GBP when `planAfricanFundOrchestration(...).canRunAfricanOnRamp`) runs the OnRamp into the Polygon USDT account and background-converts into the fiat account (`openAfricanFundOnRamp({id, currency})`). **Open banking** (EUR/GBP with an entity) opens `FundPaymentRequestModal`. Opening one runs the same one-time instructions sync as the account-detail modal when `needsDepositInstructionsSync` is true. **Fund inside an account** opens this flow with that account chosen (`fundFromAccountTarget`): a stablecoin wallet starts at the method step, a CAD account with an entity goes to Interac, any other fiat account opens on that fiat method step. |
 | Wallets — Move (book transfer) | `POST …/book-transfers/preview`, `POST …/book-transfers` | Same-currency VA→VA via Mboka. |
 | Wallets — Bank payout | `GET …/payout-methods`, `POST …/payouts/preview|confirm` | Single payout UI; methods discovered from Aggregator. |
-| Payouts (send to many) | `POST /v1/payouts/batches/preview\|confirm`, `GET …/accounts/{account_id}/payout-batches[/{id}]`, `POST …/{id}/sync`, `GET …/{id}/export?format=pdf\|csv`, `GET …/{id}/items/{item_id}/receipt` | Behind `NEXT_PUBLIC_SEND_TO_MANY=1` (`features/payouts`). See Payouts mapping notes below. |
+| Payouts (send to many) | `POST /v1/payouts/batches/preview\|confirm`, `GET …/accounts/{account_id}/payout-batches[/{id}]`, `POST …/{id}/sync`, `GET …/{id}/export?format=pdf\|csv`, `GET …/{id}/items/{item_id}/receipt` | On by default (`features/payouts`); `NEXT_PUBLIC_SEND_TO_MANY=0` switches it off. See Payouts mapping notes below. |
+| Payment links | `GET/POST /v1/entities/{entity_id}/payment-links`, `GET/PATCH …/payment-links/{link_id}`; public (BFF only): `GET /api/public/v1/payment-links/{id}`, `POST …/{id}/estimate`, `POST …/{id}/quotes`, `POST …/{id}/payments`, `GET …/{id}/payments/{payment_id}[/checkout|/instructions]` | `features/payment-links` (Commerce → Payment links) and the public `/pay/{id}` page. See Payment links notes below. |
 | Saved recipients | `GET/POST/DELETE /api/saved-recipients` | Tenant-scoped; encrypts account numbers at rest; prefers Vercel KV when configured. |
 | Send money ("by country" tab) | `POST /v1/orders/quote`, `POST /v1/orders/{quote_id}/accept`, `GET /v1/supported/catalog` | OffRamp payout flow. See mapping notes below. |
 | Send money ("Stablecoin" tab) | `GET /v1/entities`, `GET /v1/entities/{id}/accounts`, `GET /v1/collect/cctp/supported-chains`, `POST /v1/accounts/{account_id}/sends/preview`, `POST /v1/accounts/{account_id}/sends` | Phase 4 account-native send. **USDC** sources from the Element Stellar home; dest chips are Collect-supported EVM chains + Stellar (`0x…` or `G…`). **USDT** remains same-chain Base/Polygon. Preview → confirm with **required** `Idempotency-Key`. No CCTP jargon in UI. See Account-send mapping notes below. |
 | Add money (`features/deposit/DepositFlow.tsx`) — mobile money / bank | `POST /v1/orders/quote` (`order_type: OnRamp`), `POST /v1/orders/{quote_id}/accept` | Fiat-in top-up to the business treasury wallet. Shows `payment_instructions` after accept (momo STK prompt or bank coordinates). Reuses `GET /v1/supported/catalog` for OnRamp provider `networkId`, `useOrderStatus` for post-accept polling, and `Idempotency-Key` on quote. See OnRamp mapping notes below. |
-| Convert (intra FX) | Ramp: `POST /v1/conversions/quote` → accept → `GET /v1/conversions/{id}`. Ledger (incl. Stellar): `POST …/accounts/{id}/conversions/preview` → confirm → poll `GET …/conversions/{cvj_*}` when `route: bridged`. Stellar swaps: `POST /v1/stellar/swaps/quote\|confirm` | **Own-account Convert only** (credits the user’s fiat VA — not remittance OffRamp). Pair routing in `lib/services/convertRoutes.ts`: same-currency → book transfer; EUR/GBP/USD ↔ non-Stellar USDC/USDT → ramp; any Stellar USDC leg → **bridged ledger FX** (CCTP staging, minutes; poll `cvj_*`). Destinations are user-owned accounts. **Convertible currencies** = every fiat the customer can hold (Nuvion catalog incl. KES/TZS/ZAR, plus fiats opened on their entity) + USDC/USDT; no client-side list (`lib/services/conversions.ts` keeps none). A junk code → `422` + `data.supported` (live set), rendered by `describeLedgerConversionError`; a pair Nuvion won't price → `422 pair_not_supported`. **Stellar USDC → owned fiat**: preview ensures the internal Base USDC staging account (reused if it exists, created otherwise — the user never opens it), confirm starts `cvj_*`, CCTP mints to staging, ledger FX credits the held destination. Reverse for owned fiat → Stellar USDC. Fiat ↔ fiat is direct ledger FX, no staging. While staging is still opening → `409 bridge_account_pending` (show "setup in progress", retry). The user must already hold the destination account. UI copy says Convert / account names, never CCTP. OffRamp remains the external payout path. Min amount **1.00**. **UI Settled / Converted only when confirm `status` is `completed`** — a direct FX that returns `pending` shows Converting (not Done); never invent `completed` when status is missing. |
-| Cards | `GET/POST /v1/entities/{entity_id}/accounts/{account_id}/cards`, freeze/unfreeze, `GET …/cards/{card_id}/transactions`, `GET …/card-transactions`, **SSE** `GET …/card-transactions/watch` | **Active fiat USD only**. Local-first spend on Mboka (lazy Aggregator backfill when empty). Live spend via SSE `card.transaction` / `card.status` (`useCardTransactionsLive`). PAN/CVV on create/credentials only. |
+| Convert (intra FX) | Ledger: `POST …/accounts/{id}/conversions/preview` → confirm → poll `GET …/conversions/{cvj_*}` when `route: bridged`. Stellar swaps: `POST /v1/stellar/swaps/quote\|confirm`. Legacy Phase-3 `POST /v1/conversions/quote` is **not** used for own-account Convert. | **Own-account Convert only** (credits another of the user’s accounts — not remittance OnRamp/OffRamp). Pair routing in `lib/services/convertRoutes.ts`: same-currency fiat → book transfer; **every** other cross-currency pair of owned accounts (any bank fiat ↔ USDC/USDT, fiat↔fiat, USDC↔USDT) → **ledger FX**; any Stellar USDC leg → **bridged ledger FX** (CCTP staging, minutes; poll `cvj_*`). Destinations are user-owned accounts. **Convertible currencies** = every fiat the customer can hold (Nuvion catalog incl. NGN/KES/TZS/ZAR, plus fiats opened on their entity) + USDC/USDT; no client-side list. A junk code → `422` + `data.supported` (live set), rendered by `describeLedgerConversionError`; a pair Nuvion won't price → `422 pair_not_supported`. **Stellar USDC → owned fiat**: preview ensures the internal Base USDC staging account (reused if it exists, created otherwise — the user never opens it), confirm starts `cvj_*`, CCTP mints to staging, ledger FX credits the held destination. Reverse for owned fiat → Stellar USDC. Fiat ↔ fiat is direct ledger FX, no staging. While staging is still opening → `409 bridge_account_pending` (show "setup in progress", retry). The user must already hold the destination account. UI copy says Convert / account names, never CCTP. OnRamp/OffRamp remain the external corridor paths. Min amount **1.00**. No user reference/narration required (confirm uses auto `idempotency_key`). **UI Settled / Converted only when confirm `status` is `completed`** — a direct FX that returns `pending` shows Converting (not Done); never invent `completed` when status is missing. |
+| Cards | `GET/POST /v1/entities/{entity_id}/accounts/{account_id}/cards`, freeze/unfreeze, `DELETE …/cards/{card_id}`, `GET …/cards/{card_id}/transactions`, `GET …/card-transactions`, **SSE** `GET …/card-transactions/watch` | **Active fiat USD only**. The Cards page lists cards from **every** active fiat USD account (`resolveUsdFundingAccounts`, one `issued-cards` query per account); card actions use the card's own `entity_id`/`account_id`. Create card has a **Funded from** picker over those accounts (first = primary). Card spend list + live SSE still follow the primary USD account. `DELETE …/cards/{card_id}` removes a card that **failed to issue** (`status: failed`, no PAN): Mboka marks its mirror row `closed` (hidden from list); live cards get a validation error (closing those needs a partner call not exposed yet). Local-first spend on Mboka (lazy Aggregator backfill when empty). Live spend via SSE `card.transaction` / `card.status` (`useCardTransactionsLive`). PAN/CVV on create/credentials only. |
 | Support / Help | `POST /v1/support/issues` | Help modal (sidebar + More sheet) shows public channels `info@elementpay.net` and WhatsApp `+254 720 752314`, plus an authenticated issue form. Mboka emails `SUPPORT_ADMIN_EMAILS` (env, comma-separated) with session context and Reply-To set to the customer. |
 | Receive (fiat tab) | `GET /v1/iban/accounts` | Shows real IBAN/bank deposit coordinates from issued currency accounts (Track 3). No balances — coordinates only. |
 | Receive (stablecoin tab) | `GET /v1/entities/{id}/accounts` (+ summary treasury for EVM) | Network chips: Base, Ethereum, Polygon, Solana, and **Stellar** (Stellar hidden for USDT). Stellar shows the ready entity USDC deposit address (`G…`) — never the EVM treasury `0x`. Missing Stellar wallet fails closed with a clear message. Ethereum/Solana have no custodial account rail; they still show the EVM treasury when present. |
@@ -93,7 +94,7 @@ rejects string-literal keys.
 > Team is live against Mboka membership APIs (`lib/services/team.ts`).
 > Cards issuing is live against active fiat USD (`lib/services/cards.ts`).
 > Card spend/authorizations (including declined) load via `…/card-transactions` (`lib/services/cardTransactions.ts`). Sandbox lists may still be empty when the partner does not simulate spend.
-> Card create / freeze / unfreeze / credentials require `money:write` (viewers can list/read only).
+> Card create / freeze / unfreeze / remove / credentials require `money:write` (viewers can list/read only).
 
 ## Account-send mapping notes (`lib/services/accountSends.ts`)
 
@@ -131,6 +132,7 @@ rejects string-literal keys.
 
 - UI: the full-screen Add money flow (`features/deposit/DepositFlow.tsx`) replaced `components/deposit/DepositModal.tsx`. Its steps (account → method → country → provider → amount → check and pay) drive the same DashboardApp deposit state and handlers; nothing about the wire calls changed.
 - There is no OnRamp estimate endpoint, so the amount step shows limits only and says the fee and rate come on the next step. The quote (`POST /v1/orders/quote`) is fetched on Continue and is the first time figures are shown.
+- Minimum deposit: Mboka requires every OnRamp to be worth at least 5 USD (`ONRAMP_MIN_DEPOSIT_USD`), in any currency. `GET /v1/supported/catalog` carries `min_deposit_usd` at the top level and `min_deposit` on each `onramp.countries[]` and `international_bank.currencies[]` row, and raises on-ramp provider `min_amount` to it. The amount step shows the higher of the provider minimum and `min_deposit` (`withMinDeposit`); when the receive side is locked it checks `min_deposit_usd` for dollar assets (`receiveMinDeposit`). Without these fields only provider limits apply. A smaller amount returns `422` with `data.code: "below_minimum_deposit"`, `field`, `min_amount`, `currency` and `min_amount_usd`; `minimum_deposit_unverified` means the amount could not be valued and the user should retry.
 - After accept, the result screen maps `GET /v1/orders/{id}` status: `completed` → Money received; `failed`/`refunded`/`canceled`/`expired` → Not completed; anything else → waiting (mobile money: Check your phone). Bank rails show the accepted `payment_instructions` with the quoted fee.
 
 - Always `order_type: "OnRamp"` (fiat in → crypto to the business treasury wallet).
@@ -217,6 +219,22 @@ Mapping rules:
 - **Request budget**: Mboka limits requests per peer per minute (`AUTH_FLOOD_GENERAL_PER_MINUTE`, default 60) and the BFF is one peer, so polling and the estimate debounce are deliberately no faster than the existing order tracker.
 - **Empty responses fail closed**: every `unifiedSendsApi` call throws `ApiRequestError` (502) when the envelope has no `data`, so a missing quote is never treated as a price.
 
+### Payout rails paid from a fiat balance (China, UK, US)
+
+Source: Mboka-Backend PR [#410](https://github.com/elementpayHQ/Mboka-Backend/pull/410) (`app/services/send_routing/catalog.py`, `planner.py`, `legs.py`) and Aggregator PRs [#1536](https://github.com/elementpayHQ/element-pay-aggregator/pull/1536) / [#1540](https://github.com/elementpayHQ/element-pay-aggregator/pull/1540) (`payout-methods` rows). Africa is never paid over these rails (Mboka provider policy).
+
+- **Rails** are the `options.destinations` with `source_account_ids` (`payoutRailDestinations`). For CNY: "China bank transfer" (wire), "CIPS" (when switched on), "Alipay" / "WeChat Pay" (when switched on) and "SWIFT". GBP adds "Faster Payments"; USD adds "RTP" and "Zelle".
+- **Pay from** (`payoutRailSources`): the rail's own balance first, then the business's other fiat balances. Paying a CNY rail from USD is quoted by the backend as a ledger FX leg into the CNY account, then the payout; the picker labels those balances "converted to CNY". Stablecoin wallets cannot pay these rails.
+- **Amount** (`payoutQuoteAmount`): sent as typed, in the rail's currency or the paying balance's (`amount_currency`); anything else asks for the rail's currency. Nothing is converted in the browser.
+- **Limits** come from `destination.limits` (`destinationLimits`), which the Aggregator publishes per rail: CNY wire / CIPS 420 – 35,593,243 CNY, Zelle 1 – 100,000 USD.
+- **Timing** (`payoutRailArrival`): wallets "Usually arrives the same day"; CNY bank transfers and SWIFT "Usually arrives in 1–3 business days".
+- **Recipient fields** come from `required_fields` (`recipientExtraFields`) and go in `recipient.details`:
+  - CNY rails need `identification_type` (picked from `L` business licence, `P` passport, `N` national ID, `D` driving licence, `T` tax ID), `identification_number` and `identification_issuing_country`. Type `L` also sends `beneficiary_type: "business"`, so the recipient is paid under its registered name.
+  - Faster Payments needs `sort_code` (6 digits, sent without dashes) and an 8-digit account number.
+  - Wallet rails (`account_field.type === "wallet_identifier"`) take an email or an international phone number in the account box; Zelle needs a US number (`+1` and 10 digits). The backend infers `wallet_identifier_type`.
+- **Saved recipients** keep a rail's non-secret details (SWIFT/BIC, sort code, ID type …) encrypted at rest; the ID number is never saved (see `docs/saved-recipients.md`).
+- **Fees**: CNY and Zelle rails have no ElementPay fee row yet, so the quote shows the provider's fee only until finance adds one.
+
 ### Interac e-Transfer send (`features/send/InteracSend.tsx`, `lib/services/interacSend.ts`)
 
 Source: Mboka-Backend PR `feat/interac-send` (`app/services/send_routing/catalog.py`, `legs.py`), Aggregator `app/services/psp/nuvion/transfers/bank_payout.py`, Nuvion https://docs.nuvion.co/api-reference/transfers.
@@ -233,7 +251,7 @@ Source: Mboka-Backend PR `feat/interac-send` (`app/services/send_routing/catalog
 
 Not wired yet: saved recipients still use the local store (`/v1/recipients` exists on the backend), the SSE stream (`/v1/sends/{id}/events`) is not proxied by the BFF, and `POST /v1/sends` returns 503 `sends_unavailable` wherever `UNIFIED_SENDS_EXECUTION_ENABLED` is off on the backend.
 
-## Payouts — send to many (`lib/services/sendToMany.ts`, `features/payouts/`) — behind `NEXT_PUBLIC_SEND_TO_MANY=1`
+## Payouts — send to many (`lib/services/sendToMany.ts`, `features/payouts/`) — on by default (`NEXT_PUBLIC_SEND_TO_MANY=0` is the kill switch)
 
 Source: local checkout `../Mboka-Backend`, branch `feat/bulk-payouts-v2-main` (`app/controllers/payout_batches.py`, `app/schema/payout_batches.py`, `app/services/payouts/*`).
 
@@ -248,6 +266,33 @@ Source: local checkout `../Mboka-Backend`, branch `feat/bulk-payouts-v2-main` (`
 - **Fail closed**: a total that can't be priced (`totals.complete: false`, e.g. Stellar path with the catalog down) shows `—` and the button reads "Send to N people", never `0.00`; a run that can't load shows an error state.
 - **Statuses**: once no row is queued or sending, the run's status is derived from the row counts (`runStatus`), so a roll-up Mboka hasn't written yet never leaves a finished payment on Sending. Run `processing`→Sending, `completed`→Completed, `partially_failed`→Needs attention, `failed`→Failed. Row `pending`→Queued, `processing`→Sending, `completed`→Paid, `failed`→Failed with `failure_code` explained in plain words (`explainItemFailure`). `unconfirmed` means Mboka couldn't confirm a payout: it is never re-sent automatically.
 - **Drafts**: unsent people are kept in `sessionStorage` per business (`features/payouts/draft.ts`); preview tokens are never stored.
+
+## Payment links (`lib/services/paymentLinks.ts`, `features/payment-links/`, `lib/server/payLinkProxy.ts`)
+
+Source: Mboka-Backend PR [#412](https://github.com/elementpayHQ/Mboka-Backend/pull/412) (`app/routes/payment_links.py`, `app/controllers/payment_links.py`, `app/schema/payment_links.py`, `docs/api/PAYMENT_LINKS.md`). Each payer attempt is a payment request on the business's own account, so money settles straight into it.
+
+| Step | Call | Notes |
+|------|------|-------|
+| List / open | `GET /v1/entities/{entity_id}/payment-links[/{link_id}]` (`money:read`) | `QK.paymentLinks` / `QK.paymentLink`. Detail adds `payments[]` (`pending`/`paid`/`failed`/`expired`). `paid_count` / `paid_total` count settled payments only. |
+| Create | `POST /v1/entities/{entity_id}/payment-links` (`money:write`) with `account_id`, `title`, `amount` (string, 2 dp; omitted when `amount_mode` is `open`), `kind`, `description`, `methods`, `amount_mode`, `min_amount`, `max_amount`, `expires_at`, `allow_cross_currency`, `pay_methods` (other held currencies → methods left on, e.g. `{"KES": ["mpesa"]}`) | The picker lists every owned account with its flag or coin mark; ready accounts with a live rail (`linkAccountChoices`) can be chosen. The merchant turns methods on per currency. Response `url` is `PAYMENT_LINK_BASE_URL/pay/{id}`. Mboka must commit the create or the next list / `/pay/{id}` load is a 404. |
+| Pause / resume | `PATCH …/payment-links/{link_id}` with `status: active\|paused` | A paid one-time link can't be reopened. |
+| Payer: country first | `pay_options[]` on the public link: `{country_code, currency, methods}`, one row per payer country (`country_code` null for stablecoins) | `/pay/{id}` reads `x-vercel-ip-country` / `cf-ipcountry` on the server and passes it as a hint; `startPayOption` picks that country when the link takes it, the only currency otherwise, or asks the payer to pick. `normalizePublicLink` builds the same list from `methods` + `pay_currencies` when the backend sends none. |
+| Payer: paying from other African countries | `GET /api/pay/{id}/collect/networks?country_code=UG&method=momo_collect\|bank_collect`, `POST /api/pay/{id}/collect/quotes` (`method`, `country_code`, `network_id`, `phone` in E.164, `payer {name, email}`, `identity {dob, id_type, id_number, address, additional_id_number?}`, optional `amount` in the link currency), then `POST /api/pay/{id}/payments` with the method and the `quote_id` | On any link whose business holds a ready USDT·Polygon, USDC·Base or USDC·Solana account: the money settles there and, when that is not the link's account, is converted into it. `methodsForAccount(account, accounts)` mirrors the backend rule; the backend is the authority. `pay_options` carries one row per country (15) in its own currency, skipping countries the link already serves directly. Each network is listed by name on the pay page (`payChoices`); a bank is one "Bank transfer" row with the bank picked in the details step. The collection partner's fee is only known from the quote, so the page shows "Shown before you pay" until then and always asks the payer to confirm the exact amount. After starting, `next` is `ussd`, `instructions` or `checkout`. ID details are not stored anywhere. |
+| Payer: fields and failures | `payer.email` is optional for `momo`, `mpesa` and wallet transfers; a failed payment may carry `failure_reason` (`cancelled`, `declined`, `insufficient_funds`, `wrong_pin`, `timed_out`) | `needsEmail` / `payerFormErrors` mirror the backend rule and the BFF drops an empty email. `failureView` turns the reason into copy; with none it shows the generic failure. |
+| Payer: load | `GET /api/pay/{id}` → Mboka `GET /api/public/v1/payment-links/{id}` | Same-origin BFF (`app/api/pay/**`); the payer's IP is forwarded signed (`x-mboka-client-ip`) for Mboka's per-payer rate limit. `QK.publicPaymentLink`. |
+| Payer: estimate | `POST /api/pay/{id}/estimate` with `method`, `pay_currency`, optional `country_code`, `amount`, `side` (`pay` when the payer typed their own currency, `receive` for the link's) → `{pay_amount, pay_currency, receive_amount, receive_currency, rate, fee, exact}` | Locks nothing. Called as the payer types (300 ms after they stop, `QK.publicLinkEstimate`) and once for a fixed-amount link paid in another currency. `fee` is null when only the collection partner can say; `rate` is null when nothing is converted. Not called when the payer pays in the link's own currency: the page checks the link's limits itself. |
+| Payer: quote | `POST /api/pay/{id}/quotes` with `pay_currency`, `method`, optional `amount` (always in the link currency) | Called when the payer presses pay in another currency. If the locked `pay_amount` equals the estimate on the button the payment starts in the same press; otherwise the page shows the locked amount and asks again. An expired quote is replaced on the next press. |
+| Payer: start | `POST /api/pay/{id}/payments` with `method`, `payer {name, email?, phone?, channel?}`, optional `country_code`, `amount`, `quote_id` | BFF checks same origin, caps the body at 4 KB and rebuilds it from known fields. Returns `next`: `checkout`, `interac_email`, `instructions`, `ussd`, or `none`. Phones are sent in E.164 (`+254712345678`) from `<PhoneInput>` with the payer country's code; Tanzania's network goes in `payer.channel`. |
+| Payer: bank | `GET /api/pay/{id}/payments/{payment_id}/checkout` | Mboka answers 303 to the bank checkout (https, allow-listed host, fetched at redirect time, never in JSON); the BFF passes only an https `Location` on with `Referrer-Policy: no-referrer`, otherwise sends the payer back to `/pay/{id}?payment=…&bank=unavailable`. |
+| Payer: status | `GET /api/pay/{id}/payments/{payment_id}` | `QK.publicLinkPayment`; polls 3 s → 15 s backoff while `pending`. |
+| Payer: receipt | `payer.email` on `POST /api/pay/{id}/payments` (and on the collection quote) | Mboka emails the payer a receipt when the payment is paid, only if they gave an email. Methods that need an email (bank, Interac, collection) require it; mobile money and wallet transfers offer it as optional ("Email for your receipt"). The paid screen says where the receipt is going when this browser knows the address. The business gets its own short email from Mboka; nothing for the dashboard to call. |
+| Payer: errors | Any `/api/pay/**` call | `payCall` throws `PayError {message, status, field}`. Mboka names the field in `data.field` (`phone`, `amount`) on a 400; the page reopens that step and shows the message under the field. Anything else shows as one alert above the pay button with what was typed kept. No answer at all reads "We couldn’t reach Mboka. Check your connection and try again."; a 429 reads "Too many tries. Wait a minute, then try again." |
+| Payer: phone numbers | none | `lib/services/phone.ts` holds the length of a mobile number per calling code and `lib/services/orders.ts` (`localDigits`) the three countries whose leading 0 is part of the number (Côte d'Ivoire, Congo, Benin). They mirror `PHONE_RULES` in Mboka's `app/services/payment_links.py`; `PayPage.test.tsx` holds one number per country as people type it and the E.164 that must be sent. |
+
+- **Fail closed**: an unreachable Mboka is a 502 "We couldn't load this payment…"; a paused/paid link, an inactive account or a business that can't move money is a 409 from Mboka and the page says the link isn't taking payments. Unknown shapes from the public endpoints throw (`normalizePublicLink` / `normalizePublicPayment`).
+- **Copy**: methods show as "Pay by bank", "Interac e-Transfer", "Bank transfer", "Mobile money", "M-Pesa", "Crypto checkout" and "Wallet transfer" (a transfer into a stablecoin account); the processor is never named.
+- **Invoices are unchanged**: the invoice UI still has no hosted payment links (`FORBIDDEN_INVOICE_UI_STRINGS`). A link payment doesn't reconcile an invoice, so link-from-invoice waits for invoice matching on Mboka.
+- **Not on dev**: Mboka `dev` has no client-IP signing, so payer rate limits there key on the proxy address.
 
 ## Stellar inbound account-credit mapping notes (`lib/services/accountCredits.ts`, `lib/services/transactions.ts`)
 
@@ -287,27 +332,26 @@ credits when the endpoint is absent.
 
 ## Transaction history filters & pagination (`lib/services/transactions.ts`, `lib/hooks/useTransactionsPage.ts`)
 
-`GET /v1/transactions` takes **no query parameters** — it always returns the
-newest 50 rows for the authenticated business/user (`TransactionListOut` is
-just `{items, total}`, no `limit`/`offset` echo, and the repository call
-underneath hard-defaults to `limit=50, offset=0`). There is no way to move
-past row 50 or filter server-side through that endpoint today.
+`GET /v1/transactions` accepts optional `status`, `q`, `direction`
+(`in`/`out`), `currency` (ISO code), `since` (ISO-8601), `limit` (≤100) and
+`offset`. Every filter runs on the server over the full history (Mboka
+#448, M-03), so the screen has no "latest 50" mode: the status chips, the
+Incoming/Outgoing chips, the currency and date filters and search all go
+through `transactionsApi.listPage` → `useTransactionsPage`. Status buckets
+match the row badge (M-12): `processing` is Pending (including card
+holds), `failed` is Failed/Declined, and canceled or expired rows are
+Canceled, not Failed. The Date filter sends local midnight N days ago so
+the query key is stable all day. Page 1 of the unfiltered All view still
+merges the unpaginated feed with Horizon-only wallet rows.
 
-`GET /v1/orders` is a **same-scope, same-underlying-row** view (both read
-`merchant_orders`, filtered by the same `business_id`/`user_id` principal
-rule) that *does* accept `status`, `limit` (≤200), and `offset`, and echoes
-them back in `OrderListOut`. So the dedicated Transactions screen's status
-filter chips and Prev/Next pagination are powered by
-`ordersApi.list({status, limit, offset})`
-(`lib/services/orders.ts`), with each `OrderOut` row mapped back into the
-existing `Transaction` shape via `mapOrderToTransaction`
-(`lib/services/transactions.ts`) — including deriving `direction` from
-`order_type` (`OnRamp` → `in`, `OffRamp` → `out`), which mirrors the
-backend's own projection (`app/domain/order_direction.py`) since `OrderOut`
-has no `direction` field of its own. `OrderOut.id` is the same
-`MerchantOrder.id` used by `GET /v1/transactions/{id}` and
-`useOrderStatus`, so the tx detail modal and live-status polling work
-unchanged against rows sourced from either endpoint.
+Payout rows may carry `payment.party_name` (the recipient, M-02). A failed
+or canceled row whose fee was only quoted reads `fee_status: "not_charged"`
+(shown as "6.00 USD not charged"); an inbound Stellar credit carries
+`fee_amount: "0"` (shown as "No fee", M-01).
+
+When the API rejects the new params (an older build), `listPage` falls back
+to `GET /v1/orders` (`status`, `limit`, `offset`), mapped back into the
+`Transaction` shape via `mapOrderToTransaction`.
 
 `GET /v1/transactions/{id}` also returns `provider`, `psp_transaction_id`,
 `order_type`, and a `payment` object when available (`party_name`,
@@ -354,22 +398,23 @@ the order is terminal (`completed`/`failed`/`refunded`/`canceled`) or frozen
 frozen order to later resolve). On terminal it invalidates the transactions
 list, that transaction's own detail query, and the dashboard summary.
 
-## Convert mapping notes (`lib/services/conversions.ts`)
+## Convert mapping notes (`lib/services/convertRoutes.ts`, `ledgerConversions.ts`)
 
-- Partner ledger FX supports **fiat ↔ USDC|USDT** (EUR / GBP / USD). There is
-  no direct EUR↔USD rail.
-- Dashboard modes:
-  - **Fiat → Stablecoin** / **Stablecoin → Fiat**: one quote → accept (USDC or USDT).
-  - **EUR ↔ USD**, and the other pairs among the three supported fiat
-    currencies (EUR↔GBP, GBP↔USD): two hops via a ready USDC
-    FinancialAccount — hop 1 source fiat→USDC, hop 2 USDC→destination fiat.
-    Hop 1 settles before hop 2 is quoted, so the UI pins itself to hop 2
-    first — a failed hop-2 quote stays retryable from the USDC bridge.
-- Quote/accept go through `POST /v1/conversions/quote` and
-  `POST /v1/conversions/{quote_id}/accept` (Mboka Phase 3). Requires locally
-  synced `FinancialAccount` IDs (populated when listing IBAN / entity
-  accounts). Accept defaults its `Idempotency-Key` to the quote id, so a user
-  retry after a timeout cannot settle the same conversion twice.
+- **Convert ≠ OnRamp/OffRamp.** Own-account Convert always uses customer ledger
+  FX (`POST …/accounts/{id}/conversions/preview` → confirm). Corridor top-ups
+  and payouts stay on `orders/quote`. Legacy Phase-3 `POST /v1/conversions/quote`
+  is not selected by Convert routing.
+- Pair routing: same-currency fiat → book transfer; every other owned-account
+  pair (any bank fiat ↔ USDC/USDT, fiat↔fiat, USDC↔USDT) → ledger FX; Stellar
+  USDC leg → bridged ledger FX (`cvj_*`).
+- Quotable currencies are whatever the customer holds (Nuvion catalog + USDC/
+  USDT). Nuvion decides pair pricing; unquotable → `422 pair_not_supported`.
+- Confirm uses an auto `idempotency_key` (from the preview token when omitted).
+  That key is hashed into Nuvion `unique_reference` and **must stay unique per
+  conversion** — never reuse or truncate distinct keys into the same reference.
+  No user reference/narration field on Convert today; if one is added later it
+  must not be the sole uniqueness key (append a unique suffix, or keep
+  uniqueness on `idempotency_key` / `unique_reference` only).
 
 ## Africa → fiat VA fund (`/v1/funds/africa-to-fiat`)
 
@@ -406,7 +451,7 @@ list, that transaction's own detail query, and the dashboard summary.
    `lib/services/team.ts` + Team screen (admin manage, members view) and
    `/team/accept`.
 2. **Cards**: ~~no data model exists~~ **Issuing + spend list wired** — virtual cards on active fiat USD via partner `…/cards` (`lib/services/cards.ts`); spend/authorizations via Mboka `…/card-transactions` and `…/cards/{id}/transactions` (`lib/services/cardTransactions.ts`). Card **funding** (acquiring charges) remain a follow-up; sandbox spend is often empty per partner docs.
-3. **KYB wizard**: ~~build the real multi-step business-verification form~~ **Done (Track 5)** — `components/verification/*` + `lib/services/kyb.ts` drive `POST/PATCH …/kyb/profile`, `PUT …/kyb/address`, `POST …/kyb/initiate` (status remains **pending** until final submit), multipart `POST …/kyb/documents`, `POST …/documents/submit`, `POST …/shareholders`, `POST …/shareholders/documents`, `POST …/kyb/submit` → **submitted**, then `POST …/kyb/status/poll`. Upstream is partner **customer vault** (`/partner/customers*`); Mboka paths stay `/api/businesses/{id}/kyb/*`. Tier 3 institutional upgrade modal remains simulated.
+3. **KYB wizard**: ~~build the real multi-step business-verification form~~ **Done (Track 5)** — `features/kyb/*` + `lib/hooks/useKybWizard.ts` + `lib/services/kyb.ts` drive `POST/PATCH …/kyb/profile`, `PUT …/kyb/address`, `POST …/kyb/initiate` (status remains **pending** until final submit), multipart `POST …/kyb/documents`, `POST …/documents/submit`, `POST …/shareholders`, `POST …/shareholders/documents`, `POST …/kyb/submit` → **submitted**, then `POST …/kyb/status/poll`. Upstream is partner **customer vault** (`/partner/customers*`); Mboka paths stay `/api/businesses/{id}/kyb/*`. Tier 3 institutional upgrade modal remains simulated.
 4. **Send modal — Stablecoin tab**: ~~no backend endpoint for direct
    wallet-to-wallet transfers~~ **Done (Track 8)** — Phase 4
    `POST /v1/accounts/{id}/sends/preview` → confirm with required

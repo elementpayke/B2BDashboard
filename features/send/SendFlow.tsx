@@ -228,20 +228,38 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   const providerPicked =
     picked.provider || (p.sendIsCrypto ? chains.length === 1 : providers.length <= 1);
 
-  const isPhone = /phone|mobile/i.test(p.sendRecipientLabel || "");
+  // "Email or mobile number" (wallet rails) takes either, so not a phone keypad.
+  const isPhone =
+    /phone|mobile/i.test(p.sendRecipientLabel || "") && !/email/i.test(p.sendRecipientLabel || "");
   const extraFields = p.sendExtraFields || [];
-  const renderExtraField = (f: (typeof extraFields)[number]) => (
-    <Field key={f.key} label={f.label} error={f.error || undefined}>
-      <Input
-        className="h-14"
+  const renderExtraField = (f: (typeof extraFields)[number]) =>
+    f.options ? (
+      <ChoicePicker
+        key={f.key}
+        id={`send-extra-${f.key}`}
+        label={f.label}
+        title={f.label}
         value={f.value}
-        onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
-        placeholder={f.placeholder}
-        autoComplete="off"
-        spellCheck={false}
+        options={f.options}
+        onChange={(value) => p.setSendExtraField?.(f.key, value)}
+        placeholder="Select…"
+        searchable={f.options.length > 8}
+        compactSheet={f.options.length <= 8}
+        hint={f.hint}
+        error={f.error}
       />
-    </Field>
-  );
+    ) : (
+      <Field key={f.key} label={f.label} error={f.error || undefined} hint={f.hint}>
+        <Input
+          className="h-14"
+          value={f.value}
+          onChange={(e) => p.setSendExtraField?.(f.key, e.target.value)}
+          placeholder={f.placeholder}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </Field>
+    );
   const accountReady =
     Boolean(p.sendRecipient.trim()) &&
     (p.sendIsCrypto || Boolean(p.sendRecipientName.trim())) &&
@@ -323,7 +341,9 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
     const known = saved.some(
       (r) => r.railType === p.sendMethodKey && r.accountNumber.replace(/\s+/g, "") === account,
     );
-    if (saveForLater && !known && recipientName) p.onSaveRecipientDetails();
+    if (saveForLater && !known && account && (recipientName || p.sendMethodKey !== "crypto")) {
+      p.onSaveRecipientDetails();
+    }
     go("amount");
   };
 
@@ -615,9 +635,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <PickRow
               leading={<MethodMark method="direct" />}
               title="Mboka to Mboka"
-              meta="Another business on Mboka"
-              soon
-              onClick={() => {}}
+              meta="Another business on Mboka, by its Mboka number"
+              soon={!p.onMbokaTransfer}
+              disabled={Boolean(p.mbokaTransferDisabledReason)}
+              hint={p.mbokaTransferDisabledReason || undefined}
+              onClick={() => p.onMbokaTransfer?.()}
             />
             {internalMethod ? (
               <PickRow
@@ -947,9 +969,11 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
           hint={
             p.sendIsCrypto
               ? `Check it accepts ${p.sendAssetCode} on ${p.sendChainLabel}.`
-              : isPhone
-                ? "Local numbers like 07… switch to international format when you leave the field."
-                : "Check the number with the recipient."
+              : p.sendRecipientHint
+                ? p.sendRecipientHint
+                : isPhone
+                  ? "Local numbers like 07… switch to international format when you leave the field."
+                  : "Check the number with the recipient."
           }
         >
           <Input
@@ -1023,6 +1047,8 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
   } else {
     const amountInvalid = Boolean(p.sendLimitError || p.sendBalanceError);
     const unit = p.sendIsCrypto ? p.sendAssetCode : p.sendAmountCurrency;
+    // The funding wallet's asset when its balance is the limit (USDT, not USD).
+    const maxUnit = p.sendMaxCurrency || unit;
     body = (
       <>
         <StepHeading
@@ -1092,10 +1118,10 @@ export default function SendFlow({ containerRef, ...p }: SendFlowProps) {
             <Button
               variant="link"
               onClick={maxAction}
-              aria-label={`Send the maximum of ${p.sendMaxAmount} ${p.sendAmountCurrency}`}
+              aria-label={`Send the maximum of ${p.sendMaxAmount} ${maxUnit}`}
             >
               {amountInvalid ? "Send " : "Use max · "}
-              <span className="font-mono">{p.sendMaxAmount}</span>
+              <span className="font-mono">{p.sendMaxAmount}</span> {maxUnit}
               {amountInvalid ? " instead" : ""}
             </Button>
           ) : null}

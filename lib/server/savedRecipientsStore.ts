@@ -5,7 +5,7 @@
  * 1. Vercel KV REST (`KV_REST_API_URL` + `KV_REST_API_TOKEN`) — multi-instance
  * 2. Local JSON file at `.data/saved-recipients.json` (dev)
  *
- * Sensitive `accountNumber` is encrypted at rest (AES-256-GCM) when
+ * Sensitive `accountNumber` and `details` values are encrypted at rest (AES-256-GCM) when
  * `SAVED_RECIPIENTS_ENCRYPTION_KEY` is set (or derived from
  * `NEXTAUTH_SECRET` / `SESSION_SECRET` as a last resort).
  */
@@ -86,18 +86,30 @@ function decryptAccountNumber(stored: string): string {
   }
 }
 
+function mapDetails(
+  details: Record<string, string> | undefined,
+  fn: (value: string) => string,
+): Record<string, string> | undefined {
+  if (!details) return undefined;
+  return Object.fromEntries(Object.entries(details).map(([key, value]) => [key, fn(value)]));
+}
+
 function reveal(recipient: SavedRecipient): SavedRecipient {
-  return {
+  const out: SavedRecipient = {
     ...recipient,
     accountNumber: decryptAccountNumber(recipient.accountNumber),
   };
+  if (recipient.details) out.details = mapDetails(recipient.details, decryptAccountNumber);
+  return out;
 }
 
 function seal(recipient: SavedRecipient): SavedRecipient {
-  return {
+  const out: SavedRecipient = {
     ...recipient,
     accountNumber: encryptAccountNumber(recipient.accountNumber),
   };
+  if (recipient.details) out.details = mapDetails(recipient.details, encryptAccountNumber);
+  return out;
 }
 
 async function kvGet(businessId: number): Promise<SavedRecipient[]> {
@@ -205,6 +217,7 @@ export async function createSavedRecipient(
     createdAt: now,
     updatedAt: now,
   };
+  if (input.details) recipient.details = { ...input.details };
   const sealed = seal(recipient);
 
   if (kvConfigured()) {

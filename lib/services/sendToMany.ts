@@ -37,20 +37,20 @@ const STELLAR_RE = /^G[A-Z2-7]{55}$/;
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const PHONE_RE = /^\+?[0-9 ()-]{6,}$/;
 
-const DIAL: Array<[string, string, string, number]> = [
-  // prefix, country, name, minimum digits incl. country code
-  ["254", "KE", "Kenya", 12],
-  ["256", "UG", "Uganda", 12],
-  ["255", "TZ", "Tanzania", 12],
-  ["250", "RW", "Rwanda", 12],
-  ["233", "GH", "Ghana", 12],
-  ["234", "NG", "Nigeria", 13],
-  ["237", "CM", "Cameroon", 12],
-  ["221", "SN", "Senegal", 12],
-  ["225", "CI", "Côte d’Ivoire", 13],
-  ["260", "ZM", "Zambia", 12],
-  ["265", "MW", "Malawi", 12],
-  ["27", "ZA", "South Africa", 11],
+const DIAL: Array<[string, string, string, number, string]> = [
+  // prefix, country, name, minimum digits incl. country code, local currency
+  ["254", "KE", "Kenya", 12, "KES"],
+  ["256", "UG", "Uganda", 12, "UGX"],
+  ["255", "TZ", "Tanzania", 12, "TZS"],
+  ["250", "RW", "Rwanda", 12, "RWF"],
+  ["233", "GH", "Ghana", 12, "GHS"],
+  ["234", "NG", "Nigeria", 13, "NGN"],
+  ["237", "CM", "Cameroon", 12, "XAF"],
+  ["221", "SN", "Senegal", 12, "XOF"],
+  ["225", "CI", "Côte d’Ivoire", 13, "XOF"],
+  ["260", "ZM", "Zambia", 12, "ZMW"],
+  ["265", "MW", "Malawi", 12, "MWK"],
+  ["27", "ZA", "South Africa", 11, "ZAR"],
 ];
 
 function digits(value: string): string {
@@ -77,7 +77,14 @@ export function destinationKind(destination: string): "stellar" | "evm" | "phone
   return "unknown";
 }
 
-const CHAINS = new Set(["base", "polygon", "ethereum"]);
+/** Chains a 0x wallet can be paid on. */
+export const WALLET_CHAINS = ["Base", "Polygon", "Ethereum"] as const;
+const CHAINS = new Set(WALLET_CHAINS.map((c) => c.toLowerCase()));
+
+/** Countries people can be paid in by phone, with their local currency. */
+export function payoutCountries(): Array<{ code: string; name: string; currency: string }> {
+  return DIAL.map(([, code, name, , currency]) => ({ code, name, currency }));
+}
 
 /** Common mobile money networks per country — quick picks only; Mboka matches the name against its live catalog. */
 const MOBILE_NETWORKS: Record<string, string[]> = {
@@ -95,6 +102,32 @@ const MOBILE_NETWORKS: Record<string, string[]> = {
 
 export function mobileNetworksFor(country: string): string[] {
   return MOBILE_NETWORKS[(country || "").trim().toUpperCase()] ?? [];
+}
+
+/** Network or chain choices that fit this person's destination and country. */
+export function networkOptionsFor(p: Pick<Person, "destination" | "country">): string[] {
+  const kind = destinationKind(p.destination);
+  if (kind === "evm") return [...WALLET_CHAINS];
+  if (kind === "stellar") return ["Stellar"];
+  const country = (p.country || countryFromPhone(p.destination) || "").trim().toUpperCase();
+  const mobile = country ? mobileNetworksFor(country) : Array.from(new Set(Object.values(MOBILE_NETWORKS).flat()));
+  return kind === "phone" ? mobile : [...mobile, ...WALLET_CHAINS];
+}
+
+/**
+ * Currency choices: the person's local currency first, then `extra` (e.g.
+ * the funding accounts' currencies), then every payout country's currency.
+ */
+export function currencyOptionsFor(p: Pick<Person, "destination" | "country">, extra: readonly string[] = []): string[] {
+  const country = (p.country || countryFromPhone(p.destination) || "").trim().toUpperCase();
+  const local = DIAL.find(([, c]) => c === country)?.[4];
+  const all = [local, ...extra.map((c) => c.toUpperCase()), ...DIAL.map(([, , , , c]) => c)].filter((c): c is string => Boolean(c));
+  return Array.from(new Set(all));
+}
+
+/** Nothing typed yet: no name, destination or amount. */
+export function isBlankPerson(p: Person): boolean {
+  return !(p.name || "").trim() && !(p.destination || "").trim() && !(p.amount || "").trim();
 }
 
 /** What a person needs fixed before they can be paid. Empty means ready. */

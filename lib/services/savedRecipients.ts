@@ -25,6 +25,8 @@ export type SavedRecipient = {
   provider?: string | null;
   /** Crypto rail only — e.g. Base, Polygon, Stellar. */
   network?: string | null;
+  /** Rail fields (SWIFT/BIC, sort code, ID type …); never an ID number. */
+  details?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 };
@@ -37,7 +39,31 @@ export type SavedRecipientCreate = {
   currency?: string | null;
   provider?: string | null;
   network?: string | null;
+  details?: Record<string, string>;
 };
+
+/**
+ * Rail details a saved recipient may keep. Anything else is dropped, so ID
+ * numbers and other personal data are never written to the address book.
+ */
+export const SAVEABLE_DETAIL_KEYS: ReadonlySet<string> = new Set([
+  "routing_number",
+  "bank_name",
+  "swift_bic",
+  "iban",
+  "account_type",
+  "country",
+  "bank_code",
+  "bank_institution_number",
+  "transit_number",
+  "sort_code",
+  "beneficiary_email",
+  "beneficiary_address_line_1",
+  "beneficiary_city",
+  "beneficiary_postal_code",
+  "identification_type",
+  "identification_issuing_country",
+]);
 
 export type SavedRecipientList = {
   items: SavedRecipient[];
@@ -53,6 +79,7 @@ export type SendFormRecipientFields = {
   currency: string | null;
   provider: string | null;
   network: string | null;
+  details?: Record<string, string>;
 };
 
 export const SAVED_RECIPIENT_LIMITS = {
@@ -60,6 +87,7 @@ export const SAVED_RECIPIENT_LIMITS = {
   labelMax: 120,
   accountNumberMax: 256,
   optionalMax: 64,
+  detailMax: 128,
 } as const;
 
 export type SavedRecipientValidationError = {
@@ -179,23 +207,45 @@ export function parseCreateSavedRecipientInput(
     };
   }
 
-  return {
-    ok: true,
-    value: {
-      label,
-      accountNumber,
-      railType,
-      countryCode: countryCode ? countryCode.toUpperCase() : null,
-      currency: currency ? currency.toUpperCase() : null,
-      provider,
-      network,
-    },
+  const details = parseDetails(raw.details);
+  if (typeof details === "string") {
+    return { ok: false, message: details, field: "details" };
+  }
+
+  const value: SavedRecipientCreate = {
+    label,
+    accountNumber,
+    railType,
+    countryCode: countryCode ? countryCode.toUpperCase() : null,
+    currency: currency ? currency.toUpperCase() : null,
+    provider,
+    network,
   };
+  if (details) value.details = details;
+  return { ok: true, value };
+}
+
+/** Allowed, trimmed rail details; null when none; an error message when malformed. */
+function parseDetails(raw: unknown): Record<string, string> | null | string {
+  if (raw == null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) return "details must be an object";
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!SAVEABLE_DETAIL_KEYS.has(key)) continue;
+    if (typeof value !== "string") return `details.${key} must be a string`;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > SAVED_RECIPIENT_LIMITS.detailMax) {
+      return `details.${key} must be ≤ ${SAVED_RECIPIENT_LIMITS.detailMax} characters`;
+    }
+    out[key] = trimmed;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /** Map a saved row onto the Send modal form field names. */
 export function toSendFormFields(recipient: SavedRecipient): SendFormRecipientFields {
-  return {
+  const fields: SendFormRecipientFields = {
     recipientName: recipient.label,
     recipient: recipient.accountNumber,
     railType: recipient.railType,
@@ -204,6 +254,8 @@ export function toSendFormFields(recipient: SavedRecipient): SendFormRecipientFi
     provider: recipient.provider ?? null,
     network: recipient.network ?? null,
   };
+  if (recipient.details) fields.details = { ...recipient.details };
+  return fields;
 }
 
 /** Short one-line summary for picker rows (e.g. "Jane · Mobile money · •••5678"). */

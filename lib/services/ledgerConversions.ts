@@ -65,6 +65,9 @@ export function isCompletedConversionStatus(status: string | null | undefined): 
 
 /** Short label per stage, for the progress list. `stage` carries the sentence. */
 export const CONVERSION_STAGE_LABELS: Record<string, string> = {
+  // Direct FX can echo the provider's raw first state (H-13 showed "new").
+  new: "Submitted",
+  submitted: "Submitted",
   pending: "Accepted",
   converting: "Converting to USDC",
   processing_onchain: "Moving USDC on-chain",

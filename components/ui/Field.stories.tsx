@@ -18,3 +18,12 @@ export const MonoAmount: Story = {
   args: { label: "Amount", hint: "Min 1.00 USDC", children: <Input mono inputMode="decimal" placeholder="0.00" /> },
 };
 export const Disabled: Story = { args: { children: <Input disabled value="Mboka Business Ltd" readOnly /> } };
+
+/** Long forms (business verification): sentence-case label, readable hint and error. */
+export const FormLabel: Story = {
+  args: { label: "Legal business name", labelStyle: "form", hint: "As shown on your certificate of incorporation." },
+};
+export const FormLabelOptional: Story = { args: { label: "Tax ID", labelStyle: "form", optional: true, hint: "Your KRA PIN." } };
+export const FormLabelError: Story = {
+  args: { label: "Legal business name", labelStyle: "form", error: "Enter your business’s legal name." },
+};

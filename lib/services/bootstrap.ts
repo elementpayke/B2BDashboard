@@ -102,6 +102,7 @@ function mapFiat(row: BootstrapAccount): DepositAccount {
     iban: row.iban ?? null,
     bic: row.bic ?? null,
     bank_name: row.bank_name ?? null,
+    display_name: row.display_name ?? null,
     account_number: row.account_number ?? null,
     bank_code: row.bank_code ?? null,
     reference: row.reference ?? null,
@@ -185,7 +186,7 @@ export function mapBootstrap(raw: BootstrapOut): DashboardBootstrap {
         ? {
             id: identity.business_id,
             name: identity.business_name?.trim() || "Your business",
-            legal_name: null,
+            legal_name: identity.business_name?.trim() || null,
             country: "",
             status: "active",
             kyb_verified: identity.kyb_status === "approved",

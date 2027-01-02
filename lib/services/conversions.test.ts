@@ -27,6 +27,12 @@ describe("validateConvertAmount", () => {
     expect(() => validateConvertAmount("0.99")).toThrow(/Minimum convert amount/);
     expect(() => validateConvertAmount("")).toThrow(/Minimum convert amount/);
   });
+
+  it("keeps fiat-to-fiat at 1.00 and bridged stablecoin at 5.00", () => {
+    expect(validateConvertAmount("1.00")).toBe("1.00");
+    expect(() => validateConvertAmount("4.99", 5)).toThrow(/Minimum convert amount is 5.00/);
+    expect(validateConvertAmount("5.00", 5)).toBe("5.00");
+  });
 });
 
 describe("pickPreferredConvertAccountId", () => {

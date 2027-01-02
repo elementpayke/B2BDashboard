@@ -5,6 +5,7 @@ export type DashboardScreen =
   | "transactions"
   | "invoices"
   | "payouts"
+  | "paymentLinks"
   | "reports"
   | "cards"
   | "verification"
@@ -36,6 +37,7 @@ export const DASHBOARD_NAV_ITEMS: NavigationItem[] = [
     ? [{ key: "payouts", label: "Payouts", icon: "⇉", group: "Money" } satisfies NavigationItem]
     : []),
   { key: "invoices", label: "Invoices", icon: "▤", group: "Commerce" },
+  { key: "paymentLinks", label: "Payment links", icon: "⇗", group: "Commerce" },
   { key: "reports", label: "Reports", icon: "↗", group: "Insights" },
   { key: "verification", label: "Verification", icon: "✓", group: "Workspace" },
   { key: "team", label: "Team", icon: "◉", group: "Workspace" },

@@ -152,6 +152,39 @@ describe("ConvertComposer — one screen for from, to and amount", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
+  it("won't take a minus sign or letters, and says why (M-10)", () => {
+    const onAmount = vi.fn();
+    render(<ConvertComposer {...props({ amount: "", onAmount })} />);
+    const field = screen.getByRole("textbox", { name: "Amount to convert, USD" });
+    fireEvent.change(field, { target: { value: "-5" } });
+    expect(onAmount).toHaveBeenLastCalledWith("5");
+    expect(screen.getByRole("alert")).toHaveTextContent(/numbers only.*can’t be negative/);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(field, { target: { value: "12a" } });
+    expect(onAmount).toHaveBeenLastCalledWith("12");
+    fireEvent.change(field, { target: { value: "12.5" } });
+    expect(onAmount).toHaveBeenLastCalledWith("12.5");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("asks for an amount above 0 and doesn't price a zero", () => {
+    vi.useFakeTimers();
+    const onRefreshQuote = vi.fn();
+    render(<ConvertComposer {...props({ amount: "0", onRefreshQuote })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount above 0.");
+    act(() => {
+      vi.advanceTimersByTime(AUTO_QUOTE_DELAY_MS * 2);
+    });
+    expect(onRefreshQuote).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("keeps Continue in a bar pinned to the bottom of the screen", () => {
+    render(<ConvertComposer {...props({ quote: quote() })} />);
+    const bar = screen.getByRole("button", { name: "Continue" }).closest("[data-slot='convert-actions']");
+    expect(bar).toHaveClass("sticky", "bottom-0");
+  });
+
   it("shows the price breakdown with the fee and who pays it, then continues", () => {
     render(<ConvertComposer {...props({ quote: quote() })} />);
     const to = screen.getByRole("group", { name: "To" });

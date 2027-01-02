@@ -32,6 +32,7 @@ type SavedRecipient = {
   currency?: string | null;    // corridor fiat / asset, e.g. "KES" | "USDC"
   provider?: string | null;    // momo/bank provider id or label
   network?: string | null;     // crypto only: "Base" | "Polygon" | …
+  details?: Record<string, string>; // payout-rail fields (SWIFT/BIC, sort code, ID type …)
   createdAt: string;           // ISO-8601
   updatedAt: string;
 };
@@ -44,6 +45,7 @@ type SavedRecipientCreate = {
   currency?: string | null;
   provider?: string | null;
   network?: string | null;
+  details?: Record<string, string>;
 };
 
 type SavedRecipientList = {
@@ -74,6 +76,7 @@ All responses use the shared dashboard envelope:
 - Extra UI-only fields such as `countryName` are ignored
 - `network` — required when `railType === "crypto"` (sent for crypto sends); otherwise optional / may be `null`
 - Optional fields trimmed; empty string → `null`
+- `details` — optional object of strings (≤ 128 chars each). Only the keys in `SAVEABLE_DETAIL_KEYS` (`lib/services/savedRecipients.ts`) are kept; anything else is dropped. A recipient's ID number (`identification_number`) is never saved: the sender types it again for each payment. Values are encrypted at rest like `accountNumber`.
 - Max **100** recipients per business (soft limit; `400` when exceeded)
 
 ### Delete

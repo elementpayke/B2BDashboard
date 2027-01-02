@@ -318,26 +318,43 @@ const NOTICE_TONES = {
   danger: "bg-destructive-tint text-destructive-text",
   warning: "bg-warning-tint text-warning-text",
   info: "bg-accent text-accent-foreground",
+  success: "bg-success-tint text-success-text",
+  neutral: "bg-muted text-foreground",
 } as const;
 
 export function Notice({
   tone,
   role = "alert",
   id,
+  title,
+  action,
   children,
 }: {
   tone: keyof typeof NOTICE_TONES;
   role?: "alert" | "status" | "note";
   id?: string;
+  /** Bold first line; with it the notice gets roomier padding. */
+  title?: React.ReactNode;
+  /** A button under the message (e.g. "Try again"). */
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  if (title == null && action == null) {
+    return (
+      <div
+        id={id}
+        role={role}
+        className={cn("rounded-xl px-4 py-3 text-body-lg leading-body", NOTICE_TONES[tone])}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
-    <div
-      id={id}
-      role={role}
-      className={cn("rounded-xl px-4 py-3 text-body-lg leading-body", NOTICE_TONES[tone])}
-    >
-      {children}
+    <div id={id} role={role} className={cn("flex flex-col gap-2 rounded-xl p-4", NOTICE_TONES[tone])}>
+      {title != null ? <p className="font-display text-title font-bold">{title}</p> : null}
+      <div className="text-body-lg leading-body">{children}</div>
+      {action ? <div className="pt-1">{action}</div> : null}
     </div>
   );
 }

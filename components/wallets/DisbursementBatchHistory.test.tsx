@@ -144,3 +144,11 @@ describe("DisbursementBatchHistory (mixed-rail)", () => {
     expect(screen.getAllByText(/Mobile money|Wallet/).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("DisbursementBatchHistory actions (L-04)", () => {
+  it("has no Done button, only Refresh", async () => {
+    const { container } = render(<DisbursementBatchHistory sourceAccounts={[]} onDone={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(container.textContent ?? "").not.toMatch(/reconciled against Stellar/);
+  });
+});

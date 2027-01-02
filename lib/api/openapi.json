@@ -1289,7 +1289,7 @@
           "kyb"
         ],
         "summary": "Update KYB profile",
-        "description": "Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.\n\nReturns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one.\n\n**Enum values** (only include fields you are changing):\n- `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`\n- `estimated_employees`: `1-10` | `11-50` | `51-200` | `201-1000` | `1000+`\n- `annual_revenue_range`: `LessThan100k` | `100kTo1M` | `1MTo10M` | `MoreThan10M`\n- `source_of_funds`: `Revenue` | `Investment` | `Loans` | `Grants` | `Other`\n\n**Required role:** `admin` or `operator`.",
+        "description": "Partially update the KYB profile for a business. Send only the fields you want to change — omitted fields are left unchanged.\n\nReturns `404` if no profile exists yet — use `POST /{business_id}/kyb/profile` to create one, and `409` once the profile is submitted or approved.\n\n**Enum values** (only include fields you are changing):\n- `business_type`: `SoleTrader` | `LimitedCompany` | `LimitedLiabilityCompany` | `Partnership` | `NonProfit` | `Other`\n- `estimated_employees`: `1-10` | `11-50` | `51-200` | `201-1000` | `1000+`\n- `annual_revenue_range`: `LessThan100k` | `100kTo1M` | `1MTo10M` | `MoreThan10M`\n- `source_of_funds`: `Revenue` | `Investment` | `Loans` | `Grants` | `Other`\n\n**Required role:** `admin` or `operator`.",
         "operationId": "patch_kyb_profile_api_businesses__business_id__kyb_profile_patch",
         "security": [
           {
@@ -1733,7 +1733,7 @@
           "kyb"
         ],
         "summary": "Submit KYB for review",
-        "description": "Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.\n\nMboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ \"payload\": { ... } }`` only to merge optional overrides.\n\n**Required role:** `admin` or `operator`.",
+        "description": "Sends the saved business profile, registered address, and associates to the verifier for final review. **Does not include files** — documents must already be submitted via ``POST …/documents/submit`` and ``POST …/shareholders/documents``.\n\nMboka auto-builds the upstream ``payload`` from your saved KYB data. Pass ``{ \"payload\": { ... } }`` only to override descriptive fields; any other key returns 422.\n\n**Required role:** `admin` or `operator`.",
         "operationId": "submit_kyb_for_review_api_businesses__business_id__kyb_submit_post",
         "security": [
           {
@@ -6622,6 +6622,189 @@
         }
       }
     },
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/export": {
+      "get": {
+        "tags": [
+          "entities"
+        ],
+        "summary": "Export Payout Batch",
+        "description": "Statement for one payout batch: a branded PDF or a clean CSV.",
+        "operationId": "export_payout_batch_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__export_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pdf",
+                "csv"
+              ],
+              "type": "string",
+              "default": "pdf",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/items/{item_id}/receipt": {
+      "get": {
+        "tags": [
+          "entities"
+        ],
+        "summary": "Payout Batch Item Receipt",
+        "description": "PDF receipt for one payout in a batch (proof of payment once paid).",
+        "operationId": "payout_batch_item_receipt_api_v1_entities__entity_id__accounts__account_id__payout_batches__batch_id__items__item_id__receipt_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/entities/{entity_id}/accounts/{account_id}/payout-batches/{batch_id}/sync": {
       "post": {
         "tags": [
@@ -7207,6 +7390,292 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/payment-links": {
+      "post": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Create Payment Link",
+        "operationId": "create_payment_link_api_v1_entities__entity_id__payment_links_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentLinkCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "List Payment Links",
+        "operationId": "list_payment_links_api_v1_entities__entity_id__payment_links_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/{entity_id}/payment-links/{link_id}": {
+      "get": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Get Payment Link",
+        "operationId": "get_payment_link_api_v1_entities__entity_id__payment_links__link_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "payment-links"
+        ],
+        "summary": "Update Payment Link",
+        "operationId": "update_payment_link_api_v1_entities__entity_id__payment_links__link_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentLinkUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaymentLinkOut_"
+                }
               }
             }
           },
@@ -15233,6 +15702,90 @@
         ],
         "title": "ApiResponse[OrderQuoteOut]"
       },
+      "ApiResponse_PaymentLinkDetailOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkDetailOut]"
+      },
+      "ApiResponse_PaymentLinkListOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkListOut]"
+      },
+      "ApiResponse_PaymentLinkOut_": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ApiResponse[PaymentLinkOut]"
+      },
       "ApiResponse_PublicLinkOut_": {
         "properties": {
           "status": {
@@ -15790,7 +16343,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 255
+                "format": "email"
               },
               {
                 "type": "null"
@@ -15919,6 +16472,8 @@
         "properties": {
           "ownership_percentage": {
             "type": "number",
+            "maximum": 100,
+            "minimum": 0,
             "title": "Ownership Percentage",
             "description": "Percentage of business owned by this UBO."
           }
@@ -18831,7 +19386,7 @@
               }
             ],
             "title": "Accept Url",
-            "description": "Optional frontend URL for the invite email button (token appended as query)."
+            "description": "Optional frontend URL for the invite email button (token appended as query). Must be on PUBLIC_BASE_URL or a CORS_ALLOW_ORIGINS origin; otherwise ignored."
           }
         },
         "type": "object",
@@ -21019,12 +21574,25 @@
               }
             ],
             "title": "Payload",
-            "description": "Optional keys merged on top of the auto-built business payload."
+            "description": "Optional descriptive keys merged on top of the auto-built business payload."
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token",
+            "description": "Cloudflare Turnstile token. Required only when the server has TURNSTILE_KYB_ENABLED."
           }
         },
         "type": "object",
         "title": "KybSubmitIn",
-        "description": "Body for ``POST /businesses/{id}/kyb/submit``.\n\nMboka auto-builds the aggregator ``payload`` from the saved business record,\nKYB profile, registered address, and associates. Documents are **not** included —\nthey must already be submitted via ``POST …/documents/submit`` and\n``POST …/shareholders/documents``.\n\nPass ``payload`` only to merge extra or override keys for the upstream verifier."
+        "description": "Body for ``POST /businesses/{id}/kyb/submit``.\n\nMboka auto-builds the aggregator ``payload`` from the saved business record,\nKYB profile, registered address, and associates. Documents are **not** included —\nthey must already be submitted via ``POST …/documents/submit`` and\n``POST …/shareholders/documents``.\n\n``payload`` may only override the descriptive keys in\n``SUBMIT_OVERRIDE_KEYS`` (controller); any other key is rejected."
       },
       "KybSummaryOut": {
         "properties": {
@@ -21716,6 +22284,17 @@
             ],
             "title": "Fees",
             "description": "Fee block the aggregator quoted, carried verbatim from the stored quote so the figure stays recoverable after accept. Upstream's native shape — typically `{amount, currency}`. Null when the aggregator quoted no fee."
+          },
+          "funding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderFundingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OffRamp only: how the crypto leg is funded. Null for OnRamp."
           }
         },
         "type": "object",
@@ -21761,6 +22340,58 @@
         ],
         "title": "OrderFailureOut",
         "description": "Why an order failed and what the client should offer next."
+      },
+      "OrderFundingOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "pending",
+              "submitted",
+              "auto_funded"
+            ],
+            "title": "State",
+            "description": "Funding state for the OffRamp crypto leg."
+          },
+          "custodial": {
+            "type": "boolean",
+            "title": "Custodial",
+            "description": "True when Mboka (not the user) is responsible for sending the crypto."
+          },
+          "tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tx Hash",
+            "description": "On-chain hash or `partner_send:{id}` reference once sent."
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At",
+            "description": "When state='pending': next automatic retry time."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "custodial"
+        ],
+        "title": "OrderFundingOut",
+        "description": "How the OffRamp crypto leg is being funded (accept response).\n\n``state``:\n- ``manual`` — no custodial wallet; the payer sends to ``payment_instructions``.\n- ``auto_funded`` — the aggregator sent from the custodial wallet during accept.\n- ``submitted`` — Mboka sent from the custodial wallet (``tx_hash`` set).\n- ``pending`` — custodial send not confirmed yet; Mboka retries automatically.\n  The user must NOT be asked to deposit manually."
       },
       "OrderListOut": {
         "properties": {
@@ -22112,7 +22743,7 @@
               }
             ],
             "title": "Local Amount",
-            "description": "Fiat amount. Required for OnRamp. On Stellar OffRamp, may be sent instead of (or with) ``crypto_amount`` to quote in KES."
+            "description": "Fiat amount. OnRamp: you-pay lock (XOR with ``crypto_amount``). OffRamp: they-get lock — recipient receives this fiat (XOR with ``crypto_amount``)."
           },
           "wallet_address": {
             "anyOf": [
@@ -22163,7 +22794,7 @@
               }
             ],
             "title": "Crypto Amount",
-            "description": "OffRamp crypto amount. Required for EVM OffRamps. On Stellar OffRamp, provide this or ``local_amount``."
+            "description": "Crypto amount. OffRamp: you-send lock (XOR with ``local_amount``). OnRamp: you-receive lock — crypto landed after rate/fee (XOR with ``local_amount``)."
           },
           "refund_address": {
             "anyOf": [
@@ -22700,6 +23331,377 @@
         "title": "PaymentInstructionsOut",
         "description": "Payment instructions returned by /accept.\n\nDiscriminated on ``type``:\n- ``'momo'`` (OnRamp): ``source`` carries the MoMo source the user pays from.\n- ``'crypto_deposit'`` (OffRamp): ``wallet_address`` + ``amount`` + ``currency``\n  + ``network`` + ``expires_at`` carry the deposit instructions."
       },
+      "PaymentLinkCreateIn": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Account Id",
+            "description": "CAD, EUR or GBP account that receives the money."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Title"
+          },
+          "amount": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Amount",
+            "description": "Fixed amount in the account currency, e.g. 250.00."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind",
+            "default": "reusable"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "title",
+          "amount"
+        ],
+        "title": "PaymentLinkCreateIn"
+      },
+      "PaymentLinkDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "paid"
+            ],
+            "title": "Status"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentLinkPaymentOut"
+            },
+            "type": "array",
+            "title": "Payments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "title",
+          "amount",
+          "currency",
+          "kind",
+          "status",
+          "methods",
+          "account_id",
+          "paid_count",
+          "paid_total",
+          "payments"
+        ],
+        "title": "PaymentLinkDetailOut"
+      },
+      "PaymentLinkListOut": {
+        "properties": {
+          "payment_links": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentLinkOut"
+            },
+            "type": "array",
+            "title": "Payment Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "payment_links"
+        ],
+        "title": "PaymentLinkListOut"
+      },
+      "PaymentLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "one_time",
+              "reusable"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "paid"
+            ],
+            "title": "Status"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "title",
+          "amount",
+          "currency",
+          "kind",
+          "status",
+          "methods",
+          "account_id",
+          "paid_count",
+          "paid_total"
+        ],
+        "title": "PaymentLinkOut"
+      },
+      "PaymentLinkPaymentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "expired"
+            ],
+            "title": "Status"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "payer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer Name"
+          },
+          "payer_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer Email"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "method",
+          "status"
+        ],
+        "title": "PaymentLinkPaymentOut"
+      },
+      "PaymentLinkUpdateIn": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PaymentLinkUpdateIn"
+      },
       "PaymentRequestCreateIn": {
         "properties": {
           "method": {
@@ -22851,6 +23853,23 @@
               }
             ],
             "title": "Idempotency Key"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "allow_partial": {
+            "type": "boolean",
+            "title": "Allow Partial",
+            "default": false
           }
         },
         "type": "object",
@@ -22978,6 +23997,18 @@
               }
             ],
             "title": "Reference"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
           }
         },
         "type": "object",

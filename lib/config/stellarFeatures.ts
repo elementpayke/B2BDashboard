@@ -6,7 +6,7 @@ const STELLAR_NETWORK_KEYS = new Set(["STELLAR", "STELLAR_PUBLIC", "STELLAR_TEST
  */
 export const STELLAR_STABLE_ALLOWLIST = ["USDT", "EURC"] as const;
 
-export const SHOW_STELLAR_LIQUIDITY_PANEL = true;
+export const SHOW_STELLAR_LIQUIDITY_PANEL = false;
 
 /**
  * Default-on for the SCF demo branch. Flip to false to keep the old waitlist
@@ -31,9 +31,10 @@ export const MIXED_RAIL_BULK_PAYOUTS_ENABLED = false;
  * way Send pays one, from any ready account (USDC · Stellar by default, USDT
  * on Base/Polygon, fiat). Replaces the Bulk modal with a Payouts screen.
  * Needs Mboka's v2 payout-batch routes (preview with prices, exports,
- * receipts). Set NEXT_PUBLIC_SEND_TO_MANY=1 to turn it on.
+ * receipts). On by default; set NEXT_PUBLIC_SEND_TO_MANY=0 to switch it off
+ * (kill switch) and fall back to the Bulk modal.
  */
-export const SEND_TO_MANY_ENABLED = process.env.NEXT_PUBLIC_SEND_TO_MANY === "1";
+export const SEND_TO_MANY_ENABLED = process.env.NEXT_PUBLIC_SEND_TO_MANY !== "0";
 
 export function isStellarNetworkKey(network: string | null | undefined): boolean {
   return STELLAR_NETWORK_KEYS.has((network || "").trim().toUpperCase());
