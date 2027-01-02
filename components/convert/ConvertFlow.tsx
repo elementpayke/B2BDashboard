@@ -11,6 +11,7 @@ import {
 import { isQuotableRoute, type ConvertRoute } from "@/lib/services/convertRoutes";
 import {
   CONVERSION_STAGE_LABELS,
+  isCompletedConversionStatus,
   isTerminalConversionStatus,
 } from "@/lib/services/ledgerConversions";
 
@@ -174,9 +175,9 @@ export default function ConvertFlow(p: ConvertFlowProps) {
       })
     : null;
 
-  // A bridged confirm returns a job, not a settled conversion: show where it is.
-  const jobStatus = String(p.quote?.status || "").toLowerCase();
-  if (p.done && p.quote && p.quote.route === "bridged" && jobStatus !== "completed") {
+  // Settled / "Conversion complete" only when status is explicitly completed.
+  // Direct FX can still be pending after confirm; bridged jobs walk stages.
+  if (p.done && p.quote && !isCompletedConversionStatus(p.quote.status)) {
     return <BridgedProgress quote={p.quote} note={p.progressNote} onDone={p.onDone} />;
   }
 

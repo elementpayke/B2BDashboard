@@ -370,4 +370,22 @@ describe("ConvertFlow bridged conversions", () => {
     );
     expect(screen.getByText("Conversion complete")).toBeInTheDocument();
   });
+
+  it("does not show Conversion complete while direct FX is still pending", () => {
+    render(
+      <ConvertFlow
+        {...props({
+          done: true,
+          quote: {
+            ...bridgedQuote({ status: "pending", route: null as never }),
+            route: undefined,
+            id: "01DIRECTPENDING",
+            status: "pending",
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByText("Conversion complete")).not.toBeInTheDocument();
+    expect(screen.getByTestId("convert-job").textContent).toContain("Conversion in progress");
+  });
 });
